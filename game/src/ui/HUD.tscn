@@ -1,0 +1,140 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://src/ui/HUD.gd" id="1_hud"]
+[ext_resource type="Script" path="res://src/ui/SpinWidget.gd" id="2_spin"]
+[ext_resource type="Script" path="res://src/ui/VernierWheel.gd" id="3_vernier"]
+[ext_resource type="Script" path="res://src/ui/PowerPlunger.gd" id="4_plunger"]
+[ext_resource type="Script" path="res://src/ui/SandboxPanel.gd" id="5_sandbox"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hud"]
+bg_color = Color(0.05, 0.08, 0.11, 0.9)
+border_width_bottom = 2
+border_color = Color(0.24, 0.42, 0.38, 0.7)
+corner_radius_bottom_left = 12
+corner_radius_bottom_right = 12
+content_margin_left = 18.0
+content_margin_top = 12.0
+content_margin_right = 18.0
+content_margin_bottom = 12.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_bottom"]
+bg_color = Color(0.05, 0.08, 0.11, 0.92)
+border_width_top = 2
+border_color = Color(0.24, 0.42, 0.38, 0.7)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+content_margin_left = 18.0
+content_margin_top = 12.0
+content_margin_right = 18.0
+content_margin_bottom = 12.0
+
+[node name="HUD" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_hud")
+
+[node name="TopSafeMargin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 180.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="TopPanel" type="PanelContainer" parent="TopSafeMargin"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_styles/panel = SubResource("StyleBoxFlat_hud")
+
+[node name="TopVBox" type="VBoxContainer" parent="TopSafeMargin/TopPanel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="HeaderRow" type="HBoxContainer" parent="TopSafeMargin/TopPanel/TopVBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="ModeLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.31, 0.94, 0.78, 1)
+theme_override_font_sizes/font_size = 24
+text = "ORACLE POOL — FREE PLAY"
+
+[node name="ShotLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "SHOTS: 0"
+
+[node name="ResetButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
+custom_minimum_size = Vector2(96, 44)
+layout_mode = 2
+text = "RACK"
+
+[node name="SandboxButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
+custom_minimum_size = Vector2(128, 44)
+layout_mode = 2
+text = "SANDBOX"
+
+[node name="RackStrip" type="HBoxContainer" parent="TopSafeMargin/TopPanel/TopVBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="BottomSafeMargin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -310.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="BottomPanel" type="PanelContainer" parent="BottomSafeMargin"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_styles/panel = SubResource("StyleBoxFlat_bottom")
+
+[node name="ThumbRow" type="HBoxContainer" parent="BottomSafeMargin/BottomPanel"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="SpinWidget" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
+custom_minimum_size = Vector2(240, 240)
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("2_spin")
+
+[node name="VernierWheel" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
+custom_minimum_size = Vector2(160, 240)
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("3_vernier")
+
+[node name="PowerPlunger" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
+custom_minimum_size = Vector2(220, 240)
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("4_plunger")
+
+[node name="SandboxPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -360.0
+offset_top = -270.0
+offset_right = 360.0
+offset_bottom = 270.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("5_sandbox")

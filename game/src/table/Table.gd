@@ -46,6 +46,7 @@ var _is_dragging_aim: bool = false
 
 @onready var _balls_container: Node2D = $BallsContainer
 @onready var _trajectory_ribbon: TrajectoryRibbon = $TrajectoryRibbon
+@onready var _hud: HUD = get_node_or_null("HUDLayer/HUD")
 
 
 func _ready() -> void:
@@ -55,6 +56,8 @@ func _ready() -> void:
 
 	if balls.is_empty():
 		setup_eight_ball_rack()
+	if _hud != null:
+		_hud.bind_table(self)
 	queue_redraw()
 
 
@@ -280,6 +283,9 @@ func _get_cue_ball() -> BallState:
 
 
 func _draw() -> void:
+	# Deep slate room backdrop covering expanded portrait aspect ratios
+	draw_rect(Rect2(Vector2(-600.0, -600.0), Vector2(2280.0, 3120.0)), Color(0.04, 0.06, 0.08), true)
+
 	var felt_rect := Rect2(_felt_origin_px, table_bounds.size * pixels_per_meter)
 	var outer_rect := felt_rect.grow(rail_frame_width_px)
 	var cushion_rect := felt_rect.grow(16.0)

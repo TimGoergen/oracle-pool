@@ -1,0 +1,237 @@
+class_name HUD
+extends Control
+
+## Portrait 1080x1920 Tactile HUD controller (Section 2).
+## Manages Safe-Area Insets, Top HUD (Mode/Shots/Rack Status/Sandbox button),
+## Bottom Thumb Controls (SpinWidget, VernierWheel, PowerPlunger), and live
+## UpgradeData hot-swapping without resetting Table state.
+
+const DEFAULT_UPGRADE_TREE := preload("res://src/data/upgrades/UpgradeTree.tres")
+const DEFAULT_TOP_SAFE_INSET_PX: float = 132.0
+const DEFAULT_BOTTOM_SAFE_INSET_PX: float = 96.0
+
+@export var upgrade_data: UpgradeData
+
+var _table: Table = null
+var _shots_taken: int = 0
+var _top_safe_inset_px: float = 0.0
+var _bottom_safe_inset_px: float = 0.0
+var _rack_chips: Dictionary = {} # int (1..15) -> ColorRect
+
+@onready var top_safe_margin: MarginContainer = $TopSafeMargin
+@onready var bottom_safe_margin: MarginContainer = $BottomSafeMargin
+@onready var mode_label: Label = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ModeLabel
+@onready var shot_label: Label = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ShotLabel
+@onready var reset_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ResetButton
+@onready var sandbox_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/SandboxButton
+@onready var rack_strip: HBoxContainer = $TopSafeMargin/TopPanel/TopVBox/RackStrip
+
+@onready var spin_widget: SpinWidget = $BottomSafeMargin/BottomPanel/ThumbRow/SpinWidget
+@onready var vernier_wheel: VernierWheel = $BottomSafeMargin/BottomPanel/ThumbRow/VernierWheel
+@onready var power_plunger: PowerPlunger = $BottomSafeMargin/BottomPanel/ThumbRow/PowerPlunger
+@onready var sandbox_panel: SandboxPanel = $SandboxPanel
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	if upgrade_data == null:
+		upgrade_data = DEFAULT_UPGRADE_TREE.duplicate()
+
+	_build_rack_status_strip()
+	_wire_controls()
+	sandbox_panel.bind_upgrade_data(upgrade_data)
+	upgrade_data.changed.connect(_apply_upgrade_data)
+	_apply_upgrade_data()
+
+	if get_viewport() != null:
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
+		_on_viewport_size_changed()
+
+
+func bind_table(table: Table) -> void:
+	_table = table
+	if _table == null:
+		return
+
+	if not _table.shot_started.is_connected(_on_table_shot_started):
+		_table.shot_started.connect(_on_table_shot_started)
+	if not _table.ball_pocketed.is_connected(_on_table_ball_pocketed):
+		_table.ball_pocketed.connect(_on_table_ball_pocketed)
+
+	_apply_upgrade_data()
+	_refresh_rack_from_table()
+
+
+func get_top_safe_inset_px() -> float:
+	return _top_safe_inset_px
+
+
+func get_bottom_safe_inset_px() -> float:
+	return _bottom_safe_inset_px
+
+
+## Computes and applies safe-area top and bottom margins across varying device aspect ratios
+## (e.g. 16:9, 19.5:9, 20:9). Uses DisplayServer safe_rect when available and falls back to
+## aspect-ratio-aware defaults so notch/gesture areas are always protected.
+func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()) -> void:
+	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return
+
+	var top_px: float = 0.0
+	var bottom_px: float = 0.0
+
+	if safe_rect.size.x > 0 and safe_rect.size.y > 0:
+		top_px = maxf(0.0, float(safe_rect.position.y))
+		bottom_px = maxf(0.0, viewport_size.y - float(safe_rect.position.y + safe_rect.size.y))
+	else:
+		# Aspect-ratio fallback when OS reports full screen (e.g. desktop / headless preview)
+		var aspect: float = viewport_size.y / viewport_size.x
+		if aspect >= 2.15:
+			# 19.5:9 / 20:9 modern notched mobile displays
+			top_px = DEFAULT_TOP_SAFE_INSET_PX
+			bottom_px = DEFAULT_BOTTOM_SAFE_INSET_PX
+		elif aspect >= 1.95:
+			top_px = DEFAULT_TOP_SAFE_INSET_PX * 0.65
+			bottom_px = DEFAULT_BOTTOM_SAFE_INSET_PX * 0.65
+		else:
+			# Standard 16:9 displays
+			top_px = 16.0
+			bottom_px = 16.0
+
+	_top_safe_inset_px = top_px
+	_bottom_safe_inset_px = bottom_px
+
+	if top_safe_margin != null:
+		top_safe_margin.add_theme_constant_override("margin_top", int(roundf(top_px)))
+	if bottom_safe_margin != null:
+		bottom_safe_margin.add_theme_constant_override("margin_bottom", int(roundf(bottom_px)))
+
+
+func _on_viewport_size_changed() -> void:
+	if get_viewport() == null:
+		return
+	var vp_size: Vector2 = get_viewport().get_visible_rect().size
+	var safe_rect: Rect2i = Rect2i()
+	if DisplayServer.get_name() != "headless":
+		var raw_safe: Rect2i = DisplayServer.get_display_safe_area()
+		var win_size: Vector2i = DisplayServer.window_get_size()
+		if raw_safe.size.x > 0 and win_size.y > 0 and raw_safe.size != win_size:
+			var scale_y: float = vp_size.y / float(win_size.y)
+			safe_rect = Rect2i(
+				int(roundf(float(raw_safe.position.x) * scale_y)),
+				int(roundf(float(raw_safe.position.y) * scale_y)),
+				int(roundf(float(raw_safe.size.x) * scale_y)),
+				int(roundf(float(raw_safe.size.y) * scale_y))
+			)
+	apply_safe_area_insets(vp_size, safe_rect)
+
+
+func _wire_controls() -> void:
+	spin_widget.spin_changed.connect(_on_spin_changed)
+	vernier_wheel.fine_aim_delta.connect(_on_fine_aim_delta)
+	power_plunger.power_preview_changed.connect(_on_power_preview_changed)
+	power_plunger.strike_released.connect(_on_strike_released)
+	sandbox_button.pressed.connect(_on_sandbox_button_pressed)
+	reset_button.pressed.connect(_on_reset_rack_pressed)
+
+
+func _apply_upgrade_data() -> void:
+	if upgrade_data == null:
+		return
+
+	if spin_widget != null:
+		spin_widget.set_safe_radius(upgrade_data.get_vibrio_safe_radius())
+	if vernier_wheel != null:
+		vernier_wheel.set_deg_per_100px(upgrade_data.get_vernier_deg_per_100px())
+	if power_plunger != null:
+		power_plunger.set_max_power(upgrade_data.get_max_strike_power_mps())
+
+	if _table != null:
+		_table.set_foresight_params(
+			upgrade_data.get_foresight_length_m(),
+			upgrade_data.get_bounce_limit(),
+			upgrade_data.should_show_object_path()
+		)
+
+
+func _build_rack_status_strip() -> void:
+	for child in rack_strip.get_children():
+		child.queue_free()
+	_rack_chips.clear()
+
+	for ball_id in range(1, 16):
+		var chip := ColorRect.new()
+		chip.custom_minimum_size = Vector2(36.0, 28.0)
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chip.color = Ball.BALL_COLORS[ball_id]
+
+		var lbl := Label.new()
+		lbl.text = str(ball_id)
+		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 14)
+		lbl.add_theme_color_override(
+			"font_color",
+			Color(0.08, 0.08, 0.10) if (ball_id == 1 or ball_id == 9) else Color.WHITE
+		)
+		chip.add_child(lbl)
+		rack_strip.add_child(chip)
+		_rack_chips[ball_id] = chip
+
+
+func _refresh_rack_from_table() -> void:
+	if _table == null:
+		return
+	for b in _table.balls:
+		if _rack_chips.has(b.id):
+			var chip: ColorRect = _rack_chips[b.id]
+			chip.modulate.a = 0.22 if b.is_pocketed else 1.0
+
+
+func _on_spin_changed(offset: Vector2) -> void:
+	if _table != null:
+		_table.set_spin_offset(offset)
+
+
+func _on_fine_aim_delta(delta_rad: float) -> void:
+	if _table != null:
+		_table.adjust_aim_angle(delta_rad)
+
+
+func _on_power_preview_changed(power_mps: float) -> void:
+	if _table != null:
+		_table.set_preview_power(power_mps)
+
+
+func _on_strike_released(power_mps: float) -> void:
+	if _table != null:
+		_table.execute_strike(power_mps)
+
+
+func _on_table_shot_started(_strike_vec: Vector2, _spin: Vector2) -> void:
+	_shots_taken += 1
+	shot_label.text = "SHOTS: %d" % _shots_taken
+
+
+func _on_table_ball_pocketed(ball_id: int, _pocket_id: int) -> void:
+	if _rack_chips.has(ball_id):
+		var chip: ColorRect = _rack_chips[ball_id]
+		chip.modulate.a = 0.22
+
+
+func _on_sandbox_button_pressed() -> void:
+	if sandbox_panel.visible:
+		sandbox_panel.close_panel()
+	else:
+		sandbox_panel.open_panel()
+
+
+func _on_reset_rack_pressed() -> void:
+	_shots_taken = 0
+	shot_label.text = "SHOTS: 0"
+	spin_widget.reset_spin()
+	if _table != null:
+		_table.setup_eight_ball_rack()
+		_refresh_rack_from_table()

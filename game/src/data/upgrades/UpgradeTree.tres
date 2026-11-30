@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="UpgradeData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/data/upgrades/UpgradeData.gd" id="1_upgrade"]
+
+[resource]
+script = ExtResource("1_upgrade")
+oracle_sight_tier = 3
+vibrio_mastery_tier = 3
+strike_power_tier = 3
+vernier_precision_tier = 3
