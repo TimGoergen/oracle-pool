@@ -17,7 +17,9 @@ class TrajectoryResult extends RefCounted:
 	var object_ball_path: PackedVector2Array = PackedVector2Array()
 	var rail_bounce_points: PackedVector2Array = PackedVector2Array()
 	var cue_pocketed: bool = false
+	var cue_pocket_pos: Vector2 = Vector2.ZERO
 	var struck_object_pocketed: bool = false
+	var struck_object_pocket_pos: Vector2 = Vector2.ZERO
 
 
 static func generate_foresight(
@@ -301,6 +303,7 @@ static func generate_foresight(
 								cv = Vector2.ZERO
 								cw = Vector3.ZERO
 								result.cue_pocketed = true
+								result.cue_pocket_pos = pk_p
 								break
 					if alive[cue_idx] == 1:
 						var in_side_rail: bool = (not has_pockets) or (
@@ -521,12 +524,14 @@ static func generate_foresight(
 								vel[i] = Vector2.ZERO
 								ang[i] = Vector3.ZERO
 								pocketed = true
+								if i == cue_idx:
+									result.cue_pocketed = true
+									result.cue_pocket_pos = pk_p
+								elif i == struck_idx:
+									result.struck_object_pocketed = true
+									result.struck_object_pocket_pos = pk_p
 								break
 						if pocketed:
-							if i == cue_idx:
-								result.cue_pocketed = true
-							elif i == struck_idx:
-								result.struck_object_pocketed = true
 							continue
 					if in_side_rail:
 						if p.x < min_x:
@@ -671,5 +676,40 @@ static func generate_foresight(
 			if record_cue and result.cue_path[result.cue_path.size() - 1] != cur_cue_pos:
 				result.cue_path.append(cur_cue_pos)
 			break
+
+	# Even when object_ball_path is truncated to a short direction stub (Tier 1/2),
+	# check whether the struck object ball's unobstructed exit ray enters a pocket
+	# so the HUD can highlight the target pocket on clean pot lines.
+	if has_pockets and struck_idx != -1 and not result.struck_object_pocketed and result.object_ball_path.size() >= 2:
+		var o_start: Vector2 = result.object_ball_path[0]
+		var o_vec: Vector2 = result.object_ball_path[1] - o_start
+		var o_len: float = o_vec.length()
+		if o_len > 1e-5:
+			var o_dir: Vector2 = o_vec / o_len
+			var mouth_r: float = pocket_radius * 0.78
+			for pk in range(pocket_count):
+				var pk_p: Vector2 = pockets[pk]
+				var to_pk: Vector2 = pk_p - o_start
+				var proj: float = to_pk.dot(o_dir)
+				if proj <= 0.0:
+					continue
+				var closest: Vector2 = o_start + o_dir * proj
+				if closest.distance_squared_to(pk_p) <= mouth_r * mouth_r:
+					# Ensure no other ball blocks the path to the pocket
+					var blocked: bool = false
+					for j in range(count):
+						if j == cue_idx or j == struck_idx or alive[j] == 0:
+							continue
+						var to_b: Vector2 = pos[j] - o_start
+						var b_proj: float = to_b.dot(o_dir)
+						if b_proj > 0.0 and b_proj < proj:
+							var b_perp: Vector2 = o_start + o_dir * b_proj - pos[j]
+							if b_perp.length_squared() < min_dist_sq:
+								blocked = true
+								break
+					if not blocked:
+						result.struck_object_pocketed = true
+						result.struck_object_pocket_pos = pk_p
+						break
 
 	return result

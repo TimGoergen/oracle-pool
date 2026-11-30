@@ -14,11 +14,15 @@ const RIBBON_SHADER := preload("res://src/shaders/trajectory_ribbon.gdshader")
 
 var _cue_line: Line2D
 var _object_line: Line2D
+var _object_mat: ShaderMaterial
 var _ghost_pos_px: Vector2 = Vector2.ZERO
 var _has_ghost: bool = false
 var _ghost_radius_px: float = 13.7
 var _rail_points_px: PackedVector2Array = PackedVector2Array()
 var _cue_pocketed: bool = false
+var _cue_pocket_px: Vector2 = Vector2.ZERO
+var _object_pocketed: bool = false
+var _object_pocket_px: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
@@ -44,11 +48,11 @@ func _ready() -> void:
 	_object_line.joint_mode = Line2D.LINE_JOINT_ROUND
 	_object_line.texture_mode = Line2D.LINE_TEXTURE_STRETCH
 	_object_line.antialiased = true
-	var obj_mat := ShaderMaterial.new()
-	obj_mat.shader = RIBBON_SHADER
-	obj_mat.set_shader_parameter("u_tint", Color(1.0, 0.78, 0.28, 0.88))
-	obj_mat.set_shader_parameter("u_scroll_speed", 3.4)
-	_object_line.material = obj_mat
+	_object_mat = ShaderMaterial.new()
+	_object_mat.shader = RIBBON_SHADER
+	_object_mat.set_shader_parameter("u_tint", Color(1.0, 0.78, 0.28, 0.88))
+	_object_mat.set_shader_parameter("u_scroll_speed", 3.4)
+	_object_line.material = _object_mat
 	add_child(_object_line)
 
 
@@ -61,6 +65,15 @@ func update_trajectory(
 	_ghost_radius_px = ball_radius_px
 	_has_ghost = result.has_object_collision
 	_cue_pocketed = result.cue_pocketed
+	_object_pocketed = result.struck_object_pocketed
+	if _cue_pocketed:
+		_cue_pocket_px = meters_to_local.call(result.cue_pocket_pos)
+	if _object_pocketed:
+		_object_pocket_px = meters_to_local.call(result.struck_object_pocket_pos)
+
+	if _object_mat != null:
+		var obj_tint := Color(0.25, 1.0, 0.56, 0.96) if _object_pocketed else Color(1.0, 0.78, 0.28, 0.88)
+		_object_mat.set_shader_parameter("u_tint", obj_tint)
 
 	var cue_pts := PackedVector2Array()
 	cue_pts.resize(result.cue_path.size())
@@ -95,6 +108,8 @@ func clear_trajectory() -> void:
 	if _object_line != null:
 		_object_line.clear_points()
 	_has_ghost = false
+	_cue_pocketed = false
+	_object_pocketed = false
 	_rail_points_px = PackedVector2Array()
 	visible = false
 	queue_redraw()
@@ -103,10 +118,34 @@ func clear_trajectory() -> void:
 func _draw() -> void:
 	# Ghost-ball contact circle
 	if _has_ghost:
-		var ghost_color := Color(0.95, 0.35, 0.35, 0.85) if _cue_pocketed else Color(0.31, 0.94, 0.78, 0.85)
-		draw_circle(_ghost_pos_px, _ghost_radius_px, Color(ghost_color.r, ghost_color.g, ghost_color.b, 0.14))
-		draw_arc(_ghost_pos_px, _ghost_radius_px, 0.0, TAU, 36, ghost_color, 2.2, true)
-		draw_circle(_ghost_pos_px, 3.0, ghost_color)
+		var ghost_color: Color
+		if _cue_pocketed:
+			ghost_color = Color(0.95, 0.35, 0.35, 0.90)
+		elif _object_pocketed:
+			ghost_color = Color(0.25, 1.0, 0.56, 0.92)
+		else:
+			ghost_color = Color(0.31, 0.94, 0.78, 0.85)
+		draw_circle(_ghost_pos_px, _ghost_radius_px, Color(ghost_color.r, ghost_color.g, ghost_color.b, 0.16))
+		draw_arc(_ghost_pos_px, _ghost_radius_px, 0.0, TAU, 36, ghost_color, 2.4, true)
+		draw_circle(_ghost_pos_px, 3.2, ghost_color)
+
+	# Glowing green target ring inside the pocket when the struck object ball will drop
+	if _object_pocketed:
+		var pot_col := Color(0.25, 1.0, 0.56, 0.95)
+		var ring_r: float = _ghost_radius_px * 1.45
+		draw_circle(_object_pocket_px, ring_r, Color(0.25, 1.0, 0.56, 0.20))
+		draw_arc(_object_pocket_px, ring_r, 0.0, TAU, 32, pot_col, 3.2, true)
+		draw_arc(_object_pocket_px, ring_r * 0.58, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.85), 2.0, true)
+
+	# Red scratch warning ring + X inside the pocket if the cue ball will scratch
+	if _cue_pocketed:
+		var warn_col := Color(0.98, 0.25, 0.25, 0.95)
+		var warn_r: float = _ghost_radius_px * 1.35
+		draw_circle(_cue_pocket_px, warn_r, Color(0.98, 0.25, 0.25, 0.22))
+		draw_arc(_cue_pocket_px, warn_r, 0.0, TAU, 32, warn_col, 3.0, true)
+		var x_off: float = warn_r * 0.48
+		draw_line(_cue_pocket_px + Vector2(-x_off, -x_off), _cue_pocket_px + Vector2(x_off, x_off), warn_col, 3.0, true)
+		draw_line(_cue_pocket_px + Vector2(x_off, -x_off), _cue_pocket_px + Vector2(-x_off, x_off), warn_col, 3.0, true)
 
 	# Rail bounce impact markers
 	for pt in _rail_points_px:
