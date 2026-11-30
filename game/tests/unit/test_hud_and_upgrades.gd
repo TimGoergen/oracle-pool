@@ -11,6 +11,7 @@ func run() -> Array[String]:
 	_test_safe_area_insets(failures)
 	_test_control_isolation_and_widget_math(failures)
 	_test_sandbox_hot_swap_preserves_table_state(failures)
+	_test_relative_drag_aiming(failures)
 	return failures
 
 
@@ -147,6 +148,37 @@ func _test_sandbox_hot_swap_preserves_table_state(failures: Array[String]) -> vo
 		failures.append("Sandbox hot-swap: PowerPlunger max_power_mps did not update to 12.0.")
 	if table.balls.size() != initial_ball_count or table.balls[0].position != custom_pos:
 		failures.append("Sandbox hot-swap: Table state was unexpectedly modified or reset.")
+
+	tree.root.remove_child(table)
+	table.free()
+
+
+## Verify Billiard Hero relative drag aiming:
+## Initial touch-down must NOT jump aim_angle; subsequent drag rotates strictly by relative delta.
+func _test_relative_drag_aiming(failures: Array[String]) -> void:
+	var table = TableScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+
+	var initial_angle: float = table.aim_angle
+	var cue_px: Vector2 = table.meters_to_local(table.balls[0].position)
+
+	# Touch down far to the left of the cue ball — aim must NOT snap toward touch point
+	var start_pos: Vector2 = cue_px + Vector2(-200.0, 0.0)
+	table._begin_table_drag(start_pos)
+	if not is_equal_approx(table.aim_angle, initial_angle):
+		failures.append("Relative aiming: initial touch-down unexpectedly snapped aim_angle.")
+
+	# Drag 15 degrees clockwise around the cue ball
+	var moved_pos: Vector2 = cue_px + Vector2(-200.0, 0.0).rotated(deg_to_rad(15.0))
+	table._update_table_drag(moved_pos)
+	var expected_angle: float = initial_angle + deg_to_rad(15.0)
+	if absf(angle_difference(table.aim_angle, expected_angle)) > 0.005:
+		failures.append(
+			"Relative aiming: expected +15 deg relative rotation (%.4f), got %.4f." % [
+				expected_angle, table.aim_angle
+			]
+		)
 
 	tree.root.remove_child(table)
 	table.free()

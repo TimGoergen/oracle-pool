@@ -65,6 +65,9 @@ var _shot_pocketed_map: Dictionary = {}
 var _shot_rail_ball_ids: Array[int] = []
 var _shot_lowest_ball_before: int = -1
 var _is_dragging_aim: bool = false
+var _drag_last_pos: Vector2 = Vector2.ZERO
+var _bih_grab_offset_m: Vector2 = Vector2.ZERO
+var _aim_haptic_accum_deg: float = 0.0
 
 @onready var _balls_container: Node2D = $BallsContainer
 @onready var _trajectory_ribbon: TrajectoryRibbon = $TrajectoryRibbon
@@ -464,34 +467,49 @@ func _execute_ai_turn() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_simulating:
+	if is_simulating or is_ai_turn():
 		return
 
-	# Coarse single-finger drag aiming on the table felt
+	# Relative drag aiming (Billiard Hero style): touch-down never jumps the aim;
+	# aim rotates strictly by relative finger movement after placement.
 	if event is InputEventScreenTouch:
-		_is_dragging_aim = event.pressed
 		if event.pressed:
-			_aim_toward_screen_point(event.position)
+			_begin_table_drag(event.position)
+		else:
+			_is_dragging_aim = false
 	elif event is InputEventScreenDrag and _is_dragging_aim:
-		_aim_toward_screen_point(event.position)
+		_update_table_drag(event.position)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_is_dragging_aim = event.pressed
 		if event.pressed:
-			_aim_toward_screen_point(event.position)
+			_begin_table_drag(event.position)
+		else:
+			_is_dragging_aim = false
 	elif event is InputEventMouseMotion and _is_dragging_aim:
-		_aim_toward_screen_point(event.position)
+		_update_table_drag(event.position)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_SPACE:
 		execute_strike(preview_power_mps)
 
 
-func _aim_toward_screen_point(screen_pos: Vector2) -> void:
+func _begin_table_drag(screen_pos: Vector2) -> void:
+	_is_dragging_aim = true
+	_drag_last_pos = screen_pos
+	_aim_haptic_accum_deg = 0.0
+	if is_ball_in_hand:
+		var cue: BallState = _get_cue_ball()
+		if cue != null and not cue.is_pocketed:
+			_bih_grab_offset_m = cue.position - local_to_meters(screen_pos)
+		else:
+			_bih_grab_offset_m = Vector2.ZERO
+
+
+func _update_table_drag(screen_pos: Vector2) -> void:
 	var cue: BallState = _get_cue_ball()
 	if cue == null or cue.is_pocketed:
 		return
 
-	# During BALL_IN_HAND, dragging near the cue ball repositions it inside valid felt bounds
+	# During BALL_IN_HAND, move cue ball smoothly relative to finger drag
 	if is_ball_in_hand:
-		var target_m: Vector2 = local_to_meters(screen_pos)
+		var target_m: Vector2 = local_to_meters(screen_pos) + _bih_grab_offset_m
 		var valid: bool = ruleset.is_ball_in_hand_position_valid(target_m, balls, table_bounds)
 		_bih_position_valid = valid
 		if valid:
@@ -500,13 +518,35 @@ func _aim_toward_screen_point(screen_pos: Vector2) -> void:
 			refresh_foresight()
 		elif DisplayServer.get_name() != "headless":
 			Input.vibrate_handheld(15)
+		_drag_last_pos = screen_pos
 		queue_redraw()
 		return
 
+	var delta_px: Vector2 = screen_pos - _drag_last_pos
+	if delta_px.length_squared() < 0.25:
+		return
+
 	var cue_px: Vector2 = meters_to_local(cue.position)
-	var delta: Vector2 = screen_pos - cue_px
-	if delta.length_squared() > 16.0:
-		set_aim_angle(delta.angle())
+	var prev_vec: Vector2 = _drag_last_pos - cue_px
+	var curr_vec: Vector2 = screen_pos - cue_px
+	var delta_angle: float
+
+	# Use relative angular sweep around the cue ball; fall back to linear drag if finger is
+	# very close to the cue ball center so the angle never whips uncontrollably.
+	if prev_vec.length_squared() >= 2304.0 and curr_vec.length_squared() >= 2304.0:
+		delta_angle = angle_difference(prev_vec.angle(), curr_vec.angle())
+	else:
+		delta_angle = delta_px.x * 0.004
+
+	_drag_last_pos = screen_pos
+
+	if absf(delta_angle) > 1e-5:
+		set_aim_angle(aim_angle + delta_angle)
+		_aim_haptic_accum_deg += absf(rad_to_deg(delta_angle))
+		if _aim_haptic_accum_deg >= 1.0:
+			_aim_haptic_accum_deg = fmod(_aim_haptic_accum_deg, 1.0)
+			if DisplayServer.get_name() != "headless":
+				Input.vibrate_handheld(5)
 
 
 func _get_cue_ball() -> BallState:
