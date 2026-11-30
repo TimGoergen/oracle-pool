@@ -203,14 +203,15 @@ static func generate_foresight(
 					cw.y = 0.0
 
 			var wz: float = cw.z
-			if wz > spin_eps:
-				var nwz: float = wz - alpha_z_mag * dt
-				cw.z = nwz if nwz > 0.0 else 0.0
-			elif wz < -spin_eps:
-				var nwz: float = wz + alpha_z_mag * dt
-				cw.z = nwz if nwz < 0.0 else 0.0
-			else:
-				cw.z = 0.0
+			if wz != 0.0:
+				if wz > spin_eps:
+					var nwz: float = wz - alpha_z_mag * dt
+					cw.z = nwz if nwz > 0.0 else 0.0
+				elif wz < -spin_eps:
+					var nwz: float = wz + alpha_z_mag * dt
+					cw.z = nwz if nwz < 0.0 else 0.0
+				else:
+					cw.z = 0.0
 
 			# Swept continuous circle-circle TOI against stationary object balls (O(1) AABB reject in open felt)
 			if cp.x >= obj_min_x and cp.x <= obj_max_x and cp.y >= obj_min_y and cp.y <= obj_max_y:
@@ -390,8 +391,9 @@ static func generate_foresight(
 									cv.x += onx * jn_o
 									cv.y += ony * jn_o
 									cue_bounced_this_step = true
-					cp.x += cv.x * dt
-					cp.y += cv.y * dt
+					if not cue_bounced_this_step or max_bounces < 0 or bounce_count + 1 <= max_bounces:
+						cp.x += cv.x * dt
+						cp.y += cv.y * dt
 			cur_cue_pos = cp
 		else:
 			# --- POST-IMPACT PATH: Track cue ball & (while needed) struck object ball ---
@@ -453,14 +455,15 @@ static func generate_foresight(
 						w.y = 0.0
 
 				var wz: float = w.z
-				if wz > spin_eps:
-					var nwz: float = wz - alpha_z_mag * dt
-					w.z = nwz if nwz > 0.0 else 0.0
-				elif wz < -spin_eps:
-					var nwz: float = wz + alpha_z_mag * dt
-					w.z = nwz if nwz < 0.0 else 0.0
-				else:
-					w.z = 0.0
+				if wz != 0.0:
+					if wz > spin_eps:
+						var nwz: float = wz - alpha_z_mag * dt
+						w.z = nwz if nwz > 0.0 else 0.0
+					elif wz < -spin_eps:
+						var nwz: float = wz + alpha_z_mag * dt
+						w.z = nwz if nwz < 0.0 else 0.0
+					else:
+						w.z = 0.0
 
 				vel[i] = v
 				ang[i] = w
@@ -621,7 +624,11 @@ static func generate_foresight(
 								hit_rail = true
 
 				vel[i] = v
-				var new_p := Vector2(p.x + v.x * dt, p.y + v.y * dt)
+				var new_p: Vector2
+				if hit_rail and i == cue_idx and max_bounces >= 0 and bounce_count + 1 > max_bounces:
+					new_p = p
+				else:
+					new_p = Vector2(p.x + v.x * dt, p.y + v.y * dt)
 				pos[i] = new_p
 				if i == cue_idx:
 					cur_cue_pos = new_p
@@ -676,40 +683,5 @@ static func generate_foresight(
 			if record_cue and result.cue_path[result.cue_path.size() - 1] != cur_cue_pos:
 				result.cue_path.append(cur_cue_pos)
 			break
-
-	# Even when object_ball_path is truncated to a short direction stub (Tier 1/2),
-	# check whether the struck object ball's unobstructed exit ray enters a pocket
-	# so the HUD can highlight the target pocket on clean pot lines.
-	if has_pockets and struck_idx != -1 and not result.struck_object_pocketed and result.object_ball_path.size() >= 2:
-		var o_start: Vector2 = result.object_ball_path[0]
-		var o_vec: Vector2 = result.object_ball_path[1] - o_start
-		var o_len: float = o_vec.length()
-		if o_len > 1e-5:
-			var o_dir: Vector2 = o_vec / o_len
-			var mouth_r: float = pocket_radius * 0.78
-			for pk in range(pocket_count):
-				var pk_p: Vector2 = pockets[pk]
-				var to_pk: Vector2 = pk_p - o_start
-				var proj: float = to_pk.dot(o_dir)
-				if proj <= 0.0:
-					continue
-				var closest: Vector2 = o_start + o_dir * proj
-				if closest.distance_squared_to(pk_p) <= mouth_r * mouth_r:
-					# Ensure no other ball blocks the path to the pocket
-					var blocked: bool = false
-					for j in range(count):
-						if j == cue_idx or j == struck_idx or alive[j] == 0:
-							continue
-						var to_b: Vector2 = pos[j] - o_start
-						var b_proj: float = to_b.dot(o_dir)
-						if b_proj > 0.0 and b_proj < proj:
-							var b_perp: Vector2 = o_start + o_dir * b_proj - pos[j]
-							if b_perp.length_squared() < min_dist_sq:
-								blocked = true
-								break
-					if not blocked:
-						result.struck_object_pocketed = true
-						result.struck_object_pocket_pos = pk_p
-						break
 
 	return result

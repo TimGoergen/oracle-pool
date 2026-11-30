@@ -66,8 +66,9 @@ func _setup_visuals() -> void:
 
 
 func _draw() -> void:
-	# Soft offset contact shadow beneath the ball
-	draw_circle(Vector2(2.5, 4.0), ball_radius_px * 0.96, Color(0.0, 0.0, 0.0, 0.34))
+	# Soft, faint grounded table shadow beneath the ball
+	draw_circle(Vector2(3.5, 5.5), ball_radius_px * 1.05, Color(0.0, 0.0, 0.0, 0.13))
+	draw_circle(Vector2(2.5, 4.0), ball_radius_px * 0.94, Color(0.0, 0.0, 0.0, 0.22))
 
 
 func sync_from_state(state: BallState, meters_to_local: Callable) -> void:

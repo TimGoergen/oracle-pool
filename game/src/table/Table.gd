@@ -162,8 +162,8 @@ func update_playfield_layout(playfield_rect: Rect2) -> void:
 	if playfield_rect.size.x <= 40.0 or playfield_rect.size.y <= 40.0:
 		return
 
-	# Reserve proportional wood rail frame around the felt and maximize scale inside playfield_rect
-	rail_frame_width_px = clampf(minf(playfield_rect.size.x, playfield_rect.size.y) * 0.048, 28.0, 48.0)
+	# Reserve generous wood rail frame behind the recessed pockets and maximize scale inside playfield_rect
+	rail_frame_width_px = clampf(minf(playfield_rect.size.x, playfield_rect.size.y) * 0.088, 56.0, 84.0)
 	var avail_w: float = maxf(100.0, playfield_rect.size.x - rail_frame_width_px * 2.0)
 	var avail_h: float = maxf(100.0, playfield_rect.size.y - rail_frame_width_px * 2.0)
 

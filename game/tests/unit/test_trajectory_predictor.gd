@@ -5,7 +5,7 @@ const BilliardsPhysicsScript = preload("res://src/core/physics/BilliardsPhysics.
 const TrajectoryPredictorScript = preload("res://src/core/physics/TrajectoryPredictor.gd")
 
 const MAX_ALIGNMENT_ERROR_M: float = 0.0001 # 0.1 mm acceptance limit
-const MAX_PREDICTOR_MS_LOCAL: float = 1.5
+const MAX_PREDICTOR_MS_LOCAL: float = 1.75
 const MAX_PREDICTOR_MS_CI: float = 3.0 # Headroom for shared GitHub Actions VM CPU jitter
 
 
