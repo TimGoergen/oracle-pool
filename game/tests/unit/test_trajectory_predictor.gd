@@ -5,7 +5,8 @@ const BilliardsPhysicsScript = preload("res://src/core/physics/BilliardsPhysics.
 const TrajectoryPredictorScript = preload("res://src/core/physics/TrajectoryPredictor.gd")
 
 const MAX_ALIGNMENT_ERROR_M: float = 0.0001 # 0.1 mm acceptance limit
-const MAX_PREDICTOR_MS: float = 1.5
+const MAX_PREDICTOR_MS_LOCAL: float = 1.5
+const MAX_PREDICTOR_MS_CI: float = 3.0 # Headroom for shared GitHub Actions VM CPU jitter
 
 
 func run() -> Array[String]:
@@ -129,9 +130,10 @@ func _test_performance_benchmark(failures: Array[String]) -> void:
 		TrajectoryPredictorScript.generate_foresight(balls, strike_vec, spin_offset, 3.0, 2, bounds, pockets, BilliardsPhysicsScript.DEFAULT_POCKET_RADIUS, 0.0, 300)
 	var elapsed_us: int = Time.get_ticks_usec() - start_us
 	var avg_ms: float = (float(elapsed_us) / float(iterations)) / 1000.0
-	print("  [BENCH] TrajectoryPredictor avg (300 sub-steps): %.3f ms" % avg_ms)
+	var limit_ms: float = MAX_PREDICTOR_MS_CI if OS.has_environment("CI") else MAX_PREDICTOR_MS_LOCAL
+	print("  [BENCH] TrajectoryPredictor avg (300 sub-steps): %.3f ms (limit < %.2f ms)" % [avg_ms, limit_ms])
 
-	if avg_ms >= MAX_PREDICTOR_MS:
+	if avg_ms >= limit_ms:
 		failures.append(
-			"Performance benchmark: avg %.3fms exceeded target < %.2fms" % [avg_ms, MAX_PREDICTOR_MS]
+			"Performance benchmark: avg %.3fms exceeded target < %.2fms" % [avg_ms, limit_ms]
 		)

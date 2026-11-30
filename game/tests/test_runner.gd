@@ -13,7 +13,18 @@ const TEST_SUITES: Array[String] = [
 ]
 
 
-func _init() -> void:
+var _ran: bool = false
+
+
+func _process(_delta: float) -> bool:
+	if _ran:
+		return false
+	_ran = true
+	_run_all()
+	return false
+
+
+func _run_all() -> void:
 	var total_suites: int = TEST_SUITES.size()
 	var failed_suites: int = 0
 	var total_failures: int = 0

@@ -93,7 +93,8 @@ func _test_8ball_early_and_winning_outcomes(failures: Array[String]) -> void:
 	var r1 = EightBallRulesScript.new()
 	var b1: Array[BallStateScript] = _make_full_8ball_states()
 	r1.turn_state = BaseRulesetScript.TurnState.PLAY
-	r1.player_groups = [EightBallRulesScript.Group.SOLIDS, EightBallRulesScript.Group.STRIPES]
+	r1.player_groups[0] = EightBallRulesScript.Group.SOLIDS
+	r1.player_groups[1] = EightBallRulesScript.Group.STRIPES
 	b1[8].is_pocketed = true
 	var early_loss = r1.evaluate_shot({
 		"first_contact_id": 1,
@@ -108,7 +109,8 @@ func _test_8ball_early_and_winning_outcomes(failures: Array[String]) -> void:
 	var r2 = EightBallRulesScript.new()
 	var b2: Array[BallStateScript] = _make_full_8ball_states()
 	r2.turn_state = BaseRulesetScript.TurnState.PLAY
-	r2.player_groups = [EightBallRulesScript.Group.SOLIDS, EightBallRulesScript.Group.STRIPES]
+	r2.player_groups[0] = EightBallRulesScript.Group.SOLIDS
+	r2.player_groups[1] = EightBallRulesScript.Group.STRIPES
 	for solid_id in range(1, 8):
 		b2[solid_id].is_pocketed = true
 	b2[8].is_pocketed = true
