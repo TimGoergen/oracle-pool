@@ -122,10 +122,11 @@ static func step_simulation(
 	table_bounds: Rect2,
 	pockets: PackedVector2Array = PackedVector2Array(),
 	pocket_radius: float = DEFAULT_POCKET_RADIUS,
-	events: StepEvents = null
+	events: StepEvents = null,
+	obstacles: Array[Rect2] = []
 ) -> void:
 	for _step in range(SUB_STEPS):
-		step_substep(balls, table_bounds, DELTA_TIME, pockets, pocket_radius, events)
+		step_substep(balls, table_bounds, DELTA_TIME, pockets, pocket_radius, events, true, obstacles)
 
 
 ## Advances the simulation by a single fixed sub-step `dt`.
@@ -138,10 +139,12 @@ static func step_substep(
 	pockets: PackedVector2Array = PackedVector2Array(),
 	pocket_radius: float = DEFAULT_POCKET_RADIUS,
 	events: StepEvents = null,
-	integrate_orientation: bool = true
+	integrate_orientation: bool = true,
+	obstacles: Array[Rect2] = []
 ) -> void:
 	var ball_count: int = balls.size()
 	var has_pockets: bool = pockets.size() > 0
+	var has_obstacles: bool = not obstacles.is_empty()
 	var min_x: float = table_bounds.position.x + BALL_RADIUS
 	var max_x: float = table_bounds.end.x - BALL_RADIUS
 	var min_y: float = table_bounds.position.y + BALL_RADIUS
@@ -259,6 +262,9 @@ static func step_substep(
 			elif p.y > max_y:
 				ball.position.y = max_y
 				_apply_rail_impulse(ball, Vector2.UP, events)
+
+			if has_obstacles:
+				_resolve_obstacle_collisions(ball, obstacles, events)
 
 			ball.position += ball.velocity * dt
 
@@ -399,6 +405,27 @@ static func _resolve_rail_collisions(ball: BallState, bounds: Rect2, events: Ste
 	elif ball.position.y > max_y:
 		ball.position.y = max_y
 		_apply_rail_impulse(ball, Vector2.UP, events)
+
+
+static func _resolve_obstacle_collisions(ball: BallState, obstacles: Array[Rect2], events: StepEvents) -> void:
+	for rect in obstacles:
+		var closest_x: float = clampf(ball.position.x, rect.position.x, rect.end.x)
+		var closest_y: float = clampf(ball.position.y, rect.position.y, rect.end.y)
+		var dx: float = ball.position.x - closest_x
+		var dy: float = ball.position.y - closest_y
+		var dist_sq: float = dx * dx + dy * dy
+		if dist_sq < BALL_RADIUS * BALL_RADIUS:
+			var normal: Vector2
+			var overlap: float
+			if dist_sq > 1e-10:
+				var dist: float = sqrt(dist_sq)
+				normal = Vector2(dx / dist, dy / dist)
+				overlap = BALL_RADIUS - dist
+			else:
+				normal = Vector2.UP
+				overlap = BALL_RADIUS
+			ball.position += normal * overlap
+			_apply_rail_impulse(ball, normal, events)
 
 
 static func _apply_rail_impulse(ball: BallState, normal: Vector2, events: StepEvents) -> void:

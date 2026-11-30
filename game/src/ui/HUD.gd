@@ -22,6 +22,8 @@ var _rack_chips: Dictionary = {} # int (1..15) -> ColorRect
 @onready var bottom_safe_margin: MarginContainer = $BottomSafeMargin
 @onready var mode_label: Label = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ModeLabel
 @onready var shot_label: Label = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ShotLabel
+@onready var mode_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ModeButton
+@onready var opponent_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/OpponentButton
 @onready var reset_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ResetButton
 @onready var sandbox_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/SandboxButton
 @onready var rack_strip: HBoxContainer = $TopSafeMargin/TopPanel/TopVBox/RackStrip
@@ -30,6 +32,9 @@ var _rack_chips: Dictionary = {} # int (1..15) -> ColorRect
 @onready var vernier_wheel: VernierWheel = $BottomSafeMargin/BottomPanel/ThumbRow/VernierWheel
 @onready var power_plunger: PowerPlunger = $BottomSafeMargin/BottomPanel/ThumbRow/PowerPlunger
 @onready var sandbox_panel: SandboxPanel = $SandboxPanel
+@onready var result_banner: PanelContainer = $ResultBanner
+@onready var result_title: Label = $ResultBanner/ResultVBox/ResultTitle
+@onready var result_action_button: Button = $ResultBanner/ResultVBox/ResultActionButton
 
 
 func _ready() -> void:
@@ -136,8 +141,11 @@ func _wire_controls() -> void:
 	vernier_wheel.fine_aim_delta.connect(_on_fine_aim_delta)
 	power_plunger.power_preview_changed.connect(_on_power_preview_changed)
 	power_plunger.strike_released.connect(_on_strike_released)
+	mode_button.pressed.connect(_on_mode_button_pressed)
+	opponent_button.pressed.connect(_on_opponent_button_pressed)
 	sandbox_button.pressed.connect(_on_sandbox_button_pressed)
 	reset_button.pressed.connect(_on_reset_rack_pressed)
+	result_action_button.pressed.connect(_on_result_action_pressed)
 
 
 func _apply_upgrade_data() -> void:
@@ -229,6 +237,79 @@ func _on_table_rules_updated(outcome: BaseRuleset.ShotOutcome) -> void:
 	if outcome != null and outcome.message != "":
 		mode_label.text = outcome.message
 	_refresh_rack_from_table()
+	_refresh_shot_label()
+
+	if outcome != null and outcome.match_over:
+		result_title.text = outcome.message
+		if _table != null and _table.game_mode == Table.GameMode.ARCADE_CAMPAIGN:
+			var ar: ArcadeRules = _table.ruleset as ArcadeRules
+			result_action_button.text = "NEXT STAGE" if (ar != null and ar.stage_cleared) else "RETRY STAGE"
+		else:
+			result_action_button.text = "NEW RACK"
+		result_banner.visible = true
+
+
+func _on_mode_button_pressed() -> void:
+	if _table == null:
+		return
+	var next_mode: int = (_table.game_mode + 1) % 3
+	result_banner.visible = false
+	_shots_taken = 0
+	spin_widget.reset_spin()
+	_table.start_mode(next_mode, 0)
+	_sync_mode_buttons()
+	_refresh_rack_from_table()
+	_refresh_shot_label()
+
+
+func _on_opponent_button_pressed() -> void:
+	if _table == null:
+		return
+	_table.vs_ai = not _table.vs_ai
+	_sync_mode_buttons()
+
+
+func _on_result_action_pressed() -> void:
+	result_banner.visible = false
+	if _table == null:
+		return
+	_shots_taken = 0
+	spin_widget.reset_spin()
+	if _table.game_mode == Table.GameMode.ARCADE_CAMPAIGN:
+		var ar: ArcadeRules = _table.ruleset as ArcadeRules
+		if ar != null and ar.stage_cleared:
+			_table.advance_arcade_stage()
+		else:
+			_table.start_mode(Table.GameMode.ARCADE_CAMPAIGN, _table.current_stage_index)
+	else:
+		_table.start_mode(_table.game_mode, 0)
+	_sync_mode_buttons()
+	_refresh_rack_from_table()
+	_refresh_shot_label()
+
+
+func _sync_mode_buttons() -> void:
+	if _table == null:
+		return
+	match _table.game_mode:
+		Table.GameMode.EIGHT_BALL:
+			mode_button.text = "8-BALL"
+		Table.GameMode.NINE_BALL:
+			mode_button.text = "9-BALL"
+		Table.GameMode.ARCADE_CAMPAIGN:
+			mode_button.text = "ARCADE"
+	opponent_button.text = "vs AI" if _table.vs_ai else "2P"
+	opponent_button.visible = (_table.game_mode != Table.GameMode.ARCADE_CAMPAIGN)
+	if _table.ruleset != null:
+		mode_label.text = _table.ruleset.get_mode_name().to_upper()
+
+
+func _refresh_shot_label() -> void:
+	if _table != null and _table.ruleset is ArcadeRules:
+		var ar: ArcadeRules = _table.ruleset as ArcadeRules
+		shot_label.text = "LEFT: %d" % ar.shots_remaining
+	else:
+		shot_label.text = "SHOTS: %d" % _shots_taken
 
 
 func _on_sandbox_button_pressed() -> void:
@@ -239,9 +320,11 @@ func _on_sandbox_button_pressed() -> void:
 
 
 func _on_reset_rack_pressed() -> void:
+	result_banner.visible = false
 	_shots_taken = 0
-	shot_label.text = "SHOTS: 0"
 	spin_widget.reset_spin()
 	if _table != null:
-		_table.setup_eight_ball_rack()
+		_table.start_mode(_table.game_mode, _table.current_stage_index)
+		_sync_mode_buttons()
 		_refresh_rack_from_table()
+		_refresh_shot_label()

@@ -30,7 +30,8 @@ static func generate_foresight(
 	pockets: PackedVector2Array = PackedVector2Array(),
 	pocket_radius: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS,
 	cue_elevation_rad: float = 0.0,
-	max_substeps: int = DEFAULT_MAX_SUBSTEPS
+	max_substeps: int = DEFAULT_MAX_SUBSTEPS,
+	obstacles: Array[Rect2] = []
 ) -> TrajectoryResult:
 	var result := TrajectoryResult.new()
 	if initial_balls.is_empty():
@@ -90,6 +91,8 @@ static func generate_foresight(
 	var min_y: float = table_bounds.position.y + r
 	var max_y: float = table_bounds.end.y - r
 	var has_pockets: bool = not pockets.is_empty()
+	var has_obstacles: bool = not obstacles.is_empty()
+	var r_sq: float = r * r
 	var pocket_count: int = pockets.size()
 	var pocket_r_sq: float = pocket_radius * pocket_radius
 	var p_margin: float = pocket_radius + r
@@ -248,6 +251,25 @@ static func generate_foresight(
 							cv.x += jt / ball_mass
 							cw.z -= r * jt * inv_moi
 							cue_bounced_this_step = true
+					if has_obstacles:
+						for rect in obstacles:
+							var cx: float = clampf(cp.x, rect.position.x, rect.end.x)
+							var cy: float = clampf(cp.y, rect.position.y, rect.end.y)
+							var odx: float = cp.x - cx
+							var ody: float = cp.y - cy
+							var odsq: float = odx * odx + ody * ody
+							if odsq < r_sq:
+								var odist: float = sqrt(odsq)
+								var onx: float = odx / odist if odist > 1e-8 else 0.0
+								var ony: float = ody / odist if odist > 1e-8 else -1.0
+								cp.x += onx * (r - odist)
+								cp.y += ony * (r - odist)
+								var vn: float = cv.x * onx + cv.y * ony
+								if vn < 0.0:
+									var jn_o: float = -rail_rest_plus_one * vn
+									cv.x += onx * jn_o
+									cv.y += ony * jn_o
+									cue_bounced_this_step = true
 					cp.x += cv.x * dt
 					cp.y += cv.y * dt
 
@@ -442,6 +464,26 @@ static func generate_foresight(
 						w.z -= r * jt * inv_moi
 						ang[i] = w
 						hit_rail = true
+
+				if has_obstacles:
+					for rect in obstacles:
+						var cx: float = clampf(p.x, rect.position.x, rect.end.x)
+						var cy: float = clampf(p.y, rect.position.y, rect.end.y)
+						var odx: float = p.x - cx
+						var ody: float = p.y - cy
+						var odsq: float = odx * odx + ody * ody
+						if odsq < r_sq:
+							var odist: float = sqrt(odsq)
+							var onx: float = odx / odist if odist > 1e-8 else 0.0
+							var ony: float = ody / odist if odist > 1e-8 else -1.0
+							p.x += onx * (r - odist)
+							p.y += ony * (r - odist)
+							var vn: float = v.x * onx + v.y * ony
+							if vn < 0.0:
+								var jn_o: float = -rail_rest_plus_one * vn
+								v.x += onx * jn_o
+								v.y += ony * jn_o
+								hit_rail = true
 
 				vel[i] = v
 				pos[i] = Vector2(p.x + v.x * dt, p.y + v.y * dt)

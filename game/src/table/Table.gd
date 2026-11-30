@@ -14,6 +14,13 @@ signal aim_changed(aim_angle_rad: float)
 signal rules_updated(outcome: BaseRuleset.ShotOutcome)
 
 const BALL_SCENE := preload("res://src/table/Ball.tscn")
+const CAMPAIGN_RESOURCE := preload("res://src/data/stages/campaign_stages.tres")
+
+enum GameMode {
+	EIGHT_BALL,
+	NINE_BALL,
+	ARCADE_CAMPAIGN,
+}
 
 # Layout inside 1080x1920 portrait viewport (Center Playfield Zone: y = 230..1574)
 @export var pixels_per_meter: float = 480.0
@@ -34,11 +41,19 @@ var preview_power_mps: float = 5.5
 # Simulation & match state
 var table_bounds: Rect2 = BilliardsPhysics.get_default_table_bounds()
 var pockets: PackedVector2Array = PackedVector2Array()
+var obstacles: Array[Rect2] = []
 var balls: Array[BallState] = []
 var is_simulating: bool = false
+var game_mode: int = GameMode.EIGHT_BALL
+var vs_ai: bool = true
+var ai_difficulty: int = BilliardAI.Difficulty.INTERMEDIATE
+var current_stage_index: int = 0
+var campaign: StageCampaign = CAMPAIGN_RESOURCE
 var ruleset: BaseRuleset = EightBallRules.new()
 var is_ball_in_hand: bool = false
 var _bih_position_valid: bool = true
+var _ai_turn_timer: float = -1.0
+var sound_fx: SoundFX = null
 
 var _ball_nodes: Dictionary = {} # int -> Ball
 var _felt_origin_px: Vector2 = Vector2.ZERO
@@ -57,15 +72,70 @@ var _is_dragging_aim: bool = false
 
 
 func _ready() -> void:
+	sound_fx = SoundFX.new()
+	add_child(sound_fx)
+
 	pockets = BilliardsPhysics.get_default_pockets(table_bounds)
 	var felt_size_px: Vector2 = table_bounds.size * pixels_per_meter
 	_felt_origin_px = table_center_px - felt_size_px * 0.5
 
 	if balls.is_empty():
-		setup_eight_ball_rack()
+		start_mode(game_mode, current_stage_index)
 	if _hud != null:
 		_hud.bind_table(self)
 	queue_redraw()
+
+
+func start_mode(mode: int, stage_idx: int = 0) -> void:
+	game_mode = mode
+	current_stage_index = stage_idx
+	obstacles = []
+	_ai_turn_timer = -1.0
+
+	match game_mode:
+		GameMode.EIGHT_BALL:
+			ruleset = EightBallRules.new()
+			setup_eight_ball_rack()
+		GameMode.NINE_BALL:
+			ruleset = NineBallRules.new()
+			setup_nine_ball_rack()
+		GameMode.ARCADE_CAMPAIGN:
+			var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
+			load_stage(stage)
+	queue_redraw()
+
+
+func load_stage(stage: StageData) -> void:
+	if stage == null:
+		setup_eight_ball_rack()
+		return
+	var arcade := ArcadeRules.new()
+	arcade.setup_stage(stage)
+	ruleset = arcade
+	obstacles = stage.obstacles.duplicate()
+	ai_difficulty = stage.ai_difficulty
+	_ai_turn_timer = -1.0
+	is_ball_in_hand = false
+	load_balls(stage.build_ball_states())
+	queue_redraw()
+
+
+func advance_arcade_stage() -> void:
+	if campaign == null or campaign.get_stage_count() == 0:
+		return
+	current_stage_index = (current_stage_index + 1) % campaign.get_stage_count()
+	start_mode(GameMode.ARCADE_CAMPAIGN, current_stage_index)
+
+
+func is_ai_turn() -> bool:
+	if ruleset == null or ruleset.turn_state == BaseRuleset.TurnState.MATCH_OVER:
+		return false
+	if game_mode == GameMode.ARCADE_CAMPAIGN:
+		var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
+		if stage == null or stage.stage_type != StageData.StageType.RIVAL_DUEL:
+			return false
+		return ruleset.current_player == BaseRuleset.PlayerId.PLAYER_2
+	return vs_ai and ruleset.current_player == BaseRuleset.PlayerId.PLAYER_2
 
 
 func meters_to_local(pos_m: Vector2) -> Vector2:
@@ -218,7 +288,9 @@ func refresh_foresight() -> void:
 		table_bounds,
 		pockets,
 		BilliardsPhysics.DEFAULT_POCKET_RADIUS,
-		cue_elevation_rad
+		cue_elevation_rad,
+		TrajectoryPredictor.DEFAULT_MAX_SUBSTEPS,
+		obstacles
 	)
 	_trajectory_ribbon.update_trajectory(
 		result,
@@ -246,8 +318,11 @@ func execute_strike(power_mps: float) -> void:
 	_shot_rail_ball_ids.clear()
 	_shot_lowest_ball_before = _find_lowest_active_ball_id()
 	is_ball_in_hand = false
+	_ai_turn_timer = -1.0
 	is_simulating = true
 	_trajectory_ribbon.clear_trajectory()
+	if sound_fx != null:
+		sound_fx.play_cue_strike(power_mps)
 	shot_started.emit(strike_vec, spin_offset)
 
 
@@ -259,8 +334,13 @@ func _find_lowest_active_ball_id() -> int:
 	return -1 if lowest == 999 else lowest
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if not is_simulating:
+		if _ai_turn_timer >= 0.0:
+			_ai_turn_timer -= delta
+			if _ai_turn_timer <= 0.0:
+				_ai_turn_timer = -1.0
+				_execute_ai_turn()
 		return
 
 	_step_events.ball_collisions.clear()
@@ -272,7 +352,8 @@ func _physics_process(_delta: float) -> void:
 		table_bounds,
 		pockets,
 		BilliardsPhysics.DEFAULT_POCKET_RADIUS,
-		_step_events
+		_step_events,
+		obstacles
 	)
 
 	for col in _step_events.ball_collisions:
@@ -280,6 +361,8 @@ func _physics_process(_delta: float) -> void:
 		var b: int = col["b"]
 		if _shot_first_contact_id == -1 and (a == 0 or b == 0):
 			_shot_first_contact_id = b if a == 0 else a
+		if sound_fx != null:
+			sound_fx.play_ball_collision(col["speed"])
 		ball_hit.emit(a, b, col["speed"])
 
 	for rail in _step_events.rail_collisions:
@@ -288,6 +371,8 @@ func _physics_process(_delta: float) -> void:
 			_shot_rail_hit_after_contact = true
 		if rbid != 0 and not _shot_rail_ball_ids.has(rbid):
 			_shot_rail_ball_ids.append(rbid)
+		if sound_fx != null:
+			sound_fx.play_rail_impact(rail["speed"])
 		rail_hit.emit(rbid, rail["speed"])
 
 	for pock in _step_events.pocketed_balls:
@@ -295,6 +380,8 @@ func _physics_process(_delta: float) -> void:
 		var pkid: int = pock["pocket_id"]
 		_shot_pocketed_ids.append(bid)
 		_shot_pocketed_map[bid] = pkid
+		if sound_fx != null:
+			sound_fx.play_pocket_drop()
 		ball_pocketed.emit(bid, pkid)
 
 	_sync_all_ball_nodes()
@@ -316,14 +403,36 @@ func _physics_process(_delta: float) -> void:
 				respot_ball(r_id)
 			if summary["cue_scratched"] or outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND:
 				respot_ball(0)
-				is_ball_in_hand = (outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND)
+				is_ball_in_hand = (outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND) and not is_ai_turn()
 				_bih_position_valid = true
+			if outcome.match_over and outcome.winner == BaseRuleset.PlayerId.PLAYER_1 and sound_fx != null:
+				sound_fx.play_win_chime()
 			rules_updated.emit(outcome)
 		elif summary["cue_scratched"]:
 			respot_ball(0)
 		shot_completed.emit(summary)
 		refresh_foresight()
 		queue_redraw()
+		if is_ai_turn():
+			_ai_turn_timer = 0.65
+
+
+func _execute_ai_turn() -> void:
+	if is_simulating or not is_ai_turn() or ruleset == null:
+		return
+	var legal_ids: Array[int] = ruleset.get_legal_target_ids(balls)
+	if legal_ids.is_empty():
+		return
+	var plan: BilliardAI.AIShotPlan = BilliardAI.compute_shot(
+		balls,
+		legal_ids,
+		table_bounds,
+		pockets,
+		ai_difficulty
+	)
+	aim_angle = plan.aim_angle
+	spin_offset = plan.spin_offset
+	execute_strike(plan.power_mps)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -418,6 +527,15 @@ func _draw() -> void:
 		draw_circle(p_px, pocket_r_px + 4.0, Color(0.18, 0.12, 0.08))
 		draw_circle(p_px, pocket_r_px, Color(0.03, 0.04, 0.05))
 		draw_arc(p_px, pocket_r_px, 0.0, TAU, 28, Color(0.68, 0.54, 0.28, 0.65), 2.0, true)
+
+	# Hazard Bumper Blocks (Arcade Campaign)
+	for rect_m in obstacles:
+		var tl: Vector2 = meters_to_local(rect_m.position)
+		var br: Vector2 = meters_to_local(rect_m.end)
+		var r_px := Rect2(tl, br - tl)
+		draw_rect(r_px, Color(0.14, 0.17, 0.22, 0.96), true)
+		draw_rect(r_px, Color(0.98, 0.72, 0.22, 0.92), false, 3.5)
+		draw_rect(r_px.grow(-6.0), Color(0.98, 0.72, 0.22, 0.25), false, 1.5)
 
 	# Ball-in-Hand boundary ring around cue ball
 	if is_ball_in_hand:
