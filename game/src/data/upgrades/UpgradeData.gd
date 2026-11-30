@@ -13,7 +13,7 @@ const ORACLE_OBJECT_BOUNCES_BY_TIER: Array[bool] = [false, false, false, true, t
 
 const VIBRIO_SAFE_RADIUS_BY_TIER: Array[float] = [0.35, 0.50, 0.65, 0.80, 0.92]
 const STRIKE_MAX_POWER_BY_TIER: Array[float] = [6.5, 8.0, 9.5, 11.0, 12.5]
-const VERNIER_DEG_PER_100PX_BY_TIER: Array[float] = [1.0, 0.8, 0.5, 0.3, 0.2]
+const VERNIER_DEG_PER_100PX_BY_TIER: Array[float] = [0.22, 0.16, 0.12, 0.08, 0.05]
 
 # Active progression tiers (1..5); Oracle Sight defaults to Tier 1 (clean Billiard Hero baseline)
 @export_range(1, 5) var oracle_sight_tier: int = 1:

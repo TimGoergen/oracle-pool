@@ -32,7 +32,7 @@ func _test_upgrade_tier_matrix(failures: Array[String]) -> void:
 		failures.append("Tier 1 Vibrio Mastery mismatch.")
 	if not is_equal_approx(upg.get_max_strike_power_mps(), 6.5):
 		failures.append("Tier 1 Strike Power mismatch.")
-	if not is_equal_approx(upg.get_vernier_deg_per_100px(), 1.0):
+	if not is_equal_approx(upg.get_vernier_deg_per_100px(), 0.22):
 		failures.append("Tier 1 Vernier Precision mismatch.")
 
 	upg.oracle_sight_tier = 5
@@ -47,7 +47,7 @@ func _test_upgrade_tier_matrix(failures: Array[String]) -> void:
 		failures.append("Tier 5 Vibrio Mastery mismatch.")
 	if not is_equal_approx(upg.get_max_strike_power_mps(), 12.5):
 		failures.append("Tier 5 Strike Power mismatch.")
-	if not is_equal_approx(upg.get_vernier_deg_per_100px(), 0.2) or not upg.is_precision_snap_enabled():
+	if not is_equal_approx(upg.get_vernier_deg_per_100px(), 0.05) or not upg.is_precision_snap_enabled():
 		failures.append("Tier 5 Vernier Precision mismatch.")
 
 

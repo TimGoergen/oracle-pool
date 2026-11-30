@@ -69,7 +69,7 @@ var _shot_pocketed_map: Dictionary = {}
 var _shot_rail_ball_ids: Array[int] = []
 const TAP_MAX_DURATION_MS: int = 250
 const TAP_MAX_MOVE_PX: float = 12.0
-const AIM_DRAG_DAMPING: float = 0.45 # Weighted drag damping for fluid, accurate aiming
+const AIM_DRAG_DAMPING: float = 0.24 # Weighted drag damping for fluid, steady aiming
 
 var _shot_lowest_ball_before: int = -1
 var _is_dragging_aim: bool = false
@@ -592,10 +592,10 @@ func _update_table_drag(screen_pos: Vector2) -> void:
 	var dist_sq: float = curr_vec.length_squared()
 	if prev_vec.length_squared() >= 2304.0 and dist_sq >= 2304.0:
 		var raw_delta: float = angle_difference(prev_vec.angle(), curr_vec.angle())
-		var dist_norm: float = clampf(sqrt(dist_sq) / 480.0, 0.75, 1.15)
-		delta_angle = raw_delta * dist_norm * AIM_DRAG_DAMPING
+		var dist_norm: float = clampf(sqrt(dist_sq) / 520.0, 0.70, 1.05)
+		delta_angle = clampf(raw_delta * dist_norm * AIM_DRAG_DAMPING, -0.06, 0.06)
 	else:
-		delta_angle = delta_px.x * 0.0022
+		delta_angle = clampf(delta_px.x * 0.0012, -0.04, 0.04)
 
 	_drag_last_pos = screen_pos
 

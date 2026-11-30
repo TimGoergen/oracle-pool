@@ -11,7 +11,7 @@ signal vernier_drag_ended
 const MAX_DISPLAY_DEG: float = 5.0
 const HAPTIC_STEP_DEG: float = 0.1
 
-@export var deg_per_100px: float = 0.5
+@export var deg_per_100px: float = 0.12
 
 var _is_dragging: bool = false
 var _active_touch_idx: int = -1
@@ -27,7 +27,7 @@ func _ready() -> void:
 
 
 func set_deg_per_100px(new_ratio: float) -> void:
-	deg_per_100px = clampf(new_ratio, 0.1, 2.0)
+	deg_per_100px = clampf(new_ratio, 0.02, 2.0)
 	queue_redraw()
 
 
@@ -129,7 +129,7 @@ func _draw() -> void:
 	if _is_dragging:
 		readout = "%+.2f deg" % _session_delta_deg
 	else:
-		readout = "FINE %.1fx" % deg_per_100px
+		readout = "FINE %.2f°" % deg_per_100px
 	draw_string(
 		font,
 		Vector2(0.0, size.y - 6.0),
