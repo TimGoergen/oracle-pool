@@ -109,10 +109,8 @@ static func generate_foresight(
 	var mid_y: float = (table_bounds.position.y + table_bounds.end.y) * 0.5
 	var corner_jaw_off: float = BilliardsPhysics.CORNER_JAW_OFFSET
 	var side_jaw_off: float = BilliardsPhysics.SIDE_JAW_OFFSET
-	var jaws: PackedVector2Array = BilliardsPhysics.get_pocket_jaws(table_bounds) if has_pockets else PackedVector2Array()
-	var jaw_count: int = jaws.size()
-	var jaw_contact_dist: float = r + BilliardsPhysics.JAW_KNUCKLE_RADIUS
-	var jaw_contact_sq: float = jaw_contact_dist * jaw_contact_dist
+	var facings: PackedVector2Array = BilliardsPhysics.get_pocket_facings(table_bounds) if has_pockets else PackedVector2Array()
+	var facing_pair_count: int = facings.size() >> 1
 
 	var distance_traveled: float = 0.0
 	var bounce_count: int = 0
@@ -362,22 +360,29 @@ static func generate_foresight(
 									cw.z -= r * jt * inv_moi
 									cue_bounced_this_step = true
 						if has_pockets and (not in_side_rail or not in_end_rail):
-							for j_idx in range(jaw_count):
-								var jp: Vector2 = jaws[j_idx]
-								var jdx: float = cp.x - jp.x
-								var jdy: float = cp.y - jp.y
-								var jdsq: float = jdx * jdx + jdy * jdy
-								if jdsq < jaw_contact_sq:
-									var jdist: float = sqrt(jdsq)
-									var jnx: float = jdx / jdist if jdist > 1e-8 else 1.0
-									var jny: float = jdy / jdist if jdist > 1e-8 else 0.0
-									cp.x = jp.x + jnx * jaw_contact_dist
-									cp.y = jp.y + jny * jaw_contact_dist
-									var vn: float = cv.x * jnx + cv.y * jny
+							for f_idx in range(facing_pair_count):
+								var a: Vector2 = facings[f_idx * 2]
+								var b: Vector2 = facings[f_idx * 2 + 1]
+								var abx: float = b.x - a.x
+								var aby: float = b.y - a.y
+								var ab_sq: float = abx * abx + aby * aby
+								var ft: float = clampf(((cp.x - a.x) * abx + (cp.y - a.y) * aby) / ab_sq, 0.0, 1.0)
+								var cx: float = a.x + abx * ft
+								var cy: float = a.y + aby * ft
+								var fdx: float = cp.x - cx
+								var fdy: float = cp.y - cy
+								var fdsq: float = fdx * fdx + fdy * fdy
+								if fdsq < r_sq:
+									var fdist: float = sqrt(fdsq)
+									var fnx: float = fdx / fdist if fdist > 1e-8 else 1.0
+									var fny: float = fdy / fdist if fdist > 1e-8 else 0.0
+									cp.x = cx + fnx * r
+									cp.y = cy + fny * r
+									var vn: float = cv.x * fnx + cv.y * fny
 									if vn < 0.0:
-										var jn_j: float = -rail_rest_plus_one * vn
-										cv.x += jnx * jn_j
-										cv.y += jny * jn_j
+										var jn_f: float = -rail_rest_plus_one * vn
+										cv.x += fnx * jn_f
+										cv.y += fny * jn_f
 										cue_bounced_this_step = true
 				if alive[cue_idx] == 1:
 					if has_obstacles:
@@ -603,22 +608,29 @@ static func generate_foresight(
 								hit_rail = true
 
 					if has_pockets and (not in_side_rail or not in_end_rail):
-						for j_idx in range(jaw_count):
-							var jp: Vector2 = jaws[j_idx]
-							var jdx: float = p.x - jp.x
-							var jdy: float = p.y - jp.y
-							var jdsq: float = jdx * jdx + jdy * jdy
-							if jdsq < jaw_contact_sq:
-								var jdist: float = sqrt(jdsq)
-								var jnx: float = jdx / jdist if jdist > 1e-8 else 1.0
-								var jny: float = jdy / jdist if jdist > 1e-8 else 0.0
-								p.x = jp.x + jnx * jaw_contact_dist
-								p.y = jp.y + jny * jaw_contact_dist
-								var vn: float = v.x * jnx + v.y * jny
+						for f_idx in range(facing_pair_count):
+							var a: Vector2 = facings[f_idx * 2]
+							var b: Vector2 = facings[f_idx * 2 + 1]
+							var abx: float = b.x - a.x
+							var aby: float = b.y - a.y
+							var ab_sq: float = abx * abx + aby * aby
+							var ft: float = clampf(((p.x - a.x) * abx + (p.y - a.y) * aby) / ab_sq, 0.0, 1.0)
+							var cx: float = a.x + abx * ft
+							var cy: float = a.y + aby * ft
+							var fdx: float = p.x - cx
+							var fdy: float = p.y - cy
+							var fdsq: float = fdx * fdx + fdy * fdy
+							if fdsq < r_sq:
+								var fdist: float = sqrt(fdsq)
+								var fnx: float = fdx / fdist if fdist > 1e-8 else 1.0
+								var fny: float = fdy / fdist if fdist > 1e-8 else 0.0
+								p.x = cx + fnx * r
+								p.y = cy + fny * r
+								var vn: float = v.x * fnx + v.y * fny
 								if vn < 0.0:
-									var jn_j: float = -rail_rest_plus_one * vn
-									v.x += jnx * jn_j
-									v.y += jny * jn_j
+									var jn_f: float = -rail_rest_plus_one * vn
+									v.x += fnx * jn_f
+									v.y += fny * jn_f
 									hit_rail = true
 
 				if has_obstacles:
@@ -672,7 +684,7 @@ static func generate_foresight(
 				if sv_len > 1e-6:
 					var odir: Vector2 = sv / sv_len
 					var ray_end: Vector2 = _clip_object_direction_ray(
-						last_sampled_obj_pos, odir, max_obj_distance, table_bounds, r, obstacles
+						last_sampled_obj_pos, odir, max_obj_distance, table_bounds, r, obstacles, pockets, pocket_radius
 					)
 					result.object_ball_path = PackedVector2Array([last_sampled_obj_pos, ray_end])
 				obj_path_stopped = true
@@ -717,30 +729,81 @@ static func generate_foresight(
 	return result
 
 
-## Clips a straight object-ball direction ray against outer table bounds and hazard obstacles
-## (intentionally passing straight underneath other balls for clear direction visibility).
+## Clips a straight object-ball direction ray against solid cushion rails and hazard obstacles,
+## passing straight underneath other balls AND extending all the way over/into pocket wells
+## rather than stopping on the front edge of a pocket mouth.
 static func _clip_object_direction_ray(
 	origin: Vector2,
 	dir: Vector2,
 	max_len: float,
 	bounds: Rect2,
 	ball_r: float,
-	obstacles: Array[Rect2]
+	obstacles: Array[Rect2],
+	pockets: PackedVector2Array = PackedVector2Array(),
+	pocket_radius: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 ) -> Vector2:
 	var t_max: float = max_len
 	var min_x: float = bounds.position.x + ball_r
 	var max_x: float = bounds.end.x - ball_r
 	var min_y: float = bounds.position.y + ball_r
 	var max_y: float = bounds.end.y - ball_r
+	var mid_y: float = (bounds.position.y + bounds.end.y) * 0.5
+	var cj: float = BilliardsPhysics.CORNER_JAW_OFFSET
+	var sj: float = BilliardsPhysics.SIDE_JAW_OFFSET
+	var has_pockets: bool = not pockets.is_empty()
 
+	# Only clip against the 6 solid cushion segments (allow ray to project through pocket mouths!)
 	if dir.x < -1e-6:
-		t_max = minf(t_max, (min_x - origin.x) / dir.x)
+		var tx: float = (min_x - origin.x) / dir.x
+		if tx > 0.0 and tx < t_max:
+			var hy: float = origin.y + dir.y * tx
+			var hits_solid_left: bool = (not has_pockets) or (
+				(hy >= bounds.position.y + cj and hy <= mid_y - sj)
+				or (hy >= mid_y + sj and hy <= bounds.end.y - cj)
+			)
+			if hits_solid_left:
+				t_max = tx
 	elif dir.x > 1e-6:
-		t_max = minf(t_max, (max_x - origin.x) / dir.x)
+		var tx: float = (max_x - origin.x) / dir.x
+		if tx > 0.0 and tx < t_max:
+			var hy: float = origin.y + dir.y * tx
+			var hits_solid_right: bool = (not has_pockets) or (
+				(hy >= bounds.position.y + cj and hy <= mid_y - sj)
+				or (hy >= mid_y + sj and hy <= bounds.end.y - cj)
+			)
+			if hits_solid_right:
+				t_max = tx
+
 	if dir.y < -1e-6:
-		t_max = minf(t_max, (min_y - origin.y) / dir.y)
+		var ty: float = (min_y - origin.y) / dir.y
+		if ty > 0.0 and ty < t_max:
+			var hx: float = origin.x + dir.x * ty
+			var hits_solid_top: bool = (not has_pockets) or (
+				hx >= bounds.position.x + cj and hx <= bounds.end.x - cj
+			)
+			if hits_solid_top:
+				t_max = ty
 	elif dir.y > 1e-6:
-		t_max = minf(t_max, (max_y - origin.y) / dir.y)
+		var ty: float = (max_y - origin.y) / dir.y
+		if ty > 0.0 and ty < t_max:
+			var hx: float = origin.x + dir.x * ty
+			var hits_solid_bottom: bool = (not has_pockets) or (
+				hx >= bounds.position.x + cj and hx <= bounds.end.x - cj
+			)
+			if hits_solid_bottom:
+				t_max = ty
+
+	# If ray enters a pocket, cap cleanly at the back of that pocket well (never past the outer rail)
+	if has_pockets:
+		for pk in range(pockets.size()):
+			var pk_p: Vector2 = pockets[pk]
+			var to_pk: Vector2 = pk_p - origin
+			var proj: float = to_pk.dot(dir)
+			if proj > 0.0 and proj < t_max + pocket_radius:
+				var perp_sq: float = (origin + dir * proj - pk_p).length_squared()
+				if perp_sq <= pocket_radius * pocket_radius:
+					t_max = minf(t_max, proj + pocket_radius * 0.28)
+					break
 
 	for rect in obstacles:
 		var exp_rect: Rect2 = rect.grow(ball_r)

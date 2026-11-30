@@ -615,7 +615,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2(-600.0, -600.0), Vector2(2280.0, 3120.0)), Color(0.05, 0.06, 0.08), true)
 
 	var felt_rect := Rect2(_felt_origin_px, table_bounds.size * pixels_per_meter)
-	var cushion_depth_px: float = maxf(18.0, BilliardsPhysics.JAW_KNUCKLE_RADIUS * 1.25 * pixels_per_meter)
+	var cushion_depth_px: float = BilliardsPhysics.POCKET_FACING_DEPTH * 0.55 * pixels_per_meter
 	var cushion_rect := felt_rect.grow(cushion_depth_px)
 	var outer_rect := felt_rect.grow(rail_frame_width_px)
 	var outer_corner_r: float = rail_frame_width_px * 0.72
@@ -625,14 +625,8 @@ func _draw() -> void:
 	var fy0: float = felt_rect.position.y
 	var fy1: float = felt_rect.end.y
 	var fym: float = (fy0 + fy1) * 0.5
-	var cx0: float = cushion_rect.position.x
-	var cx1: float = cushion_rect.end.x
-	var cy0: float = cushion_rect.position.y
-	var cy1: float = cushion_rect.end.y
 
-	var c_jaw_px: float = BilliardsPhysics.CORNER_JAW_OFFSET * pixels_per_meter
 	var s_jaw_px: float = BilliardsPhysics.SIDE_JAW_OFFSET * pixels_per_meter
-	var jaw_r_px: float = BilliardsPhysics.JAW_KNUCKLE_RADIUS * pixels_per_meter
 	var pocket_r_px: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS * pixels_per_meter
 
 	# 1. Outer table drop shadow & rounded walnut/mahogany wood rail frame
@@ -682,65 +676,47 @@ func _draw() -> void:
 		draw_circle(p_px, well_r + 5.0, leather_rim)
 		draw_circle(p_px, well_r, well_black)
 
-	# 5. Six smooth cushion rail segments with rounded jaw noses opening cleanly into pocket cutouts
+	# 5. Six straight-edged cushion rail segments built directly from BilliardsPhysics.get_pocket_facings()
+	#    so the visible straight pocket side walls match the physical collision walls 1:1.
 	var cushion_top := Color(0.05, 0.44, 0.34)
 	var cushion_shadow := Color(0.02, 0.26, 0.20)
 	var cushion_highlight := Color(0.14, 0.62, 0.50, 0.85)
+	var facings: PackedVector2Array = BilliardsPhysics.get_pocket_facings(table_bounds)
 
-	# Top rail: from TL jaw (fx0 + c_jaw_px, fy0 - jaw_r_px) to TR jaw (fx1 - c_jaw_px, fy0 - jaw_r_px)
-	_draw_cushion_segment(
-		Vector2(fx0 + c_jaw_px, fy0 - jaw_r_px),
-		Vector2(fx1 - c_jaw_px, fy0 - jaw_r_px),
-		Vector2(fx1 - c_jaw_px + cushion_depth_px * 0.55, cy0),
-		Vector2(fx0 + c_jaw_px - cushion_depth_px * 0.55, cy0),
-		jaw_r_px, PI * 0.5, PI * 1.15, -PI * 0.15, PI * 0.5,
-		cushion_top, cushion_shadow, cushion_highlight
-	)
-	# Bottom rail
-	_draw_cushion_segment(
-		Vector2(fx1 - c_jaw_px, fy1 + jaw_r_px),
-		Vector2(fx0 + c_jaw_px, fy1 + jaw_r_px),
-		Vector2(fx0 + c_jaw_px - cushion_depth_px * 0.55, cy1),
-		Vector2(fx1 - c_jaw_px + cushion_depth_px * 0.55, cy1),
-		jaw_r_px, -PI * 0.5, PI * 0.15, PI * 0.85, PI * 1.5,
-		cushion_top, cushion_shadow, cushion_highlight
-	)
-	# Top-Left rail
-	_draw_cushion_segment(
-		Vector2(fx0 - jaw_r_px, fym - s_jaw_px),
-		Vector2(fx0 - jaw_r_px, fy0 + c_jaw_px),
-		Vector2(cx0, fy0 + c_jaw_px - cushion_depth_px * 0.55),
-		Vector2(cx0, fym - s_jaw_px + cushion_depth_px * 0.35),
-		jaw_r_px, 0.0, PI * 0.65, -PI * 0.65, 0.0,
-		cushion_top, cushion_shadow, cushion_highlight
-	)
-	# Bottom-Left rail
-	_draw_cushion_segment(
-		Vector2(fx0 - jaw_r_px, fy1 - c_jaw_px),
-		Vector2(fx0 - jaw_r_px, fym + s_jaw_px),
-		Vector2(cx0, fym + s_jaw_px - cushion_depth_px * 0.35),
-		Vector2(cx0, fy1 - c_jaw_px + cushion_depth_px * 0.55),
-		jaw_r_px, 0.0, PI * 0.65, -PI * 0.65, 0.0,
-		cushion_top, cushion_shadow, cushion_highlight
-	)
-	# Top-Right rail
-	_draw_cushion_segment(
-		Vector2(fx1 + jaw_r_px, fy0 + c_jaw_px),
-		Vector2(fx1 + jaw_r_px, fym - s_jaw_px),
-		Vector2(cx1, fym - s_jaw_px + cushion_depth_px * 0.35),
-		Vector2(cx1, fy0 + c_jaw_px - cushion_depth_px * 0.55),
-		jaw_r_px, PI, PI * 1.65, PI * 0.35, PI,
-		cushion_top, cushion_shadow, cushion_highlight
-	)
-	# Bottom-Right rail
-	_draw_cushion_segment(
-		Vector2(fx1 + jaw_r_px, fym + s_jaw_px),
-		Vector2(fx1 + jaw_r_px, fy1 - c_jaw_px),
-		Vector2(cx1, fy1 - c_jaw_px + cushion_depth_px * 0.55),
-		Vector2(cx1, fym + s_jaw_px - cushion_depth_px * 0.35),
-		jaw_r_px, PI, PI * 1.65, PI * 0.35, PI,
-		cushion_top, cushion_shadow, cushion_highlight
-	)
+	# Facing index pairs from BilliardsPhysics.get_pocket_facings():
+	# 0: TL_top (nose=0, back=1)    1: TL_left (nose=2, back=3)
+	# 2: TR_top (nose=4, back=5)    3: TR_right (nose=6, back=7)
+	# 4: ML_top (nose=8, back=9)    5: ML_bot (nose=10, back=11)
+	# 6: MR_top (nose=12, back=13)  7: MR_bot (nose=14, back=15)
+	# 8: BL_bot (nose=16, back=17)  9: BL_left (nose=18, back=19)
+	# 10: BR_bot (nose=20, back=21) 11: BR_right (nose=22, back=23)
+	var rail_quads: Array = [
+		# Ordered consistently as [back_a, back_b, nose_b, nose_a]
+		# Top rail
+		[facings[1], facings[5], facings[4], facings[0]],
+		# Bottom rail
+		[facings[17], facings[21], facings[20], facings[16]],
+		# Top-Left rail
+		[facings[3], facings[9], facings[8], facings[2]],
+		# Bottom-Left rail
+		[facings[11], facings[19], facings[18], facings[10]],
+		# Top-Right rail
+		[facings[7], facings[13], facings[12], facings[6]],
+		# Bottom-Right rail
+		[facings[15], facings[23], facings[22], facings[14]],
+	]
+
+	for quad in rail_quads:
+		var poly := PackedVector2Array([
+			meters_to_local(quad[0]),
+			meters_to_local(quad[1]),
+			meters_to_local(quad[2]),
+			meters_to_local(quad[3]),
+		])
+		draw_colored_polygon(poly, cushion_top)
+		# Crisp felt-facing & angled pocket-facing edge highlight
+		draw_polyline(PackedVector2Array([poly[0], poly[3], poly[2], poly[1]]), cushion_highlight, 2.0, true)
+		draw_line(poly[0], poly[1], cushion_shadow, 2.5, true)
 
 	# 6. Pearl rail sight diamonds inlaid along the wood rails
 	var rail_mid_offset: float = (cushion_depth_px + rail_frame_width_px) * 0.5
