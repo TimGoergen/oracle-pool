@@ -9,7 +9,9 @@ signal power_preview_changed(power_mps: float)
 signal strike_released(power_mps: float)
 signal strike_cancelled
 
-const CANCEL_DEADZONE_PX: float = 10.0
+const CANCEL_THRESHOLD_RATIO: float = 0.04
+const BAR_TOP_PX: float = 54.0
+const BAR_BOTTOM_PADDING_PX: float = 42.0
 const MIN_STRIKE_POWER_MPS: float = 0.6
 
 @export var max_power_mps: float = 9.5
@@ -19,7 +21,7 @@ var is_cancelled: bool = false
 
 var _is_dragging: bool = false
 var _active_touch_idx: int = -1
-var _drag_origin_y: float = 0.0
+var _last_y: float = 0.0
 var _last_haptic_bucket: int = -1
 
 
@@ -73,35 +75,58 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 
 
+func _get_track_height() -> float:
+	return maxf(size.y - (BAR_TOP_PX + BAR_BOTTOM_PADDING_PX), 120.0)
+
+
 func _begin_pull(y_pos: float) -> void:
 	_is_dragging = true
-	_drag_origin_y = y_pos
-	pull_ratio = 0.0
-	is_cancelled = true
+	_last_y = y_pos
 	_last_haptic_bucket = -1
+
+	# Jump immediately to the finger's position along the bar, then adjust relatively on drag
+	var bar_h: float = _get_track_height()
+	if y_pos < BAR_TOP_PX:
+		is_cancelled = true
+		pull_ratio = 0.0
+	else:
+		pull_ratio = clampf((y_pos - BAR_TOP_PX) / bar_h, 0.0, 1.0)
+		is_cancelled = (pull_ratio < CANCEL_THRESHOLD_RATIO)
+		if not is_cancelled:
+			_last_haptic_bucket = int(pull_ratio * 10.0)
+			_vibrate(6)
+			power_preview_changed.emit(get_current_power_mps())
 	queue_redraw()
 
 
 func _update_pull(y_pos: float) -> void:
-	var travel_px: float = maxf(size.y - 120.0, 140.0)
-	var delta_y: float = y_pos - _drag_origin_y
+	var bar_h: float = _get_track_height()
+	var dy: float = y_pos - _last_y
+	_last_y = y_pos
 
-	if delta_y < CANCEL_DEADZONE_PX or y_pos < 52.0:
+	if y_pos < BAR_TOP_PX:
 		if not is_cancelled:
 			is_cancelled = true
 			pull_ratio = 0.0
 			_vibrate(25)
 			strike_cancelled.emit()
 	else:
-		is_cancelled = false
-		pull_ratio = clampf((delta_y - CANCEL_DEADZONE_PX) / travel_px, 0.0, 1.0)
-		var power: float = get_current_power_mps()
-		power_preview_changed.emit(power)
+		var next_ratio: float = clampf(pull_ratio + (dy / bar_h), 0.0, 1.0)
+		if next_ratio < CANCEL_THRESHOLD_RATIO:
+			if not is_cancelled:
+				is_cancelled = true
+				pull_ratio = 0.0
+				_vibrate(25)
+				strike_cancelled.emit()
+		else:
+			is_cancelled = false
+			pull_ratio = next_ratio
+			power_preview_changed.emit(get_current_power_mps())
 
-		var bucket: int = int(pull_ratio * 10.0)
-		if bucket != _last_haptic_bucket:
-			_last_haptic_bucket = bucket
-			_vibrate(4 + bucket)
+			var bucket: int = int(pull_ratio * 10.0)
+			if bucket != _last_haptic_bucket:
+				_last_haptic_bucket = bucket
+				_vibrate(4 + bucket)
 
 	queue_redraw()
 

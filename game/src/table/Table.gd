@@ -63,9 +63,15 @@ var _shot_rail_hit_after_contact: bool = false
 var _shot_pocketed_ids: Array[int] = []
 var _shot_pocketed_map: Dictionary = {}
 var _shot_rail_ball_ids: Array[int] = []
+const TAP_MAX_DURATION_MS: int = 250
+const TAP_MAX_MOVE_PX: float = 12.0
+
 var _shot_lowest_ball_before: int = -1
 var _is_dragging_aim: bool = false
+var _drag_start_pos: Vector2 = Vector2.ZERO
 var _drag_last_pos: Vector2 = Vector2.ZERO
+var _drag_start_ms: int = 0
+var _drag_has_moved: bool = false
 var _bih_grab_offset_m: Vector2 = Vector2.ZERO
 var _aim_haptic_accum_deg: float = 0.0
 
@@ -470,20 +476,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_simulating or is_ai_turn():
 		return
 
-	# Relative drag aiming (Billiard Hero style): touch-down never jumps the aim;
-	# aim rotates strictly by relative finger movement after placement.
+	# Hybrid aiming: quick tap jumps reticle to tapped spot; hold or drag uses relative drag model.
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			_begin_table_drag(event.position)
 		else:
-			_is_dragging_aim = false
+			_end_table_drag(event.position)
 	elif event is InputEventScreenDrag and _is_dragging_aim:
 		_update_table_drag(event.position)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_begin_table_drag(event.position)
 		else:
-			_is_dragging_aim = false
+			_end_table_drag(event.position)
 	elif event is InputEventMouseMotion and _is_dragging_aim:
 		_update_table_drag(event.position)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_SPACE:
@@ -492,7 +497,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _begin_table_drag(screen_pos: Vector2) -> void:
 	_is_dragging_aim = true
+	_drag_start_pos = screen_pos
 	_drag_last_pos = screen_pos
+	_drag_start_ms = Time.get_ticks_msec()
+	_drag_has_moved = false
 	_aim_haptic_accum_deg = 0.0
 	if is_ball_in_hand:
 		var cue: BallState = _get_cue_ball()
@@ -502,10 +510,29 @@ func _begin_table_drag(screen_pos: Vector2) -> void:
 			_bih_grab_offset_m = Vector2.ZERO
 
 
+func _end_table_drag(screen_pos: Vector2) -> void:
+	if not _is_dragging_aim:
+		return
+	_is_dragging_aim = false
+
+	# Quick tap (short press without drag) snaps aim reticle directly toward the tapped spot
+	var held_ms: int = Time.get_ticks_msec() - _drag_start_ms
+	if not is_ball_in_hand and not _drag_has_moved and held_ms < TAP_MAX_DURATION_MS:
+		var cue: BallState = _get_cue_ball()
+		if cue != null and not cue.is_pocketed:
+			var cue_px: Vector2 = meters_to_local(cue.position)
+			var to_tap: Vector2 = screen_pos - cue_px
+			if to_tap.length_squared() > 16.0:
+				set_aim_angle(to_tap.angle())
+
+
 func _update_table_drag(screen_pos: Vector2) -> void:
 	var cue: BallState = _get_cue_ball()
 	if cue == null or cue.is_pocketed:
 		return
+
+	if not _drag_has_moved and screen_pos.distance_squared_to(_drag_start_pos) >= TAP_MAX_MOVE_PX * TAP_MAX_MOVE_PX:
+		_drag_has_moved = true
 
 	# During BALL_IN_HAND, move cue ball smoothly relative to finger drag
 	if is_ball_in_hand:

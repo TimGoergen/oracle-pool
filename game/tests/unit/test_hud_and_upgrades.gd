@@ -153,8 +153,8 @@ func _test_sandbox_hot_swap_preserves_table_state(failures: Array[String]) -> vo
 	table.free()
 
 
-## Verify Billiard Hero relative drag aiming:
-## Initial touch-down must NOT jump aim_angle; subsequent drag rotates strictly by relative delta.
+## Verify hybrid aiming (quick tap snaps to target; hold/drag uses relative drag)
+## and PowerPlunger direct-touch + relative drag behavior.
 func _test_relative_drag_aiming(failures: Array[String]) -> void:
 	var table = TableScene.instantiate()
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
@@ -163,15 +163,16 @@ func _test_relative_drag_aiming(failures: Array[String]) -> void:
 	var initial_angle: float = table.aim_angle
 	var cue_px: Vector2 = table.meters_to_local(table.balls[0].position)
 
-	# Touch down far to the left of the cue ball — aim must NOT snap toward touch point
+	# 1. Touch down far to the left of the cue ball — aim must NOT snap on initial press
 	var start_pos: Vector2 = cue_px + Vector2(-200.0, 0.0)
 	table._begin_table_drag(start_pos)
 	if not is_equal_approx(table.aim_angle, initial_angle):
 		failures.append("Relative aiming: initial touch-down unexpectedly snapped aim_angle.")
 
-	# Drag 15 degrees clockwise around the cue ball
+	# 2. Drag 15 degrees clockwise around the cue ball -> relative rotation, no snap on release
 	var moved_pos: Vector2 = cue_px + Vector2(-200.0, 0.0).rotated(deg_to_rad(15.0))
 	table._update_table_drag(moved_pos)
+	table._end_table_drag(moved_pos)
 	var expected_angle: float = initial_angle + deg_to_rad(15.0)
 	if absf(angle_difference(table.aim_angle, expected_angle)) > 0.005:
 		failures.append(
@@ -179,6 +180,24 @@ func _test_relative_drag_aiming(failures: Array[String]) -> void:
 				expected_angle, table.aim_angle
 			]
 		)
+
+	# 3. Quick tap (no drag, < 250ms) to the right of cue ball -> jumps directly to 0 rad
+	var tap_pos: Vector2 = cue_px + Vector2(220.0, 0.0)
+	table._begin_table_drag(tap_pos)
+	table._end_table_drag(tap_pos)
+	if absf(angle_difference(table.aim_angle, 0.0)) > 0.01:
+		failures.append("Tap-to-aim: quick tap should jump aim_angle toward tapped point (expected 0.0, got %.4f)." % table.aim_angle)
+
+	# 4. PowerPlunger direct-touch jump + relative drag
+	var hud = table.get_node("HUDLayer/HUD")
+	var plunger = hud.power_plunger
+	plunger.size = Vector2(114.0, 596.0) # track height = 596 - 96 = 500px
+	plunger._begin_pull(54.0 + 250.0) # midpoint -> 0.50 immediately
+	if absf(plunger.pull_ratio - 0.50) > 0.01:
+		failures.append("PowerPlunger direct touch: expected pull_ratio 0.50, got %.3f." % plunger.pull_ratio)
+	plunger._update_pull(54.0 + 350.0) # +100px relative drag -> +0.20 => 0.70
+	if absf(plunger.pull_ratio - 0.70) > 0.01:
+		failures.append("PowerPlunger relative drag: expected pull_ratio 0.70, got %.3f." % plunger.pull_ratio)
 
 	tree.root.remove_child(table)
 	table.free()
