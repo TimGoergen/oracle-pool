@@ -17,6 +17,7 @@ const BALL_SCENE := preload("res://src/table/Ball.tscn")
 const CAMPAIGN_RESOURCE := preload("res://src/data/stages/campaign_stages.tres")
 
 enum GameMode {
+	SOLO_CLEAR,
 	EIGHT_BALL,
 	NINE_BALL,
 	ARCADE_CAMPAIGN,
@@ -47,12 +48,12 @@ var pockets: PackedVector2Array = PackedVector2Array()
 var obstacles: Array[Rect2] = []
 var balls: Array[BallState] = []
 var is_simulating: bool = false
-var game_mode: int = GameMode.EIGHT_BALL
+var game_mode: int = GameMode.SOLO_CLEAR
 var vs_ai: bool = true
 var ai_difficulty: int = BilliardAI.Difficulty.INTERMEDIATE
 var current_stage_index: int = 0
 var campaign: StageCampaign = CAMPAIGN_RESOURCE
-var ruleset: BaseRuleset = EightBallRules.new()
+var ruleset: BaseRuleset = SoloClearRules.new()
 var is_ball_in_hand: bool = false
 var _bih_position_valid: bool = true
 var _ai_turn_timer: float = -1.0
@@ -107,6 +108,9 @@ func start_mode(mode: int, stage_idx: int = 0) -> void:
 	_ai_turn_timer = -1.0
 
 	match game_mode:
+		GameMode.SOLO_CLEAR:
+			ruleset = SoloClearRules.new()
+			setup_eight_ball_rack()
 		GameMode.EIGHT_BALL:
 			ruleset = EightBallRules.new()
 			setup_eight_ball_rack()
@@ -143,6 +147,8 @@ func advance_arcade_stage() -> void:
 
 func is_ai_turn() -> bool:
 	if ruleset == null or ruleset.turn_state == BaseRuleset.TurnState.MATCH_OVER:
+		return false
+	if game_mode == GameMode.SOLO_CLEAR:
 		return false
 	if game_mode == GameMode.ARCADE_CAMPAIGN:
 		var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null

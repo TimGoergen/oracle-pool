@@ -200,6 +200,12 @@ func _format_turn_context() -> String:
 		return "PLAYER 1'S TURN"
 
 	var r: BaseRuleset = _table.ruleset
+	if r is SoloClearRules:
+		var sr: SoloClearRules = r as SoloClearRules
+		if sr.turn_state == BaseRuleset.TurnState.BREAK:
+			return "SOLO CLEAR — BREAK (%d BALLS)" % sr.balls_remaining
+		return "SOLO CLEAR — %d BALL%s LEFT" % [sr.balls_remaining, "" if sr.balls_remaining == 1 else "S"]
+
 	if r is ArcadeRules:
 		var ar: ArcadeRules = r as ArcadeRules
 		if ar.stage_data != null and ar.stage_data.stage_type == StageData.StageType.RIVAL_DUEL:
@@ -278,7 +284,7 @@ func _on_table_rules_updated(outcome: BaseRuleset.ShotOutcome) -> void:
 func _on_mode_button_pressed() -> void:
 	if _table == null:
 		return
-	var next_mode: int = (_table.game_mode + 1) % 3
+	var next_mode: int = (_table.game_mode + 1) % 4
 	result_banner.visible = false
 	_shots_taken = 0
 	spin_widget.reset_spin()
@@ -316,6 +322,8 @@ func _sync_mode_buttons() -> void:
 	if _table == null:
 		return
 	match _table.game_mode:
+		Table.GameMode.SOLO_CLEAR:
+			mode_button.text = "SOLO"
 		Table.GameMode.EIGHT_BALL:
 			mode_button.text = "8-BALL"
 		Table.GameMode.NINE_BALL:
@@ -323,7 +331,10 @@ func _sync_mode_buttons() -> void:
 		Table.GameMode.ARCADE_CAMPAIGN:
 			mode_button.text = "ARCADE"
 	opponent_button.text = "vs AI" if _table.vs_ai else "2P"
-	opponent_button.visible = (_table.game_mode != Table.GameMode.ARCADE_CAMPAIGN)
+	opponent_button.visible = (
+		_table.game_mode != Table.GameMode.SOLO_CLEAR
+		and _table.game_mode != Table.GameMode.ARCADE_CAMPAIGN
+	)
 	mode_label.text = _format_turn_context()
 
 
