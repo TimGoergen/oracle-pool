@@ -14,6 +14,7 @@ func run() -> Array[String]:
 	_test_ghost_ball_alignment(failures)
 	_test_bounce_depth_limits(failures)
 	_test_live_state_isolation(failures)
+	_test_base_tier_truncated_prediction(failures)
 	_test_performance_benchmark(failures)
 	return failures
 
@@ -103,6 +104,45 @@ func _test_live_state_isolation(failures: Array[String]) -> void:
 	var _res = TrajectoryPredictorScript.generate_foresight(balls, Vector2(0.0, -4.0), Vector2(0.5, -0.5), 2.0, 1, bounds)
 	if cue.position != Vector2(0.5, 1.5) or cue.velocity != Vector2.ZERO or cue.angular_velocity != Vector3.ZERO:
 		failures.append("Isolation test: generate_foresight mutated live BallState.")
+
+
+func _test_base_tier_truncated_prediction(failures: Array[String]) -> void:
+	var bounds: Rect2 = BilliardsPhysicsScript.get_default_table_bounds()
+	var pockets: PackedVector2Array = BilliardsPhysicsScript.get_default_pockets(bounds)
+	var cue := BallStateScript.new(0, Vector2(0.635, 1.85))
+	var obj := BallStateScript.new(1, Vector2(0.635, 0.95))
+	var balls: Array[BallStateScript] = [cue, obj]
+
+	var res = TrajectoryPredictorScript.generate_foresight(
+		balls,
+		Vector2(0.0, -5.5),
+		Vector2.ZERO,
+		2.6,
+		0,
+		bounds,
+		pockets,
+		BilliardsPhysicsScript.DEFAULT_POCKET_RADIUS,
+		0.0,
+		1200,
+		[],
+		false, # show_post_contact_cue_path = false (Billiard Hero baseline)
+		0.28,  # short object direction stub
+		false  # allow_object_bounces = false
+	)
+
+	if not res.has_object_collision:
+		failures.append("Base tier prediction: expected collision with ball 1.")
+		return
+
+	var last_cue: Vector2 = res.cue_path[res.cue_path.size() - 1]
+	if last_cue.distance_to(res.ghost_ball_position) > 0.002:
+		failures.append("Base tier prediction: cue_path should stop at ghost_ball_position.")
+
+	var obj_len: float = 0.0
+	for i in range(1, res.object_ball_path.size()):
+		obj_len += res.object_ball_path[i - 1].distance_to(res.object_ball_path[i])
+	if obj_len <= 0.05 or obj_len > 0.34:
+		failures.append("Base tier prediction: object_ball_path stub length %.3fm outside expected (0.05..0.34m)." % obj_len)
 
 
 ## Milestone 2 Acceptance Test #2:

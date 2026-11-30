@@ -28,9 +28,12 @@ enum GameMode {
 @export var rail_frame_width_px: float = 52.0
 
 # Foresight parameters (dynamically updated by Upgrade System / Sandbox Panel)
-var foresight_max_distance: float = 2.2
-var foresight_max_bounces: int = 2
+var foresight_max_distance: float = 2.6
+var foresight_max_bounces: int = 0
 var foresight_show_object_path: bool = true
+var foresight_show_post_contact_cue: bool = false
+var foresight_object_length_m: float = 0.28
+var foresight_allow_object_bounces: bool = false
 
 # Current aiming state
 var aim_angle: float = -PI * 0.5 # Straight up the portrait table
@@ -303,10 +306,20 @@ func set_preview_power(power_mps: float) -> void:
 	refresh_foresight()
 
 
-func set_foresight_params(max_distance: float, max_bounces: int, show_object_path: bool = true) -> void:
+func set_foresight_params(
+	max_distance: float,
+	max_bounces: int,
+	show_object_path: bool = true,
+	show_post_contact_cue: bool = false,
+	object_length_m: float = 0.28,
+	allow_object_bounces: bool = false
+) -> void:
 	foresight_max_distance = max_distance
 	foresight_max_bounces = max_bounces
 	foresight_show_object_path = show_object_path
+	foresight_show_post_contact_cue = show_post_contact_cue
+	foresight_object_length_m = object_length_m
+	foresight_allow_object_bounces = allow_object_bounces
 	refresh_foresight()
 
 
@@ -328,7 +341,10 @@ func refresh_foresight() -> void:
 		BilliardsPhysics.DEFAULT_POCKET_RADIUS,
 		cue_elevation_rad,
 		TrajectoryPredictor.DEFAULT_MAX_SUBSTEPS,
-		obstacles
+		obstacles,
+		foresight_show_post_contact_cue,
+		foresight_object_length_m,
+		foresight_allow_object_bounces
 	)
 	_trajectory_ribbon.update_trajectory(
 		result,

@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1_upgrade")
-oracle_sight_tier = 3
+oracle_sight_tier = 1
 vibrio_mastery_tier = 3
 strike_power_tier = 3
 vernier_precision_tier = 3

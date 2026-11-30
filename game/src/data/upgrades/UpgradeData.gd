@@ -5,16 +5,18 @@ extends Resource
 ## Implements the 5-tier configuration matrix for Oracle Sight, Vibrio Mastery,
 ## Strike Power, and Vernier Precision, plus live hot-swappable Sandbox overrides.
 
-const ORACLE_LENGTH_BY_TIER: Array[float] = [0.5, 1.2, 2.2, 3.2, 4.5]
+const ORACLE_LENGTH_BY_TIER: Array[float] = [2.6, 3.0, 3.5, 4.0, 4.5]
 const ORACLE_BOUNCES_BY_TIER: Array[int] = [0, 1, 2, 3, -1] # -1 = unlimited
-const ORACLE_OBJECT_PATH_BY_TIER: Array[bool] = [false, false, true, true, true]
+const ORACLE_POST_CONTACT_CUE_BY_TIER: Array[bool] = [false, false, true, true, true]
+const ORACLE_OBJECT_PATH_LEN_BY_TIER: Array[float] = [0.28, 0.55, 1.0, 1.8, 3.0]
+const ORACLE_OBJECT_BOUNCES_BY_TIER: Array[bool] = [false, false, false, true, true]
 
 const VIBRIO_SAFE_RADIUS_BY_TIER: Array[float] = [0.35, 0.50, 0.65, 0.80, 0.92]
 const STRIKE_MAX_POWER_BY_TIER: Array[float] = [6.5, 8.0, 9.5, 11.0, 12.5]
 const VERNIER_DEG_PER_100PX_BY_TIER: Array[float] = [1.0, 0.8, 0.5, 0.3, 0.2]
 
-# Active progression tiers (1..5)
-@export_range(1, 5) var oracle_sight_tier: int = 3:
+# Active progression tiers (1..5); Oracle Sight defaults to Tier 1 (clean Billiard Hero baseline)
+@export_range(1, 5) var oracle_sight_tier: int = 1:
 	set(value):
 		oracle_sight_tier = clampi(value, 1, 5)
 		emit_changed()
@@ -56,9 +58,25 @@ func get_bounce_limit() -> int:
 
 
 func should_show_object_path() -> bool:
+	return get_object_path_length_m() > 0.0
+
+
+func should_show_post_contact_cue_path() -> bool:
 	if sandbox_override_enabled:
-		return sandbox_foresight_length_m >= 1.5
-	return ORACLE_OBJECT_PATH_BY_TIER[oracle_sight_tier - 1]
+		return sandbox_foresight_length_m >= 3.0 or sandbox_bounce_limit >= 2 or sandbox_bounce_limit < 0
+	return ORACLE_POST_CONTACT_CUE_BY_TIER[oracle_sight_tier - 1]
+
+
+func get_object_path_length_m() -> float:
+	if sandbox_override_enabled:
+		return clampf(sandbox_foresight_length_m * 0.55, 0.28, 3.0)
+	return ORACLE_OBJECT_PATH_LEN_BY_TIER[oracle_sight_tier - 1]
+
+
+func should_allow_object_bounces() -> bool:
+	if sandbox_override_enabled:
+		return sandbox_bounce_limit >= 3 or sandbox_bounce_limit < 0
+	return ORACLE_OBJECT_BOUNCES_BY_TIER[oracle_sight_tier - 1]
 
 
 func get_vibrio_safe_radius() -> float:

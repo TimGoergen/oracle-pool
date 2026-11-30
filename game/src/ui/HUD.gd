@@ -192,7 +192,10 @@ func _apply_upgrade_data() -> void:
 		_table.set_foresight_params(
 			upgrade_data.get_foresight_length_m(),
 			upgrade_data.get_bounce_limit(),
-			upgrade_data.should_show_object_path()
+			upgrade_data.should_show_object_path(),
+			upgrade_data.should_show_post_contact_cue_path(),
+			upgrade_data.get_object_path_length_m(),
+			upgrade_data.should_allow_object_bounces()
 		)
 
 

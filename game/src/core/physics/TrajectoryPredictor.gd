@@ -31,7 +31,10 @@ static func generate_foresight(
 	pocket_radius: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS,
 	cue_elevation_rad: float = 0.0,
 	max_substeps: int = DEFAULT_MAX_SUBSTEPS,
-	obstacles: Array[Rect2] = []
+	obstacles: Array[Rect2] = [],
+	show_post_contact_cue_path: bool = true,
+	object_path_max_distance: float = -1.0,
+	allow_object_bounces: bool = true
 ) -> TrajectoryResult:
 	var result := TrajectoryResult.new()
 	if initial_balls.is_empty():
@@ -109,7 +112,8 @@ static func generate_foresight(
 	var struck_idx: int = -1
 	var last_sampled_obj_pos: Vector2 = Vector2.ZERO
 	var obj_distance_traveled: float = 0.0
-	var max_obj_distance: float = max_distance * 0.65
+	var max_obj_distance: float = object_path_max_distance if object_path_max_distance >= 0.0 else (max_distance * 0.65)
+	var obj_path_stopped: bool = false
 
 	# Keep cue state in local registers during pre-collision flight
 	var cp: Vector2 = pos[cue_idx]
@@ -372,6 +376,8 @@ static func generate_foresight(
 					var dy: float = pj.y - p1.y
 					var dsq: float = dx * dx + dy * dy
 					if dsq < min_dist_sq:
+						if i == struck_idx and not allow_object_bounces:
+							obj_path_stopped = true
 						var dist: float = sqrt(dsq)
 						var nx: float = dx / dist if dist > 1e-8 else 1.0
 						var ny: float = dy / dist if dist > 1e-8 else 0.0
@@ -490,6 +496,8 @@ static func generate_foresight(
 
 				if hit_rail and i == cue_idx:
 					cue_bounced_this_step = true
+				elif hit_rail and i == struck_idx and not allow_object_bounces:
+					obj_path_stopped = true
 
 		# Record cue trajectory, ghost ball, and rail bounces
 		var cur_cue_pos: Vector2 = pos[cue_idx] if result.has_object_collision else cp
@@ -502,19 +510,20 @@ static func generate_foresight(
 			last_sampled_obj_pos = pos[struck_idx]
 			result.object_ball_path.append(last_sampled_obj_pos)
 
-		if cue_bounced_this_step:
+		if cue_bounced_this_step and (not result.has_object_collision or show_post_contact_cue_path):
 			result.rail_bounce_points.append(cur_cue_pos)
 			bounce_count += 1
 			if max_bounces >= 0 and bounce_count > max_bounces:
 				hit_bounce_limit = true
 
-		if cue_hit_object_this_step or cue_bounced_this_step or sample_dist_sq >= PATH_SAMPLE_STEP_SQ:
+		var record_cue: bool = (not result.has_object_collision) or cue_hit_object_this_step or show_post_contact_cue_path
+		if record_cue and (cue_hit_object_this_step or cue_bounced_this_step or sample_dist_sq >= PATH_SAMPLE_STEP_SQ):
 			distance_traveled += sqrt(sample_dist_sq)
 			result.cue_path.append(cur_cue_pos)
 			last_sampled_cue_pos = cur_cue_pos
 
 		# Record struck object ball trajectory
-		if struck_idx != -1 and alive[struck_idx] == 1 and obj_distance_traveled < max_obj_distance:
+		if struck_idx != -1 and not obj_path_stopped and alive[struck_idx] == 1 and obj_distance_traveled < max_obj_distance:
 			var cur_obj_pos: Vector2 = pos[struck_idx]
 			var odx: float = cur_obj_pos.x - last_sampled_obj_pos.x
 			var ody: float = cur_obj_pos.y - last_sampled_obj_pos.y
@@ -523,9 +532,16 @@ static func generate_foresight(
 				obj_distance_traveled += sqrt(obj_step_sq)
 				result.object_ball_path.append(cur_obj_pos)
 				last_sampled_obj_pos = cur_obj_pos
+				if obj_distance_traveled >= max_obj_distance:
+					obj_path_stopped = true
+
+		# If post-contact cue path is hidden, stop simulation once the object ball stub finishes
+		if result.has_object_collision and not show_post_contact_cue_path:
+			if obj_path_stopped or struck_idx == -1 or alive[struck_idx] == 0 or max_obj_distance <= 0.0:
+				break
 
 		if result.cue_pocketed or hit_bounce_limit or distance_traveled >= max_distance:
-			if result.cue_path[result.cue_path.size() - 1] != cur_cue_pos:
+			if record_cue and result.cue_path[result.cue_path.size() - 1] != cur_cue_pos:
 				result.cue_path.append(cur_cue_pos)
 			break
 

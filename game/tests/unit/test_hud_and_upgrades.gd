@@ -22,8 +22,12 @@ func _test_upgrade_tier_matrix(failures: Array[String]) -> void:
 	upg.vibrio_mastery_tier = 1
 	upg.strike_power_tier = 1
 	upg.vernier_precision_tier = 1
-	if not is_equal_approx(upg.get_foresight_length_m(), 0.5) or upg.get_bounce_limit() != 0:
+	if not is_equal_approx(upg.get_foresight_length_m(), 2.6) or upg.get_bounce_limit() != 0:
 		failures.append("Tier 1 Oracle Sight mismatch.")
+	if upg.should_show_post_contact_cue_path() or upg.should_allow_object_bounces():
+		failures.append("Tier 1 Oracle Sight should stop cue at first ball and disallow object bounces.")
+	if not is_equal_approx(upg.get_object_path_length_m(), 0.28):
+		failures.append("Tier 1 Oracle Sight object direction stub should be 0.28m.")
 	if not is_equal_approx(upg.get_vibrio_safe_radius(), 0.35):
 		failures.append("Tier 1 Vibrio Mastery mismatch.")
 	if not is_equal_approx(upg.get_max_strike_power_mps(), 6.5):
@@ -37,6 +41,8 @@ func _test_upgrade_tier_matrix(failures: Array[String]) -> void:
 	upg.vernier_precision_tier = 5
 	if not is_equal_approx(upg.get_foresight_length_m(), 4.5) or upg.get_bounce_limit() != -1:
 		failures.append("Tier 5 Oracle Sight mismatch.")
+	if not upg.should_show_post_contact_cue_path() or not upg.should_allow_object_bounces():
+		failures.append("Tier 5 Oracle Sight should unlock post-contact cue path and object bounces.")
 	if not is_equal_approx(upg.get_vibrio_safe_radius(), 0.92):
 		failures.append("Tier 5 Vibrio Mastery mismatch.")
 	if not is_equal_approx(upg.get_max_strike_power_mps(), 12.5):
