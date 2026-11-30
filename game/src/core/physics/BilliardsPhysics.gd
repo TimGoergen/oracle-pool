@@ -42,6 +42,8 @@ const _ALPHA_Z_MAG: float = 2.5 * (MU_SPINNER * GRAVITY / BALL_RADIUS)
 const _INV_BALL_RADIUS: float = 1.0 / BALL_RADIUS
 const _VEL_EPS_SQ: float = VELOCITY_EPSILON * VELOCITY_EPSILON
 const _MIN_DIST_SQ: float = BALL_DIAMETER * BALL_DIAMETER
+# Broad-phase swept collision reject radius: diam + max travel per 480Hz sub-step (~12.5 m/s * dt = 0.026m)
+const _SWEPT_BROAD_SQ: float = (BALL_DIAMETER + 0.035) * (BALL_DIAMETER + 0.035)
 
 
 class StepEvents extends RefCounted:
@@ -221,7 +223,7 @@ static func step_substep(
 		ball.velocity = vel
 		ball.angular_velocity = ang
 
-	# 2. Ball-to-Ball collisions (skip stationary-stationary pairs)
+	# 2. Continuous Swept Ball-to-Ball collisions (exact TOI prevents thin-cut angle jumps)
 	for i in range(ball_count):
 		var b1: BallState = balls[i]
 		if not b1.is_active or b1.is_pocketed:
@@ -235,9 +237,11 @@ static func step_substep(
 			if not b1_moving and b2.velocity == Vector2.ZERO:
 				continue
 			var delta: Vector2 = b2.position - p1
-			if delta.x * delta.x + delta.y * delta.y < _MIN_DIST_SQ:
-				_resolve_ball_collision_pair(b1, b2, delta, events)
-				p1 = b1.position
+			var dsq: float = delta.x * delta.x + delta.y * delta.y
+			if dsq < _SWEPT_BROAD_SQ:
+				if _resolve_ball_collision_swept(b1, b2, delta, dsq, dt, events):
+					p1 = b1.position
+					b1_moving = b1.velocity != Vector2.ZERO
 
 	# 3. Pocket checks & Cushion / Rail collisions + 4. Position & Orientation integration
 	for i in range(ball_count):
@@ -351,39 +355,98 @@ static func _integrate_ball_friction(ball: BallState, dt: float) -> void:
 	ball.angular_velocity = ang
 
 
-static func _resolve_ball_collision_pair(
+static func _resolve_ball_collision_swept(
 	b1: BallState,
 	b2: BallState,
 	delta: Vector2,
+	dsq: float,
+	dt: float,
 	events: StepEvents
-) -> void:
-	var dist: float = delta.length()
-	var normal: Vector2 = delta / dist if dist > 1e-8 else Vector2.RIGHT
+) -> bool:
+	var v1: Vector2 = b1.velocity
+	var v2: Vector2 = b2.velocity
+	var rv: Vector2 = v2 - v1
 
-	# Separate positional overlap symmetrically
-	var overlap: float = BALL_DIAMETER - dist
-	var correction: Vector2 = normal * (overlap * 0.5)
-	b1.position -= correction
-	b2.position += correction
+	# Case A: Already overlapping at start of sub-step
+	if dsq < _MIN_DIST_SQ:
+		var dist: float = sqrt(dsq)
+		var normal: Vector2 = delta / dist if dist > 1e-8 else Vector2.RIGHT
+		var overlap: float = BALL_DIAMETER - dist
+		var correction: Vector2 = normal * (overlap * 0.5)
+		b1.position -= correction
+		b2.position += correction
 
-	# Relative velocity along collision normal
-	var vel_along_normal: float = (b2.velocity - b1.velocity).dot(normal)
-	if vel_along_normal >= 0.0:
-		return
+		var vel_n: float = rv.dot(normal)
+		if vel_n >= 0.0:
+			return false
 
-	# Equal-mass normal impulse (per unit mass)
-	var j_n: float = -(1.0 + BALL_RESTITUTION) * 0.5 * vel_along_normal
+		var j_n: float = -(1.0 + BALL_RESTITUTION) * 0.5 * vel_n
+		var impulse: Vector2 = normal * j_n
+		b1.velocity -= impulse
+		b2.velocity += impulse
+		if events != null:
+			events.ball_collisions.append({
+				"a": b1.id,
+				"b": b2.id,
+				"pos": (b1.position + b2.position) * 0.5,
+				"contact_a": b1.position,
+				"contact_b": b2.position,
+				"speed": -vel_n,
+			})
+		return true
+
+	# Case B: Swept continuous time-of-impact t_hit in [0, dt]
+	# Solve |delta + rv * t|^2 = BALL_DIAMETER^2
+	var b_dot: float = delta.x * rv.x + delta.y * rv.y
+	if b_dot >= 0.0:
+		return false # Separating
+
+	var a_dot: float = rv.x * rv.x + rv.y * rv.y
+	if a_dot < 1e-12:
+		return false
+
+	var c_val: float = dsq - _MIN_DIST_SQ
+	var disc: float = b_dot * b_dot - a_dot * c_val
+	if disc < 0.0:
+		return false
+
+	var t_hit: float = (-b_dot - sqrt(disc)) / a_dot
+	if t_hit < 0.0 or t_hit > dt:
+		return false
+
+	# Exact contact positions at t_hit
+	var p1_hit: Vector2 = b1.position + v1 * t_hit
+	var p2_hit: Vector2 = b2.position + v2 * t_hit
+	var hit_delta: Vector2 = p2_hit - p1_hit
+	var hit_dist: float = hit_delta.length()
+	var normal: Vector2 = hit_delta / hit_dist if hit_dist > 1e-8 else Vector2.RIGHT
+
+	var vel_n: float = rv.dot(normal)
+	if vel_n >= 0.0:
+		return false
+
+	var j_n: float = -(1.0 + BALL_RESTITUTION) * 0.5 * vel_n
 	var impulse: Vector2 = normal * j_n
-	b1.velocity -= impulse
-	b2.velocity += impulse
+	var new_v1: Vector2 = v1 - impulse
+	var new_v2: Vector2 = v2 + impulse
+	b1.velocity = new_v1
+	b2.velocity = new_v2
+
+	# Rewind base position by new_v * t_hit so end-of-substep (pos += new_v * dt)
+	# lands at the exact continuous position p_hit + new_v * (dt - t_hit)
+	b1.position = p1_hit - new_v1 * t_hit
+	b2.position = p2_hit - new_v2 * t_hit
 
 	if events != null:
 		events.ball_collisions.append({
 			"a": b1.id,
 			"b": b2.id,
-			"pos": (b1.position + b2.position) * 0.5,
-			"speed": -vel_along_normal,
+			"pos": (p1_hit + p2_hit) * 0.5,
+			"contact_a": p1_hit,
+			"contact_b": p2_hit,
+			"speed": -vel_n,
 		})
+	return true
 
 
 static func _resolve_rail_collisions(ball: BallState, bounds: Rect2, events: StepEvents) -> void:
