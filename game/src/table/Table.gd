@@ -138,6 +138,34 @@ func is_ai_turn() -> bool:
 	return vs_ai and ruleset.current_player == BaseRuleset.PlayerId.PLAYER_2
 
 
+func update_playfield_layout(playfield_rect: Rect2) -> void:
+	if playfield_rect.size.x <= 40.0 or playfield_rect.size.y <= 40.0:
+		return
+
+	# Reserve proportional wood rail frame around the felt and maximize scale inside playfield_rect
+	rail_frame_width_px = clampf(minf(playfield_rect.size.x, playfield_rect.size.y) * 0.048, 28.0, 48.0)
+	var avail_w: float = maxf(100.0, playfield_rect.size.x - rail_frame_width_px * 2.0)
+	var avail_h: float = maxf(100.0, playfield_rect.size.y - rail_frame_width_px * 2.0)
+
+	var ppm_x: float = avail_w / table_bounds.size.x
+	var ppm_y: float = avail_h / table_bounds.size.y
+	pixels_per_meter = minf(ppm_x, ppm_y)
+	table_center_px = playfield_rect.get_center()
+
+	var felt_size_px: Vector2 = table_bounds.size * pixels_per_meter
+	_felt_origin_px = table_center_px - felt_size_px * 0.5
+
+	var radius_px: float = get_ball_radius_px()
+	for id in _ball_nodes.keys():
+		var node: Ball = _ball_nodes[id]
+		if is_instance_valid(node):
+			node.setup(id, radius_px)
+
+	_sync_all_ball_nodes()
+	refresh_foresight()
+	queue_redraw()
+
+
 func meters_to_local(pos_m: Vector2) -> Vector2:
 	return _felt_origin_px + (pos_m - table_bounds.position) * pixels_per_meter
 

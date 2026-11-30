@@ -6,8 +6,8 @@ extends RefCounted
 ##   +X = right, +Y = down, +Z = into the table plane (right-handed).
 ##   Ball-to-felt contact point relative to ball center is r = (0, 0, +BALL_RADIUS).
 
-# --- Core Physical Constants (SI Units) ---
-const BALL_RADIUS: float = 0.028575 # Standard pool ball radius (m) ~57.15mm diameter
+# --- Core Physical Constants (SI Units, arcade-scaled ball radius for mobile readability) ---
+const BALL_RADIUS: float = 0.038 # Arcade-scaled ball radius (m) ~76mm dia for clear mobile visibility
 const BALL_DIAMETER: float = BALL_RADIUS * 2.0
 const BALL_MASS: float = 0.170 # Standard pool ball mass (kg)
 const GRAVITY: float = 9.80665 # Gravitational acceleration (m/s^2)
@@ -28,7 +28,7 @@ const DELTA_TIME: float = FRAME_DELTA / float(SUB_STEPS) # 1/480s ~= 0.00208333s
 # --- Standard 9-Foot Portrait Table Dimensions (Meters) ---
 const DEFAULT_TABLE_WIDTH: float = 1.27
 const DEFAULT_TABLE_HEIGHT: float = 2.54
-const DEFAULT_POCKET_RADIUS: float = 0.058
+const DEFAULT_POCKET_RADIUS: float = 0.074
 
 const VELOCITY_EPSILON: float = 0.0005
 const SPIN_EPSILON: float = 0.001

@@ -25,7 +25,7 @@ var _last_haptic_bucket: int = -1
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	custom_minimum_size = Vector2(200.0, 220.0)
+	custom_minimum_size = Vector2(108.0, 480.0)
 
 
 func set_max_power(new_max_mps: float) -> void:
@@ -83,10 +83,10 @@ func _begin_pull(y_pos: float) -> void:
 
 
 func _update_pull(y_pos: float) -> void:
-	var travel_px: float = maxf(size.y - 76.0, 100.0)
+	var travel_px: float = maxf(size.y - 120.0, 140.0)
 	var delta_y: float = y_pos - _drag_origin_y
 
-	if delta_y < CANCEL_DEADZONE_PX or y_pos < 32.0:
+	if delta_y < CANCEL_DEADZONE_PX or y_pos < 52.0:
 		if not is_cancelled:
 			is_cancelled = true
 			pull_ratio = 0.0
@@ -130,23 +130,27 @@ func _vibrate(duration_ms: int) -> void:
 
 
 func _draw() -> void:
-	var bar_w: float = minf(size.x * 0.54, 92.0)
+	var bar_w: float = minf(size.x - 16.0, 82.0)
 	var bar_x: float = (size.x - bar_w) * 0.5
-	var bar_top: float = 34.0
-	var bar_h: float = size.y - 68.0
+	var bar_top: float = 54.0
+	var bar_h: float = maxf(size.y - 96.0, 120.0)
 	var bar_rect := Rect2(Vector2(bar_x, bar_top), Vector2(bar_w, bar_h))
 
+	# Outer backing container for clear visibility over the playfield
+	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(0.05, 0.08, 0.11, 0.84), true)
+	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(0.24, 0.42, 0.38, 0.65), false, 1.8)
+
 	# Top Cancel zone banner
-	var cancel_rect := Rect2(Vector2(bar_x, 6.0), Vector2(bar_w, 24.0))
-	var cancel_bg := Color(0.18, 0.36, 0.62, 0.9) if (_is_dragging and is_cancelled) else Color(0.12, 0.16, 0.22, 0.85)
+	var cancel_rect := Rect2(Vector2(bar_x, 10.0), Vector2(bar_w, 36.0))
+	var cancel_bg := Color(0.18, 0.38, 0.68, 0.95) if (_is_dragging and is_cancelled) else Color(0.12, 0.16, 0.22, 0.9)
 	draw_rect(cancel_rect, cancel_bg, true)
-	draw_rect(cancel_rect, Color(0.35, 0.55, 0.78, 0.7), false, 1.5)
+	draw_rect(cancel_rect, Color(0.38, 0.60, 0.85, 0.75), false, 1.5)
 	var font: Font = ThemeDB.fallback_font
-	draw_string(font, Vector2(bar_x, 23.0), "CANCEL", HORIZONTAL_ALIGNMENT_CENTER, bar_w, 13, Color(0.85, 0.92, 1.0))
+	draw_string(font, Vector2(bar_x, 34.0), "CANCEL", HORIZONTAL_ALIGNMENT_CENTER, bar_w, 15, Color(0.88, 0.94, 1.0))
 
 	# Plunger housing
-	draw_rect(bar_rect, Color(0.08, 0.11, 0.14, 0.94), true)
-	draw_rect(bar_rect, Color(0.28, 0.38, 0.44, 0.85), false, 2.0)
+	draw_rect(bar_rect, Color(0.08, 0.11, 0.14, 0.95), true)
+	draw_rect(bar_rect, Color(0.30, 0.42, 0.48, 0.88), false, 2.2)
 
 	# Tension gradient fill (green -> yellow -> red; neutral blue when cancelled)
 	if _is_dragging and is_cancelled:
@@ -161,26 +165,33 @@ func _draw() -> void:
 			tension_col = Color(0.98, 0.82, 0.16).lerp(Color(0.95, 0.20, 0.22), (pull_ratio - 0.5) * 2.0)
 		draw_rect(fill_rect, tension_col, true)
 
-	# Plunger handle bar
-	var handle_y: float = bar_top + 10.0 + (bar_h - 20.0) * pull_ratio
-	var handle_rect := Rect2(Vector2(bar_x - 8.0, handle_y - 8.0), Vector2(bar_w + 16.0, 16.0))
-	draw_rect(handle_rect, Color(0.84, 0.72, 0.46), true)
-	draw_rect(handle_rect, Color(0.32, 0.22, 0.10), false, 2.0)
+	# Power graduation ticks along the tall track (25%, 50%, 75%)
+	for frac in [0.25, 0.5, 0.75]:
+		var ty: float = bar_top + bar_h * frac
+		draw_line(Vector2(bar_x + 4.0, ty), Vector2(bar_x + bar_w * 0.32, ty), Color(1.0, 1.0, 1.0, 0.35), 1.8)
+		draw_line(Vector2(bar_x + bar_w * 0.68, ty), Vector2(bar_x + bar_w - 4.0, ty), Color(1.0, 1.0, 1.0, 0.35), 1.8)
+
+	# Plunger handle bar (tactile cue-butt grip)
+	var handle_y: float = bar_top + 14.0 + (bar_h - 28.0) * pull_ratio
+	var handle_rect := Rect2(Vector2(bar_x - 6.0, handle_y - 12.0), Vector2(bar_w + 12.0, 24.0))
+	draw_rect(handle_rect, Color(0.86, 0.73, 0.46), true)
+	draw_rect(handle_rect, Color(0.32, 0.22, 0.10), false, 2.2)
+	draw_line(Vector2(bar_x + 6.0, handle_y), Vector2(bar_x + bar_w - 6.0, handle_y), Color(0.28, 0.18, 0.08, 0.7), 2.0)
 
 	# Bottom velocity readout
 	var readout: String
 	if _is_dragging and is_cancelled:
-		readout = "CANCELLED"
+		readout = "CANCEL"
 	elif _is_dragging:
 		readout = "%.1f m/s" % get_current_power_mps()
 	else:
-		readout = "PULL (%.1f)" % max_power_mps
+		readout = "PULL"
 	draw_string(
 		font,
-		Vector2(0.0, size.y - 6.0),
+		Vector2(0.0, size.y - 12.0),
 		readout,
 		HORIZONTAL_ALIGNMENT_CENTER,
 		size.x,
-		15,
-		Color(0.58, 0.82, 1.0) if (_is_dragging and is_cancelled) else Color(0.92, 0.94, 0.90)
+		16,
+		Color(0.58, 0.82, 1.0) if (_is_dragging and is_cancelled) else Color(0.92, 0.96, 0.92)
 	)

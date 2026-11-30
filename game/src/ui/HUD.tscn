@@ -102,7 +102,7 @@ anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -310.0
+offset_top = -256.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 2
@@ -114,24 +114,26 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_bottom")
 
 [node name="ThumbRow" type="HBoxContainer" parent="BottomSafeMargin/BottomPanel"]
 layout_mode = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 24
 
 [node name="SpinWidget" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
-custom_minimum_size = Vector2(240, 240)
+custom_minimum_size = Vector2(220, 220)
 layout_mode = 2
 size_flags_horizontal = 3
 script = ExtResource("2_spin")
 
 [node name="VernierWheel" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
-custom_minimum_size = Vector2(160, 240)
+custom_minimum_size = Vector2(180, 220)
 layout_mode = 2
 size_flags_horizontal = 3
 script = ExtResource("3_vernier")
 
-[node name="PowerPlunger" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
-custom_minimum_size = Vector2(220, 240)
-layout_mode = 2
-size_flags_horizontal = 3
+[node name="PowerPlunger" type="Control" parent="."]
+layout_mode = 0
+offset_left = 950.0
+offset_top = 340.0
+offset_right = 1066.0
+offset_bottom = 1480.0
 script = ExtResource("4_plunger")
 
 [node name="SandboxPanel" type="PanelContainer" parent="."]

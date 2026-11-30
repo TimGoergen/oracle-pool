@@ -9,6 +9,10 @@ extends Control
 const DEFAULT_UPGRADE_TREE := preload("res://src/data/upgrades/UpgradeTree.tres")
 const DEFAULT_TOP_SAFE_INSET_PX: float = 132.0
 const DEFAULT_BOTTOM_SAFE_INSET_PX: float = 96.0
+const TOP_PANEL_CONTENT_HEIGHT_PX: float = 124.0
+const BOTTOM_PANEL_CONTENT_HEIGHT_PX: float = 248.0
+const PLUNGER_WIDTH_PX: float = 114.0
+const PLUNGER_RIGHT_MARGIN_PX: float = 12.0
 
 @export var upgrade_data: UpgradeData
 
@@ -30,7 +34,7 @@ var _rack_chips: Dictionary = {} # int (1..15) -> ColorRect
 
 @onready var spin_widget: SpinWidget = $BottomSafeMargin/BottomPanel/ThumbRow/SpinWidget
 @onready var vernier_wheel: VernierWheel = $BottomSafeMargin/BottomPanel/ThumbRow/VernierWheel
-@onready var power_plunger: PowerPlunger = $BottomSafeMargin/BottomPanel/ThumbRow/PowerPlunger
+@onready var power_plunger: PowerPlunger = $PowerPlunger
 @onready var sandbox_panel: SandboxPanel = $SandboxPanel
 @onready var result_banner: PanelContainer = $ResultBanner
 @onready var result_title: Label = $ResultBanner/ResultVBox/ResultTitle
@@ -67,9 +71,10 @@ func bind_table(table: Table) -> void:
 		_table.rules_updated.connect(_on_table_rules_updated)
 
 	_apply_upgrade_data()
+	_sync_mode_buttons()
 	_refresh_rack_from_table()
-	if _table.ruleset != null:
-		mode_label.text = "ORACLE POOL — %s" % _table.ruleset.get_mode_name().to_upper()
+	_refresh_shot_label()
+	_on_viewport_size_changed()
 
 
 func get_top_safe_inset_px() -> float:
@@ -113,8 +118,32 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 
 	if top_safe_margin != null:
 		top_safe_margin.add_theme_constant_override("margin_top", int(roundf(top_px)))
+		top_safe_margin.offset_bottom = top_px + TOP_PANEL_CONTENT_HEIGHT_PX
 	if bottom_safe_margin != null:
 		bottom_safe_margin.add_theme_constant_override("margin_bottom", int(roundf(bottom_px)))
+		bottom_safe_margin.offset_top = -(bottom_px + BOTTOM_PANEL_CONTENT_HEIGHT_PX)
+
+	# Compute exact playfield area between Top HUD and Bottom HUD, reserving right-side lane for PowerPlunger
+	var playfield_top: float = top_px + TOP_PANEL_CONTENT_HEIGHT_PX + 12.0
+	var playfield_bottom: float = viewport_size.y - (bottom_px + BOTTOM_PANEL_CONTENT_HEIGHT_PX) - 12.0
+	var playfield_h: float = maxf(240.0, playfield_bottom - playfield_top)
+
+	if power_plunger != null:
+		var plunger_h: float = clampf(playfield_h * 0.84, 320.0, playfield_h - 16.0)
+		var plunger_y: float = playfield_top + (playfield_h - plunger_h) * 0.5
+		var plunger_x: float = viewport_size.x - PLUNGER_WIDTH_PX - PLUNGER_RIGHT_MARGIN_PX
+		power_plunger.position = Vector2(plunger_x, plunger_y)
+		power_plunger.size = Vector2(PLUNGER_WIDTH_PX, plunger_h)
+		power_plunger.queue_redraw()
+
+	if _table != null:
+		var table_left: float = 12.0
+		var table_right: float = viewport_size.x - PLUNGER_WIDTH_PX - PLUNGER_RIGHT_MARGIN_PX - 12.0
+		var table_rect := Rect2(
+			Vector2(table_left, playfield_top),
+			Vector2(maxf(200.0, table_right - table_left), playfield_h)
+		)
+		_table.update_playfield_layout(table_rect)
 
 
 func _on_viewport_size_changed() -> void:
