@@ -203,5 +203,26 @@ func _test_relative_drag_aiming(failures: Array[String]) -> void:
 	if absf(plunger.pull_ratio - 0.70) > 0.01:
 		failures.append("PowerPlunger relative drag: expected pull_ratio 0.70, got %.3f." % plunger.pull_ratio)
 
+	# 5. Ball-in-Hand: touching cue ball directly drags the ball; touching elsewhere aims normally
+	table.is_ball_in_hand = true
+	var orig_cue_pos: Vector2 = table.balls[0].position
+	var cue_screen: Vector2 = table.meters_to_local(orig_cue_pos)
+	# Drag directly on cue ball -> cue ball moves
+	table._begin_table_drag(cue_screen)
+	table._update_table_drag(cue_screen + Vector2(40.0, -30.0))
+	table._end_table_drag(cue_screen + Vector2(40.0, -30.0))
+	if table.balls[0].position.distance_to(orig_cue_pos) < 0.05:
+		failures.append("Ball-in-Hand: dragging directly on cue ball failed to move it.")
+	# Touch far away from cue ball -> aims normally without moving cue ball
+	var placed_pos: Vector2 = table.balls[0].position
+	var away_pt: Vector2 = table.meters_to_local(placed_pos) + Vector2(220.0, -180.0)
+	var pre_aim: float = table.aim_angle
+	table._begin_table_drag(away_pt)
+	table._end_table_drag(away_pt)
+	if table.balls[0].position != placed_pos:
+		failures.append("Ball-in-Hand: touching away from cue ball unexpectedly moved the cue ball.")
+	if is_equal_approx(table.aim_angle, pre_aim):
+		failures.append("Ball-in-Hand: touching away from cue ball should allow aiming.")
+
 	tree.root.remove_child(table)
 	table.free()

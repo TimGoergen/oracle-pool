@@ -72,6 +72,7 @@ const AIM_DRAG_DAMPING: float = 0.45 # Weighted drag damping for fluid, accurate
 
 var _shot_lowest_ball_before: int = -1
 var _is_dragging_aim: bool = false
+var _is_dragging_cue_ball: bool = false
 var _drag_start_pos: Vector2 = Vector2.ZERO
 var _drag_last_pos: Vector2 = Vector2.ZERO
 var _drag_start_ms: int = 0
@@ -514,6 +515,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _begin_table_drag(screen_pos: Vector2) -> void:
 	_is_dragging_aim = true
+	_is_dragging_cue_ball = false
 	_drag_start_pos = screen_pos
 	_drag_last_pos = screen_pos
 	_drag_start_ms = Time.get_ticks_msec()
@@ -522,19 +524,23 @@ func _begin_table_drag(screen_pos: Vector2) -> void:
 	if is_ball_in_hand:
 		var cue: BallState = _get_cue_ball()
 		if cue != null and not cue.is_pocketed:
-			_bih_grab_offset_m = cue.position - local_to_meters(screen_pos)
-		else:
-			_bih_grab_offset_m = Vector2.ZERO
+			var cue_px: Vector2 = meters_to_local(cue.position)
+			var grab_r_px: float = maxf(get_ball_radius_px() * 2.4, 48.0)
+			if screen_pos.distance_squared_to(cue_px) <= grab_r_px * grab_r_px:
+				_is_dragging_cue_ball = true
+				_bih_grab_offset_m = cue.position - local_to_meters(screen_pos)
 
 
 func _end_table_drag(screen_pos: Vector2) -> void:
 	if not _is_dragging_aim:
 		return
+	var was_dragging_ball: bool = _is_dragging_cue_ball
 	_is_dragging_aim = false
+	_is_dragging_cue_ball = false
 
-	# Quick tap (short press without drag) snaps aim reticle directly toward the tapped spot
+	# Quick tap (short press without drag, and not grabbing cue ball) snaps aim reticle directly
 	var held_ms: int = Time.get_ticks_msec() - _drag_start_ms
-	if not is_ball_in_hand and not _drag_has_moved and held_ms < TAP_MAX_DURATION_MS:
+	if not was_dragging_ball and not _drag_has_moved and held_ms < TAP_MAX_DURATION_MS:
 		var cue: BallState = _get_cue_ball()
 		if cue != null and not cue.is_pocketed:
 			var cue_px: Vector2 = meters_to_local(cue.position)
@@ -551,8 +557,8 @@ func _update_table_drag(screen_pos: Vector2) -> void:
 	if not _drag_has_moved and screen_pos.distance_squared_to(_drag_start_pos) >= TAP_MAX_MOVE_PX * TAP_MAX_MOVE_PX:
 		_drag_has_moved = true
 
-	# During BALL_IN_HAND, move cue ball smoothly relative to finger drag
-	if is_ball_in_hand:
+	# Only reposition the cue ball when the player placed their finger directly on it
+	if is_ball_in_hand and _is_dragging_cue_ball:
 		var target_m: Vector2 = local_to_meters(screen_pos) + _bih_grab_offset_m
 		var valid: bool = ruleset.is_ball_in_hand_position_valid(target_m, balls, table_bounds)
 		_bih_position_valid = valid
