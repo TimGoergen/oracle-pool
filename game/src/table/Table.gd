@@ -550,7 +550,7 @@ func _update_table_drag(screen_pos: Vector2) -> void:
 		return
 
 	var delta_px: Vector2 = screen_pos - _drag_last_pos
-	if delta_px.length_squared() < 0.25:
+	if delta_px == Vector2.ZERO:
 		return
 
 	var cue_px: Vector2 = meters_to_local(cue.position)
@@ -558,22 +558,20 @@ func _update_table_drag(screen_pos: Vector2) -> void:
 	var curr_vec: Vector2 = screen_pos - cue_px
 	var delta_angle: float
 
-	# Use relative angular sweep around the cue ball; fall back to linear drag if finger is
-	# very close to the cue ball center so the angle never whips uncontrollably.
-	if prev_vec.length_squared() >= 2304.0 and curr_vec.length_squared() >= 2304.0:
-		delta_angle = angle_difference(prev_vec.angle(), curr_vec.angle())
+	# Smooth relative angular sweep around the cue ball, normalized so distant touches
+	# stay fluid and responsive; falls back to smooth linear drag very close to the cue ball.
+	var dist_sq: float = curr_vec.length_squared()
+	if prev_vec.length_squared() >= 2304.0 and dist_sq >= 2304.0:
+		var raw_delta: float = angle_difference(prev_vec.angle(), curr_vec.angle())
+		var lever_boost: float = clampf(sqrt(dist_sq) / 360.0, 1.0, 2.0)
+		delta_angle = raw_delta * lever_boost
 	else:
-		delta_angle = delta_px.x * 0.004
+		delta_angle = delta_px.x * 0.0045
 
 	_drag_last_pos = screen_pos
 
-	if absf(delta_angle) > 1e-5:
+	if absf(delta_angle) > 1e-6:
 		set_aim_angle(aim_angle + delta_angle)
-		_aim_haptic_accum_deg += absf(rad_to_deg(delta_angle))
-		if _aim_haptic_accum_deg >= 1.0:
-			_aim_haptic_accum_deg = fmod(_aim_haptic_accum_deg, 1.0)
-			if DisplayServer.get_name() != "headless":
-				Input.vibrate_handheld(5)
 
 
 func _get_cue_ball() -> BallState:

@@ -72,18 +72,12 @@ func _begin_drag(y_pos: float) -> void:
 func _step_drag(y_pos: float) -> void:
 	var dy: float = y_pos - _last_y
 	_last_y = y_pos
-	if absf(dy) < 0.01:
+	if dy == 0.0:
 		return
 
 	_scroll_offset_px = fposmod(_scroll_offset_px + dy, 24.0)
 	var delta_deg: float = (dy / 100.0) * deg_per_100px
 	_session_delta_deg = clampf(_session_delta_deg + delta_deg, -MAX_DISPLAY_DEG, MAX_DISPLAY_DEG)
-
-	_haptic_accum_deg += absf(delta_deg)
-	if _haptic_accum_deg >= HAPTIC_STEP_DEG:
-		_haptic_accum_deg = fmod(_haptic_accum_deg, HAPTIC_STEP_DEG)
-		if DisplayServer.get_name() != "headless":
-			Input.vibrate_handheld(3)
 
 	fine_aim_delta.emit(deg_to_rad(delta_deg))
 	queue_redraw()
@@ -133,8 +127,7 @@ func _draw() -> void:
 	var font: Font = ThemeDB.fallback_font
 	var readout: String
 	if _is_dragging:
-		var quantized: float = snappedf(_session_delta_deg, 0.05)
-		readout = "%+.2f deg" % quantized
+		readout = "%+.2f deg" % _session_delta_deg
 	else:
 		readout = "FINE %.1fx" % deg_per_100px
 	draw_string(
