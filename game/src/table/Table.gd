@@ -11,6 +11,7 @@ signal rail_hit(ball_id: int, speed: float)
 signal ball_pocketed(ball_id: int, pocket_id: int)
 signal shot_completed(summary: Dictionary)
 signal aim_changed(aim_angle_rad: float)
+signal rules_updated(outcome: BaseRuleset.ShotOutcome)
 
 const BALL_SCENE := preload("res://src/table/Ball.tscn")
 
@@ -30,11 +31,14 @@ var spin_offset: Vector2 = Vector2.ZERO
 var cue_elevation_rad: float = 0.0
 var preview_power_mps: float = 5.5
 
-# Simulation state
+# Simulation & match state
 var table_bounds: Rect2 = BilliardsPhysics.get_default_table_bounds()
 var pockets: PackedVector2Array = PackedVector2Array()
 var balls: Array[BallState] = []
 var is_simulating: bool = false
+var ruleset: BaseRuleset = EightBallRules.new()
+var is_ball_in_hand: bool = false
+var _bih_position_valid: bool = true
 
 var _ball_nodes: Dictionary = {} # int -> Ball
 var _felt_origin_px: Vector2 = Vector2.ZERO
@@ -42,6 +46,9 @@ var _step_events := BilliardsPhysics.StepEvents.new()
 var _shot_first_contact_id: int = -1
 var _shot_rail_hit_after_contact: bool = false
 var _shot_pocketed_ids: Array[int] = []
+var _shot_pocketed_map: Dictionary = {}
+var _shot_rail_ball_ids: Array[int] = []
+var _shot_lowest_ball_before: int = -1
 var _is_dragging_aim: bool = false
 
 @onready var _balls_container: Node2D = $BallsContainer
@@ -95,6 +102,49 @@ func setup_eight_ball_rack() -> void:
 			idx += 1
 
 	load_balls(new_balls)
+	if ruleset != null:
+		ruleset.reset_match()
+	is_ball_in_hand = false
+
+
+func setup_nine_ball_rack() -> void:
+	var new_balls: Array[BallState] = []
+	var cx: float = table_bounds.size.x * 0.5
+	new_balls.append(BallState.new(0, Vector2(cx, table_bounds.size.y * 0.75)))
+
+	# Standard 9-ball diamond rack (1 at apex, 9 in center)
+	var apex := Vector2(cx, table_bounds.size.y * 0.28)
+	var r: float = BilliardsPhysics.BALL_RADIUS
+	var sx: float = r * 2.0 + 0.0005
+	var sy: float = r * sqrt(3.0) + 0.0005
+	var diamond: Array = [
+		[1, 0.0, 0.0],
+		[2, -0.5, -1.0], [3, 0.5, -1.0],
+		[4, -1.0, -2.0], [9, 0.0, -2.0], [5, 1.0, -2.0],
+		[6, -0.5, -3.0], [7, 0.5, -3.0],
+		[8, 0.0, -4.0],
+	]
+	for entry in diamond:
+		new_balls.append(BallState.new(int(entry[0]), apex + Vector2(float(entry[1]) * sx, float(entry[2]) * sy)))
+
+	load_balls(new_balls)
+	if ruleset != null:
+		ruleset.reset_match()
+	is_ball_in_hand = false
+
+
+func respot_ball(ball_id: int) -> void:
+	for b in balls:
+		if b.id == ball_id:
+			b.is_pocketed = false
+			b.pocketed_in_id = -1
+			b.reset_motion()
+			var spot := Vector2(table_bounds.size.x * 0.5, table_bounds.size.y * 0.25)
+			if ball_id == 0:
+				spot = Vector2(table_bounds.size.x * 0.5, table_bounds.size.y * 0.75)
+			b.position = spot
+			break
+	_sync_all_ball_nodes()
 
 
 func load_balls(new_balls: Array[BallState]) -> void:
@@ -192,9 +242,21 @@ func execute_strike(power_mps: float) -> void:
 	_shot_first_contact_id = -1
 	_shot_rail_hit_after_contact = false
 	_shot_pocketed_ids.clear()
+	_shot_pocketed_map.clear()
+	_shot_rail_ball_ids.clear()
+	_shot_lowest_ball_before = _find_lowest_active_ball_id()
+	is_ball_in_hand = false
 	is_simulating = true
 	_trajectory_ribbon.clear_trajectory()
 	shot_started.emit(strike_vec, spin_offset)
+
+
+func _find_lowest_active_ball_id() -> int:
+	var lowest: int = 999
+	for b in balls:
+		if b.id >= 1 and b.is_active and not b.is_pocketed and b.id < lowest:
+			lowest = b.id
+	return -1 if lowest == 999 else lowest
 
 
 func _physics_process(_delta: float) -> void:
@@ -221,14 +283,19 @@ func _physics_process(_delta: float) -> void:
 		ball_hit.emit(a, b, col["speed"])
 
 	for rail in _step_events.rail_collisions:
+		var rbid: int = rail["ball"]
 		if _shot_first_contact_id != -1:
 			_shot_rail_hit_after_contact = true
-		rail_hit.emit(rail["ball"], rail["speed"])
+		if rbid != 0 and not _shot_rail_ball_ids.has(rbid):
+			_shot_rail_ball_ids.append(rbid)
+		rail_hit.emit(rbid, rail["speed"])
 
 	for pock in _step_events.pocketed_balls:
 		var bid: int = pock["ball"]
+		var pkid: int = pock["pocket_id"]
 		_shot_pocketed_ids.append(bid)
-		ball_pocketed.emit(bid, pock["pocket_id"])
+		_shot_pocketed_map[bid] = pkid
+		ball_pocketed.emit(bid, pkid)
 
 	_sync_all_ball_nodes()
 
@@ -238,10 +305,25 @@ func _physics_process(_delta: float) -> void:
 			"first_contact_id": _shot_first_contact_id,
 			"rail_after_contact": _shot_rail_hit_after_contact,
 			"pocketed_ids": _shot_pocketed_ids.duplicate(),
+			"pocketed_pockets": _shot_pocketed_map.duplicate(),
+			"rail_contact_ball_ids": _shot_rail_ball_ids.duplicate(),
+			"lowest_ball_before_shot": _shot_lowest_ball_before,
 			"cue_scratched": _shot_pocketed_ids.has(0),
 		}
+		if ruleset != null:
+			var outcome: BaseRuleset.ShotOutcome = ruleset.evaluate_shot(summary, balls)
+			for r_id in outcome.respot_ball_ids:
+				respot_ball(r_id)
+			if summary["cue_scratched"] or outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND:
+				respot_ball(0)
+				is_ball_in_hand = (outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND)
+				_bih_position_valid = true
+			rules_updated.emit(outcome)
+		elif summary["cue_scratched"]:
+			respot_ball(0)
 		shot_completed.emit(summary)
 		refresh_foresight()
+		queue_redraw()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -269,6 +351,21 @@ func _aim_toward_screen_point(screen_pos: Vector2) -> void:
 	var cue: BallState = _get_cue_ball()
 	if cue == null or cue.is_pocketed:
 		return
+
+	# During BALL_IN_HAND, dragging near the cue ball repositions it inside valid felt bounds
+	if is_ball_in_hand:
+		var target_m: Vector2 = local_to_meters(screen_pos)
+		var valid: bool = ruleset.is_ball_in_hand_position_valid(target_m, balls, table_bounds)
+		_bih_position_valid = valid
+		if valid:
+			cue.position = target_m
+			_sync_all_ball_nodes()
+			refresh_foresight()
+		elif DisplayServer.get_name() != "headless":
+			Input.vibrate_handheld(15)
+		queue_redraw()
+		return
+
 	var cue_px: Vector2 = meters_to_local(cue.position)
 	var delta: Vector2 = screen_pos - cue_px
 	if delta.length_squared() > 16.0:
@@ -321,3 +418,11 @@ func _draw() -> void:
 		draw_circle(p_px, pocket_r_px + 4.0, Color(0.18, 0.12, 0.08))
 		draw_circle(p_px, pocket_r_px, Color(0.03, 0.04, 0.05))
 		draw_arc(p_px, pocket_r_px, 0.0, TAU, 28, Color(0.68, 0.54, 0.28, 0.65), 2.0, true)
+
+	# Ball-in-Hand boundary ring around cue ball
+	if is_ball_in_hand:
+		var cue: BallState = _get_cue_ball()
+		if cue != null and not cue.is_pocketed:
+			var cue_px: Vector2 = meters_to_local(cue.position)
+			var ring_col := Color(0.22, 0.92, 0.52, 0.9) if _bih_position_valid else Color(0.96, 0.22, 0.22, 0.95)
+			draw_arc(cue_px, get_ball_radius_px() + 10.0, 0.0, TAU, 32, ring_col, 3.0, true)

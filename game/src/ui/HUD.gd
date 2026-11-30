@@ -58,9 +58,13 @@ func bind_table(table: Table) -> void:
 		_table.shot_started.connect(_on_table_shot_started)
 	if not _table.ball_pocketed.is_connected(_on_table_ball_pocketed):
 		_table.ball_pocketed.connect(_on_table_ball_pocketed)
+	if not _table.rules_updated.is_connected(_on_table_rules_updated):
+		_table.rules_updated.connect(_on_table_rules_updated)
 
 	_apply_upgrade_data()
 	_refresh_rack_from_table()
+	if _table.ruleset != null:
+		mode_label.text = "ORACLE POOL — %s" % _table.ruleset.get_mode_name().to_upper()
 
 
 func get_top_safe_inset_px() -> float:
@@ -219,6 +223,12 @@ func _on_table_ball_pocketed(ball_id: int, _pocket_id: int) -> void:
 	if _rack_chips.has(ball_id):
 		var chip: ColorRect = _rack_chips[ball_id]
 		chip.modulate.a = 0.22
+
+
+func _on_table_rules_updated(outcome: BaseRuleset.ShotOutcome) -> void:
+	if outcome != null and outcome.message != "":
+		mode_label.text = outcome.message
+	_refresh_rack_from_table()
 
 
 func _on_sandbox_button_pressed() -> void:
