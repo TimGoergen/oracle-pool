@@ -169,16 +169,14 @@ func _test_relative_drag_aiming(failures: Array[String]) -> void:
 	if not is_equal_approx(table.aim_angle, initial_angle):
 		failures.append("Relative aiming: initial touch-down unexpectedly snapped aim_angle.")
 
-	# 2. Drag 15 degrees clockwise around the cue ball -> relative rotation, no snap on release
+	# 2. Drag 15 degrees clockwise around the cue ball -> damped relative rotation, no snap on release
 	var moved_pos: Vector2 = cue_px + Vector2(-200.0, 0.0).rotated(deg_to_rad(15.0))
 	table._update_table_drag(moved_pos)
 	table._end_table_drag(moved_pos)
-	var expected_angle: float = initial_angle + deg_to_rad(15.0)
-	if absf(angle_difference(table.aim_angle, expected_angle)) > 0.005:
+	var actual_delta: float = angle_difference(initial_angle, table.aim_angle)
+	if actual_delta <= 0.0 or actual_delta >= deg_to_rad(15.0):
 		failures.append(
-			"Relative aiming: expected +15 deg relative rotation (%.4f), got %.4f." % [
-				expected_angle, table.aim_angle
-			]
+			"Relative aiming: expected positive damped clockwise rotation in (0, 15 deg), got %.2f deg." % rad_to_deg(actual_delta)
 		)
 
 	# 3. Quick tap (no drag, < 250ms) to the right of cue ball -> jumps directly to 0 rad

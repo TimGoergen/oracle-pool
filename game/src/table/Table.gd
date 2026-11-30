@@ -65,6 +65,7 @@ var _shot_pocketed_map: Dictionary = {}
 var _shot_rail_ball_ids: Array[int] = []
 const TAP_MAX_DURATION_MS: int = 250
 const TAP_MAX_MOVE_PX: float = 12.0
+const AIM_DRAG_DAMPING: float = 0.45 # Weighted drag damping for fluid, accurate aiming
 
 var _shot_lowest_ball_before: int = -1
 var _is_dragging_aim: bool = false
@@ -558,15 +559,15 @@ func _update_table_drag(screen_pos: Vector2) -> void:
 	var curr_vec: Vector2 = screen_pos - cue_px
 	var delta_angle: float
 
-	# Smooth relative angular sweep around the cue ball, normalized so distant touches
-	# stay fluid and responsive; falls back to smooth linear drag very close to the cue ball.
+	# Smooth damped relative angular sweep around the cue ball for accurate, weighted aiming;
+	# falls back to smooth linear drag very close to the cue ball.
 	var dist_sq: float = curr_vec.length_squared()
 	if prev_vec.length_squared() >= 2304.0 and dist_sq >= 2304.0:
 		var raw_delta: float = angle_difference(prev_vec.angle(), curr_vec.angle())
-		var lever_boost: float = clampf(sqrt(dist_sq) / 360.0, 1.0, 2.0)
-		delta_angle = raw_delta * lever_boost
+		var dist_norm: float = clampf(sqrt(dist_sq) / 480.0, 0.75, 1.15)
+		delta_angle = raw_delta * dist_norm * AIM_DRAG_DAMPING
 	else:
-		delta_angle = delta_px.x * 0.0045
+		delta_angle = delta_px.x * 0.0022
 
 	_drag_last_pos = screen_pos
 
