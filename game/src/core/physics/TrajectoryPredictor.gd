@@ -300,6 +300,14 @@ static func generate_foresight(
 							var pdx: float = cp.x - pk_p.x
 							var pdy: float = cp.y - pk_p.y
 							if pdx * pdx + pdy * pdy <= pocket_r_sq:
+								# Extend straight along travel direction to the back of the pocket well
+								var cv_len: float = sqrt(cv.x * cv.x + cv.y * cv.y)
+								if cv_len > 1e-6:
+									var cdir := Vector2(cv.x / cv_len, cv.y / cv_len)
+									var along: float = maxf(0.0, (pk_p - cp).dot(cdir)) + pocket_radius * 0.28
+									cp = cp + cdir * along
+								else:
+									cp = pk_p
 								alive[cue_idx] = 0
 								cv = Vector2.ZERO
 								cw = Vector3.ZERO
@@ -523,14 +531,24 @@ static func generate_foresight(
 							var pdx: float = p.x - pk_p.x
 							var pdy: float = p.y - pk_p.y
 							if pdx * pdx + pdy * pdy <= pocket_r_sq:
+								var v_len: float = sqrt(v.x * v.x + v.y * v.y)
+								if v_len > 1e-6:
+									var vdir := Vector2(v.x / v_len, v.y / v_len)
+									var along: float = maxf(0.0, (pk_p - p).dot(vdir)) + pocket_radius * 0.28
+									p = p + vdir * along
+								else:
+									p = pk_p
+								pos[i] = p
 								alive[i] = 0
 								vel[i] = Vector2.ZERO
 								ang[i] = Vector3.ZERO
 								pocketed = true
 								if i == cue_idx:
+									cur_cue_pos = p
 									result.cue_pocketed = true
 									result.cue_pocket_pos = pk_p
 								elif i == struck_idx:
+									cur_obj_pos = p
 									result.struck_object_pocketed = true
 									result.struck_object_pocket_pos = pk_p
 								break
