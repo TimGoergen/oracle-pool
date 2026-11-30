@@ -99,11 +99,18 @@ static func generate_foresight(
 	var r_sq: float = r * r
 	var pocket_count: int = pockets.size()
 	var pocket_r_sq: float = pocket_radius * pocket_radius
-	var p_margin: float = pocket_radius + r
+	var p_margin: float = maxf(r + 0.022, pocket_radius - BilliardsPhysics.CORNER_POCKET_RECESS + 0.005)
 	var p_min_x: float = table_bounds.position.x + p_margin
 	var p_max_x: float = table_bounds.end.x - p_margin
 	var p_min_y: float = table_bounds.position.y + p_margin
 	var p_max_y: float = table_bounds.end.y - p_margin
+	var mid_y: float = (table_bounds.position.y + table_bounds.end.y) * 0.5
+	var corner_jaw_off: float = BilliardsPhysics.CORNER_JAW_OFFSET
+	var side_jaw_off: float = BilliardsPhysics.SIDE_JAW_OFFSET
+	var jaws: PackedVector2Array = BilliardsPhysics.get_pocket_jaws(table_bounds) if has_pockets else PackedVector2Array()
+	var jaw_count: int = jaws.size()
+	var jaw_contact_dist: float = r + BilliardsPhysics.JAW_KNUCKLE_RADIUS
+	var jaw_contact_sq: float = jaw_contact_dist * jaw_contact_dist
 
 	var distance_traveled: float = 0.0
 	var bounce_count: int = 0
@@ -296,42 +303,70 @@ static func generate_foresight(
 								result.cue_pocketed = true
 								break
 					if alive[cue_idx] == 1:
-						if cp.x < min_x:
-							cp.x = min_x
-							if cv.x < 0.0:
-								var jn: float = -rail_rest_plus_one * ball_mass * cv.x
-								cv.x += jn / ball_mass
-								var jt: float = clampf(-(cv.y - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-								cv.y += jt / ball_mass
-								cw.z -= r * jt * inv_moi
-								cue_bounced_this_step = true
-						elif cp.x > max_x:
-							cp.x = max_x
-							if cv.x > 0.0:
-								var jn: float = rail_rest_plus_one * ball_mass * cv.x
-								cv.x -= jn / ball_mass
-								var jt: float = clampf(-(-cv.y - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-								cv.y -= jt / ball_mass
-								cw.z -= r * jt * inv_moi
-								cue_bounced_this_step = true
-						if cp.y < min_y:
-							cp.y = min_y
-							if cv.y < 0.0:
-								var jn: float = -rail_rest_plus_one * ball_mass * cv.y
-								cv.y += jn / ball_mass
-								var jt: float = clampf(-(-cv.x - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-								cv.x -= jt / ball_mass
-								cw.z -= r * jt * inv_moi
-								cue_bounced_this_step = true
-						elif cp.y > max_y:
-							cp.y = max_y
-							if cv.y > 0.0:
-								var jn: float = rail_rest_plus_one * ball_mass * cv.y
-								cv.y -= jn / ball_mass
-								var jt: float = clampf(-(cv.x - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-								cv.x += jt / ball_mass
-								cw.z -= r * jt * inv_moi
-								cue_bounced_this_step = true
+						var in_side_rail: bool = (not has_pockets) or (
+							(cp.y >= table_bounds.position.y + corner_jaw_off and cp.y <= mid_y - side_jaw_off)
+							or (cp.y >= mid_y + side_jaw_off and cp.y <= table_bounds.end.y - corner_jaw_off)
+						)
+						var in_end_rail: bool = (not has_pockets) or (
+							cp.x >= table_bounds.position.x + corner_jaw_off
+							and cp.x <= table_bounds.end.x - corner_jaw_off
+						)
+						if in_side_rail:
+							if cp.x < min_x:
+								cp.x = min_x
+								if cv.x < 0.0:
+									var jn: float = -rail_rest_plus_one * ball_mass * cv.x
+									cv.x += jn / ball_mass
+									var jt: float = clampf(-(cv.y - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
+									cv.y += jt / ball_mass
+									cw.z -= r * jt * inv_moi
+									cue_bounced_this_step = true
+							elif cp.x > max_x:
+								cp.x = max_x
+								if cv.x > 0.0:
+									var jn: float = rail_rest_plus_one * ball_mass * cv.x
+									cv.x -= jn / ball_mass
+									var jt: float = clampf(-(-cv.y - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
+									cv.y -= jt / ball_mass
+									cw.z -= r * jt * inv_moi
+									cue_bounced_this_step = true
+						if in_end_rail:
+							if cp.y < min_y:
+								cp.y = min_y
+								if cv.y < 0.0:
+									var jn: float = -rail_rest_plus_one * ball_mass * cv.y
+									cv.y += jn / ball_mass
+									var jt: float = clampf(-(-cv.x - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
+									cv.x -= jt / ball_mass
+									cw.z -= r * jt * inv_moi
+									cue_bounced_this_step = true
+							elif cp.y > max_y:
+								cp.y = max_y
+								if cv.y > 0.0:
+									var jn: float = rail_rest_plus_one * ball_mass * cv.y
+									cv.y -= jn / ball_mass
+									var jt: float = clampf(-(cv.x - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
+									cv.x += jt / ball_mass
+									cw.z -= r * jt * inv_moi
+									cue_bounced_this_step = true
+						if has_pockets and (not in_side_rail or not in_end_rail):
+							for j_idx in range(jaw_count):
+								var jp: Vector2 = jaws[j_idx]
+								var jdx: float = cp.x - jp.x
+								var jdy: float = cp.y - jp.y
+								var jdsq: float = jdx * jdx + jdy * jdy
+								if jdsq < jaw_contact_sq:
+									var jdist: float = sqrt(jdsq)
+									var jnx: float = jdx / jdist if jdist > 1e-8 else 1.0
+									var jny: float = jdy / jdist if jdist > 1e-8 else 0.0
+									cp.x = jp.x + jnx * jaw_contact_dist
+									cp.y = jp.y + jny * jaw_contact_dist
+									var vn: float = cv.x * jnx + cv.y * jny
+									if vn < 0.0:
+										var jn_j: float = -rail_rest_plus_one * vn
+										cv.x += jnx * jn_j
+										cv.y += jny * jn_j
+										cue_bounced_this_step = true
 				if alive[cue_idx] == 1:
 					if has_obstacles:
 						for rect in obstacles:
@@ -467,7 +502,15 @@ static func generate_foresight(
 
 				var hit_rail: bool = false
 				if p.x < p_min_x or p.x > p_max_x or p.y < p_min_y or p.y > p_max_y:
-					if has_pockets:
+					var in_side_rail: bool = (not has_pockets) or (
+						(p.y >= table_bounds.position.y + corner_jaw_off and p.y <= mid_y - side_jaw_off)
+						or (p.y >= mid_y + side_jaw_off and p.y <= table_bounds.end.y - corner_jaw_off)
+					)
+					var in_end_rail: bool = (not has_pockets) or (
+						p.x >= table_bounds.position.x + corner_jaw_off
+						and p.x <= table_bounds.end.x - corner_jaw_off
+					)
+					if has_pockets and (not in_side_rail or not in_end_rail):
 						var pocketed: bool = false
 						for pk in range(pocket_count):
 							var pk_p: Vector2 = pockets[pk]
@@ -485,52 +528,72 @@ static func generate_foresight(
 							elif i == struck_idx:
 								result.struck_object_pocketed = true
 							continue
+					if in_side_rail:
+						if p.x < min_x:
+							p.x = min_x
+							if v.x < 0.0:
+								var jn: float = -rail_rest_plus_one * ball_mass * v.x
+								v.x += jn / ball_mass
+								var w: Vector3 = ang[i]
+								var jt: float = clampf(-(v.y - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
+								v.y += jt / ball_mass
+								w.z -= r * jt * inv_moi
+								ang[i] = w
+								hit_rail = true
+						elif p.x > max_x:
+							p.x = max_x
+							if v.x > 0.0:
+								var jn: float = rail_rest_plus_one * ball_mass * v.x
+								v.x -= jn / ball_mass
+								var w: Vector3 = ang[i]
+								var jt: float = clampf(-(-v.y - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
+								v.y -= jt / ball_mass
+								w.z -= r * jt * inv_moi
+								ang[i] = w
+								hit_rail = true
 
-					if p.x < min_x:
-						p.x = min_x
-						if v.x < 0.0:
-							var jn: float = -rail_rest_plus_one * ball_mass * v.x
-							v.x += jn / ball_mass
-							var w: Vector3 = ang[i]
-							var jt: float = clampf(-(v.y - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-							v.y += jt / ball_mass
-							w.z -= r * jt * inv_moi
-							ang[i] = w
-							hit_rail = true
-					elif p.x > max_x:
-						p.x = max_x
-						if v.x > 0.0:
-							var jn: float = rail_rest_plus_one * ball_mass * v.x
-							v.x -= jn / ball_mass
-							var w: Vector3 = ang[i]
-							var jt: float = clampf(-(-v.y - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-							v.y -= jt / ball_mass
-							w.z -= r * jt * inv_moi
-							ang[i] = w
-							hit_rail = true
+					if in_end_rail:
+						if p.y < min_y:
+							p.y = min_y
+							if v.y < 0.0:
+								var jn: float = -rail_rest_plus_one * ball_mass * v.y
+								v.y += jn / ball_mass
+								var w: Vector3 = ang[i]
+								var jt: float = clampf(-(-v.x - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
+								v.x -= jt / ball_mass
+								w.z -= r * jt * inv_moi
+								ang[i] = w
+								hit_rail = true
+						elif p.y > max_y:
+							p.y = max_y
+							if v.y > 0.0:
+								var jn: float = rail_rest_plus_one * ball_mass * v.y
+								v.y -= jn / ball_mass
+								var w: Vector3 = ang[i]
+								var jt: float = clampf(-(v.x - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
+								v.x += jt / ball_mass
+								w.z -= r * jt * inv_moi
+								ang[i] = w
+								hit_rail = true
 
-					if p.y < min_y:
-						p.y = min_y
-						if v.y < 0.0:
-							var jn: float = -rail_rest_plus_one * ball_mass * v.y
-							v.y += jn / ball_mass
-							var w: Vector3 = ang[i]
-							var jt: float = clampf(-(-v.x - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-							v.x -= jt / ball_mass
-							w.z -= r * jt * inv_moi
-							ang[i] = w
-							hit_rail = true
-					elif p.y > max_y:
-						p.y = max_y
-						if v.y > 0.0:
-							var jn: float = rail_rest_plus_one * ball_mass * v.y
-							v.y -= jn / ball_mass
-							var w: Vector3 = ang[i]
-							var jt: float = clampf(-(v.x - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-							v.x += jt / ball_mass
-							w.z -= r * jt * inv_moi
-							ang[i] = w
-							hit_rail = true
+					if has_pockets and (not in_side_rail or not in_end_rail):
+						for j_idx in range(jaw_count):
+							var jp: Vector2 = jaws[j_idx]
+							var jdx: float = p.x - jp.x
+							var jdy: float = p.y - jp.y
+							var jdsq: float = jdx * jdx + jdy * jdy
+							if jdsq < jaw_contact_sq:
+								var jdist: float = sqrt(jdsq)
+								var jnx: float = jdx / jdist if jdist > 1e-8 else 1.0
+								var jny: float = jdy / jdist if jdist > 1e-8 else 0.0
+								p.x = jp.x + jnx * jaw_contact_dist
+								p.y = jp.y + jny * jaw_contact_dist
+								var vn: float = v.x * jnx + v.y * jny
+								if vn < 0.0:
+									var jn_j: float = -rail_rest_plus_one * vn
+									v.x += jnx * jn_j
+									v.y += jny * jn_j
+									hit_rail = true
 
 				if has_obstacles:
 					for rect in obstacles:

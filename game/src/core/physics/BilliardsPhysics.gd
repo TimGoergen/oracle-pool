@@ -25,10 +25,15 @@ const SUB_STEPS: int = 8
 const FRAME_DELTA: float = 1.0 / 60.0
 const DELTA_TIME: float = FRAME_DELTA / float(SUB_STEPS) # 1/480s ~= 0.00208333s
 
-# --- Standard 9-Foot Portrait Table Dimensions (Meters) ---
+# --- Standard 9-Foot Portrait Table Dimensions & Pocket Cutout Geometry (Meters) ---
 const DEFAULT_TABLE_WIDTH: float = 1.27
 const DEFAULT_TABLE_HEIGHT: float = 2.54
-const DEFAULT_POCKET_RADIUS: float = 0.074
+const DEFAULT_POCKET_RADIUS: float = 0.072
+const CORNER_JAW_OFFSET: float = 0.108 # Distance along rail from corner to jaw knuckle center
+const SIDE_JAW_OFFSET: float = 0.084   # Distance along rail from side-pocket center to jaw knuckle
+const JAW_KNUCKLE_RADIUS: float = 0.020 # Rounded cushion nose radius at each pocket mouth edge
+const CORNER_POCKET_RECESS: float = 0.016
+const SIDE_POCKET_RECESS: float = 0.028
 
 const VELOCITY_EPSILON: float = 0.0005
 const SPIN_EPSILON: float = 0.001
@@ -63,13 +68,51 @@ static func get_default_pockets(bounds: Rect2) -> PackedVector2Array:
 	var y1: float = bounds.end.y
 	var ym: float = (y0 + y1) * 0.5
 	return PackedVector2Array([
-		Vector2(x0, y0), # 0: Top-Left
-		Vector2(x1, y0), # 1: Top-Right
-		Vector2(x0, ym), # 2: Mid-Left
-		Vector2(x1, ym), # 3: Mid-Right
-		Vector2(x0, y1), # 4: Bottom-Left
-		Vector2(x1, y1), # 5: Bottom-Right
+		Vector2(x0 - CORNER_POCKET_RECESS, y0 - CORNER_POCKET_RECESS), # 0: Top-Left
+		Vector2(x1 + CORNER_POCKET_RECESS, y0 - CORNER_POCKET_RECESS), # 1: Top-Right
+		Vector2(x0 - SIDE_POCKET_RECESS, ym),                          # 2: Mid-Left
+		Vector2(x1 + SIDE_POCKET_RECESS, ym),                          # 3: Mid-Right
+		Vector2(x0 - CORNER_POCKET_RECESS, y1 + CORNER_POCKET_RECESS), # 4: Bottom-Left
+		Vector2(x1 + CORNER_POCKET_RECESS, y1 + CORNER_POCKET_RECESS), # 5: Bottom-Right
 	])
+
+
+static var _cached_jaw_bounds: Rect2 = Rect2()
+static var _cached_jaws: PackedVector2Array = PackedVector2Array()
+
+
+## Returns the 12 rounded cushion jaw knuckle centers lining the inside edges of all 6 pocket cutouts.
+static func get_pocket_jaws(bounds: Rect2) -> PackedVector2Array:
+	if bounds == _cached_jaw_bounds and not _cached_jaws.is_empty():
+		return _cached_jaws
+	var x0: float = bounds.position.x
+	var x1: float = bounds.end.x
+	var y0: float = bounds.position.y
+	var y1: float = bounds.end.y
+	var ym: float = (y0 + y1) * 0.5
+	var jr: float = JAW_KNUCKLE_RADIUS
+	_cached_jaw_bounds = bounds
+	_cached_jaws = PackedVector2Array([
+		# Top-Left corner jaws
+		Vector2(x0 + CORNER_JAW_OFFSET, y0 - jr),
+		Vector2(x0 - jr, y0 + CORNER_JAW_OFFSET),
+		# Top-Right corner jaws
+		Vector2(x1 - CORNER_JAW_OFFSET, y0 - jr),
+		Vector2(x1 + jr, y0 + CORNER_JAW_OFFSET),
+		# Mid-Left side jaws
+		Vector2(x0 - jr, ym - SIDE_JAW_OFFSET),
+		Vector2(x0 - jr, ym + SIDE_JAW_OFFSET),
+		# Mid-Right side jaws
+		Vector2(x1 + jr, ym - SIDE_JAW_OFFSET),
+		Vector2(x1 + jr, ym + SIDE_JAW_OFFSET),
+		# Bottom-Left corner jaws
+		Vector2(x0 + CORNER_JAW_OFFSET, y1 + jr),
+		Vector2(x0 - jr, y1 - CORNER_JAW_OFFSET),
+		# Bottom-Right corner jaws
+		Vector2(x1 - CORNER_JAW_OFFSET, y1 + jr),
+		Vector2(x1 + jr, y1 - CORNER_JAW_OFFSET),
+	])
+	return _cached_jaws
 
 
 ## Applies a cue strike impulse and 3D spin (Vibrio) to the cue ball.
@@ -153,11 +196,15 @@ static func step_substep(
 	var max_y: float = table_bounds.end.y - BALL_RADIUS
 	var min_dist_sq: float = BALL_DIAMETER * BALL_DIAMETER
 
-	var pocket_margin: float = pocket_radius + BALL_RADIUS
+	var pocket_margin: float = maxf(BALL_RADIUS + 0.022, pocket_radius - CORNER_POCKET_RECESS + 0.005)
 	var p_min_x: float = table_bounds.position.x + pocket_margin
 	var p_max_x: float = table_bounds.end.x - pocket_margin
 	var p_min_y: float = table_bounds.position.y + pocket_margin
 	var p_max_y: float = table_bounds.end.y - pocket_margin
+	var mid_y: float = (table_bounds.position.y + table_bounds.end.y) * 0.5
+	var jaws: PackedVector2Array = get_pocket_jaws(table_bounds) if has_pockets else PackedVector2Array()
+	var jaw_contact_dist: float = BALL_RADIUS + JAW_KNUCKLE_RADIUS
+	var jaw_contact_sq: float = jaw_contact_dist * jaw_contact_dist
 
 	# 1. Surface friction dynamics (inlined hot path)
 	for i in range(ball_count):
@@ -251,21 +298,63 @@ static func step_substep(
 		var vel: Vector2 = ball.velocity
 		if vel != Vector2.ZERO:
 			var p: Vector2 = ball.position
-			if has_pockets and (p.x < p_min_x or p.x > p_max_x or p.y < p_min_y or p.y > p_max_y):
-				if _check_pockets(ball, pockets, pocket_radius, events):
+			if p.x < p_min_x or p.x > p_max_x or p.y < p_min_y or p.y > p_max_y:
+				if has_pockets and _check_pockets(ball, pockets, pocket_radius, events):
 					continue
-			if p.x < min_x:
-				ball.position.x = min_x
-				_apply_rail_impulse(ball, Vector2.RIGHT, events)
-			elif p.x > max_x:
-				ball.position.x = max_x
-				_apply_rail_impulse(ball, Vector2.LEFT, events)
-			if p.y < min_y:
-				ball.position.y = min_y
-				_apply_rail_impulse(ball, Vector2.DOWN, events)
-			elif p.y > max_y:
-				ball.position.y = max_y
-				_apply_rail_impulse(ball, Vector2.UP, events)
+
+				if has_pockets:
+					# Solid cushion rails with real pocket cutout openings + rounded jaw knuckles
+					var in_side_rail: bool = (
+						(p.y >= table_bounds.position.y + CORNER_JAW_OFFSET and p.y <= mid_y - SIDE_JAW_OFFSET)
+						or (p.y >= mid_y + SIDE_JAW_OFFSET and p.y <= table_bounds.end.y - CORNER_JAW_OFFSET)
+					)
+					var in_end_rail: bool = (
+						p.x >= table_bounds.position.x + CORNER_JAW_OFFSET
+						and p.x <= table_bounds.end.x - CORNER_JAW_OFFSET
+					)
+
+					if in_side_rail:
+						if p.x < min_x:
+							ball.position.x = min_x
+							_apply_rail_impulse(ball, Vector2.RIGHT, events)
+						elif p.x > max_x:
+							ball.position.x = max_x
+							_apply_rail_impulse(ball, Vector2.LEFT, events)
+
+					if in_end_rail:
+						if p.y < min_y:
+							ball.position.y = min_y
+							_apply_rail_impulse(ball, Vector2.DOWN, events)
+						elif p.y > max_y:
+							ball.position.y = max_y
+							_apply_rail_impulse(ball, Vector2.UP, events)
+
+					# Collide with rounded pocket jaw knuckles when inside a pocket mouth zone
+					if not in_side_rail or not in_end_rail:
+						for j_idx in range(jaws.size()):
+							var jp: Vector2 = jaws[j_idx]
+							var jdx: float = ball.position.x - jp.x
+							var jdy: float = ball.position.y - jp.y
+							var jdsq: float = jdx * jdx + jdy * jdy
+							if jdsq < jaw_contact_sq:
+								var jdist: float = sqrt(jdsq)
+								var jn: Vector2 = Vector2(jdx / jdist, jdy / jdist) if jdist > 1e-8 else Vector2.RIGHT
+								ball.position = jp + jn * jaw_contact_dist
+								_apply_rail_impulse(ball, jn, events)
+				else:
+					# No pockets (bare rectangular physics test table)
+					if p.x < min_x:
+						ball.position.x = min_x
+						_apply_rail_impulse(ball, Vector2.RIGHT, events)
+					elif p.x > max_x:
+						ball.position.x = max_x
+						_apply_rail_impulse(ball, Vector2.LEFT, events)
+					if p.y < min_y:
+						ball.position.y = min_y
+						_apply_rail_impulse(ball, Vector2.DOWN, events)
+					elif p.y > max_y:
+						ball.position.y = max_y
+						_apply_rail_impulse(ball, Vector2.UP, events)
 
 			if has_obstacles:
 				_resolve_obstacle_collisions(ball, obstacles, events)

@@ -603,21 +603,112 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2(-600.0, -600.0), Vector2(2280.0, 3120.0)), Color(0.04, 0.06, 0.08), true)
 
 	var felt_rect := Rect2(_felt_origin_px, table_bounds.size * pixels_per_meter)
+	var cushion_depth_px: float = maxf(16.0, BilliardsPhysics.JAW_KNUCKLE_RADIUS * 1.15 * pixels_per_meter)
+	var cushion_rect := felt_rect.grow(cushion_depth_px)
 	var outer_rect := felt_rect.grow(rail_frame_width_px)
-	var cushion_rect := felt_rect.grow(16.0)
 
-	# Outer wood rail frame
+	# 1. Outer mahogany/walnut wood rail frame
 	draw_rect(outer_rect, Color(0.24, 0.14, 0.08), true)
-	draw_rect(outer_rect, Color(0.55, 0.40, 0.22), false, 4.0)
+	draw_rect(outer_rect.grow(-3.0), Color(0.32, 0.19, 0.11), false, 3.0)
+	draw_rect(outer_rect, Color(0.58, 0.42, 0.22), false, 3.5)
 
-	# Inner cushion bevel
-	draw_rect(cushion_rect, Color(0.05, 0.26, 0.17), true)
+	# 2. Recessed pocket cutout wells carved into the wood rail frame
+	var pocket_r_px: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS * pixels_per_meter
+	for p_m in pockets:
+		var p_px: Vector2 = meters_to_local(p_m)
+		# Leather pocket collar recessed into the wood rail
+		draw_circle(p_px, pocket_r_px + 7.0, Color(0.14, 0.09, 0.06))
+		draw_arc(p_px, pocket_r_px + 7.0, 0.0, TAU, 32, Color(0.62, 0.48, 0.25, 0.72), 2.0, true)
+		# Deep dark pocket well
+		draw_circle(p_px, pocket_r_px, Color(0.02, 0.03, 0.04))
 
-	# Tournament emerald felt playfield
+	# 3. Tournament emerald felt playfield (extending cleanly into pocket throats)
 	draw_rect(felt_rect, Color(0.07, 0.36, 0.24), true)
-	draw_rect(felt_rect, Color(0.04, 0.22, 0.15), false, 3.0)
+	# Subtle darker felt inset along perimeter
+	draw_rect(felt_rect.grow(-2.0), Color(0.05, 0.28, 0.19), false, 4.0)
 
-	# Head string (baulk line) & foot/head spots
+	# Re-draw inner pocket drop holes over felt corners so they sit as crisp recessed cutouts
+	for p_m in pockets:
+		var p_px: Vector2 = meters_to_local(p_m)
+		draw_circle(p_px, pocket_r_px * 0.92, Color(0.02, 0.03, 0.04))
+		draw_arc(p_px, pocket_r_px * 0.92, 0.0, TAU, 28, Color(0.0, 0.0, 0.0, 0.65), 3.0, true)
+
+	# 4. Six chamfered cushion rail segments with angled pocket-mouth cutouts
+	var c_jaw_px: float = BilliardsPhysics.CORNER_JAW_OFFSET * pixels_per_meter
+	var s_jaw_px: float = BilliardsPhysics.SIDE_JAW_OFFSET * pixels_per_meter
+	var jaw_bevel: float = cushion_depth_px * 0.75
+	var fx0: float = felt_rect.position.x
+	var fx1: float = felt_rect.end.x
+	var fy0: float = felt_rect.position.y
+	var fy1: float = felt_rect.end.y
+	var fym: float = (fy0 + fy1) * 0.5
+	var cx0: float = cushion_rect.position.x
+	var cx1: float = cushion_rect.end.x
+	var cy0: float = cushion_rect.position.y
+	var cy1: float = cushion_rect.end.y
+
+	var cushion_col := Color(0.05, 0.25, 0.17)
+	var cushion_edge := Color(0.11, 0.46, 0.32)
+
+	var rail_polys: Array[PackedVector2Array] = [
+		# Top rail
+		PackedVector2Array([
+			Vector2(fx0 + c_jaw_px - jaw_bevel, cy0),
+			Vector2(fx1 - c_jaw_px + jaw_bevel, cy0),
+			Vector2(fx1 - c_jaw_px, fy0),
+			Vector2(fx0 + c_jaw_px, fy0),
+		]),
+		# Bottom rail
+		PackedVector2Array([
+			Vector2(fx0 + c_jaw_px, fy1),
+			Vector2(fx1 - c_jaw_px, fy1),
+			Vector2(fx1 - c_jaw_px + jaw_bevel, cy1),
+			Vector2(fx0 + c_jaw_px - jaw_bevel, cy1),
+		]),
+		# Top-Left rail
+		PackedVector2Array([
+			Vector2(cx0, fy0 + c_jaw_px - jaw_bevel),
+			Vector2(fx0, fy0 + c_jaw_px),
+			Vector2(fx0, fym - s_jaw_px),
+			Vector2(cx0, fym - s_jaw_px + jaw_bevel * 0.5),
+		]),
+		# Bottom-Left rail
+		PackedVector2Array([
+			Vector2(cx0, fym + s_jaw_px - jaw_bevel * 0.5),
+			Vector2(fx0, fym + s_jaw_px),
+			Vector2(fx0, fy1 - c_jaw_px),
+			Vector2(cx0, fy1 - c_jaw_px + jaw_bevel),
+		]),
+		# Top-Right rail
+		PackedVector2Array([
+			Vector2(fx1, fy0 + c_jaw_px),
+			Vector2(cx1, fy0 + c_jaw_px - jaw_bevel),
+			Vector2(cx1, fym - s_jaw_px + jaw_bevel * 0.5),
+			Vector2(fx1, fym - s_jaw_px),
+		]),
+		# Bottom-Right rail
+		PackedVector2Array([
+			Vector2(fx1, fym + s_jaw_px),
+			Vector2(cx1, fym + s_jaw_px - jaw_bevel * 0.5),
+			Vector2(cx1, fy1 - c_jaw_px + jaw_bevel),
+			Vector2(fx1, fy1 - c_jaw_px),
+		]),
+	]
+
+	for poly in rail_polys:
+		draw_colored_polygon(poly, cushion_col)
+		var closed := poly.duplicate()
+		closed.append(poly[0])
+		draw_polyline(closed, cushion_edge, 2.0, true)
+
+	# 5. Rounded pocket jaw knuckles matching exact physics facing coordinates
+	var jaw_r_px: float = BilliardsPhysics.JAW_KNUCKLE_RADIUS * pixels_per_meter
+	for jp_m in BilliardsPhysics.get_pocket_jaws(table_bounds):
+		var jp_px: Vector2 = meters_to_local(jp_m)
+		draw_circle(jp_px, jaw_r_px, Color(0.06, 0.30, 0.20))
+		draw_arc(jp_px, jaw_r_px, 0.0, TAU, 16, cushion_edge, 1.5, true)
+
+	# 6. Head string (baulk line) & foot/head spots
 	var head_y: float = _felt_origin_px.y + felt_rect.size.y * 0.75
 	draw_line(
 		Vector2(felt_rect.position.x + 8.0, head_y),
@@ -630,15 +721,7 @@ func _draw() -> void:
 	draw_circle(foot_spot, 4.0, Color(0.85, 0.92, 0.88, 0.35))
 	draw_circle(head_spot, 4.0, Color(0.85, 0.92, 0.88, 0.35))
 
-	# 6 Pockets
-	var pocket_r_px: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS * pixels_per_meter
-	for p_m in pockets:
-		var p_px: Vector2 = meters_to_local(p_m)
-		draw_circle(p_px, pocket_r_px + 4.0, Color(0.18, 0.12, 0.08))
-		draw_circle(p_px, pocket_r_px, Color(0.03, 0.04, 0.05))
-		draw_arc(p_px, pocket_r_px, 0.0, TAU, 28, Color(0.68, 0.54, 0.28, 0.65), 2.0, true)
-
-	# Hazard Bumper Blocks (Arcade Campaign)
+	# 7. Hazard Bumper Blocks (Arcade Campaign)
 	for rect_m in obstacles:
 		var tl: Vector2 = meters_to_local(rect_m.position)
 		var br: Vector2 = meters_to_local(rect_m.end)
@@ -647,7 +730,7 @@ func _draw() -> void:
 		draw_rect(r_px, Color(0.98, 0.72, 0.22, 0.92), false, 3.5)
 		draw_rect(r_px.grow(-6.0), Color(0.98, 0.72, 0.22, 0.25), false, 1.5)
 
-	# Ball-in-Hand boundary ring around cue ball
+	# 8. Ball-in-Hand boundary ring around cue ball
 	if is_ball_in_hand:
 		var cue: BallState = _get_cue_ball()
 		if cue != null and not cue.is_pocketed:
