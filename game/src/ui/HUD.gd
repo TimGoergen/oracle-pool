@@ -20,17 +20,15 @@ var _table: Table = null
 var _shots_taken: int = 0
 var _top_safe_inset_px: float = 0.0
 var _bottom_safe_inset_px: float = 0.0
-var _rack_chips: Dictionary = {} # int (1..15) -> ColorRect
 
 @onready var top_safe_margin: MarginContainer = $TopSafeMargin
 @onready var bottom_safe_margin: MarginContainer = $BottomSafeMargin
-@onready var mode_label: Label = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ModeLabel
+@onready var mode_label: Label = $TopSafeMargin/TopPanel/TopVBox/ModeLabel
 @onready var shot_label: Label = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ShotLabel
 @onready var mode_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ModeButton
 @onready var opponent_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/OpponentButton
 @onready var reset_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ResetButton
 @onready var sandbox_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/SandboxButton
-@onready var rack_strip: HBoxContainer = $TopSafeMargin/TopPanel/TopVBox/RackStrip
 
 @onready var spin_widget: SpinWidget = $BottomSafeMargin/BottomPanel/ThumbRow/SpinWidget
 @onready var vernier_wheel: VernierWheel = $BottomSafeMargin/BottomPanel/ThumbRow/VernierWheel
@@ -47,7 +45,6 @@ func _ready() -> void:
 	if upgrade_data == null:
 		upgrade_data = DEFAULT_UPGRADE_TREE.duplicate()
 
-	_build_rack_status_strip()
 	_wire_controls()
 	sandbox_panel.bind_upgrade_data(upgrade_data)
 	upgrade_data.changed.connect(_apply_upgrade_data)
@@ -72,7 +69,6 @@ func bind_table(table: Table) -> void:
 
 	_apply_upgrade_data()
 	_sync_mode_buttons()
-	_refresh_rack_from_table()
 	_refresh_shot_label()
 	_on_viewport_size_changed()
 
@@ -199,39 +195,38 @@ func _apply_upgrade_data() -> void:
 		)
 
 
-func _build_rack_status_strip() -> void:
-	for child in rack_strip.get_children():
-		child.queue_free()
-	_rack_chips.clear()
+func _format_turn_context() -> String:
+	if _table == null or _table.ruleset == null:
+		return "PLAYER 1'S TURN"
 
-	for ball_id in range(1, 16):
-		var chip := ColorRect.new()
-		chip.custom_minimum_size = Vector2(36.0, 28.0)
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.color = Ball.BALL_COLORS[ball_id]
+	var r: BaseRuleset = _table.ruleset
+	if r is ArcadeRules:
+		var ar: ArcadeRules = r as ArcadeRules
+		if ar.stage_data != null and ar.stage_data.stage_type == StageData.StageType.RIVAL_DUEL:
+			var who: String = "YOUR TURN" if ar.current_player == 0 else "RIVAL AI'S TURN"
+			return "%s — %s" % [ar.get_mode_name().to_upper(), who]
+		return "%s — %d SHOTS LEFT" % [ar.get_mode_name().to_upper(), ar.shots_remaining]
 
-		var lbl := Label.new()
-		lbl.text = str(ball_id)
-		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.add_theme_font_size_override("font_size", 14)
-		lbl.add_theme_color_override(
-			"font_color",
-			Color(0.08, 0.08, 0.10) if (ball_id == 1 or ball_id == 9) else Color.WHITE
-		)
-		chip.add_child(lbl)
-		rack_strip.add_child(chip)
-		_rack_chips[ball_id] = chip
+	var player_name: String = "PLAYER 1" if r.current_player == 0 else ("AI" if _table.vs_ai else "PLAYER 2")
+	if r is EightBallRules:
+		var er: EightBallRules = r as EightBallRules
+		if er.turn_state == BaseRuleset.TurnState.BREAK:
+			return "%s'S TURN — BREAK" % player_name
+		var grp: int = er.get_player_group()
+		var grp_str: String = "OPEN TABLE"
+		if grp == EightBallRules.Group.SOLIDS:
+			grp_str = "SOLIDS (1-7)"
+		elif grp == EightBallRules.Group.STRIPES:
+			grp_str = "STRIPES (9-15)"
+		return "%s'S TURN — %s" % [player_name, grp_str]
 
+	if r is NineBallRules:
+		var nr: NineBallRules = r as NineBallRules
+		var lowest: int = nr.get_lowest_ball_id(_table.balls)
+		if lowest > 0:
+			return "%s'S TURN — TARGET: %d-BALL" % [player_name, lowest]
 
-func _refresh_rack_from_table() -> void:
-	if _table == null:
-		return
-	for b in _table.balls:
-		if _rack_chips.has(b.id):
-			var chip: ColorRect = _rack_chips[b.id]
-			chip.modulate.a = 0.22 if b.is_pocketed else 1.0
+	return "%s'S TURN" % player_name
 
 
 func _on_spin_changed(offset: Vector2) -> void:
@@ -259,16 +254,15 @@ func _on_table_shot_started(_strike_vec: Vector2, _spin: Vector2) -> void:
 	shot_label.text = "SHOTS: %d" % _shots_taken
 
 
-func _on_table_ball_pocketed(ball_id: int, _pocket_id: int) -> void:
-	if _rack_chips.has(ball_id):
-		var chip: ColorRect = _rack_chips[ball_id]
-		chip.modulate.a = 0.22
+func _on_table_ball_pocketed(_ball_id: int, _pocket_id: int) -> void:
+	pass
 
 
 func _on_table_rules_updated(outcome: BaseRuleset.ShotOutcome) -> void:
 	if outcome != null and outcome.message != "":
 		mode_label.text = outcome.message
-	_refresh_rack_from_table()
+	else:
+		mode_label.text = _format_turn_context()
 	_refresh_shot_label()
 
 	if outcome != null and outcome.match_over:
@@ -290,7 +284,6 @@ func _on_mode_button_pressed() -> void:
 	spin_widget.reset_spin()
 	_table.start_mode(next_mode, 0)
 	_sync_mode_buttons()
-	_refresh_rack_from_table()
 	_refresh_shot_label()
 
 
@@ -316,7 +309,6 @@ func _on_result_action_pressed() -> void:
 	else:
 		_table.start_mode(_table.game_mode, 0)
 	_sync_mode_buttons()
-	_refresh_rack_from_table()
 	_refresh_shot_label()
 
 
@@ -332,8 +324,7 @@ func _sync_mode_buttons() -> void:
 			mode_button.text = "ARCADE"
 	opponent_button.text = "vs AI" if _table.vs_ai else "2P"
 	opponent_button.visible = (_table.game_mode != Table.GameMode.ARCADE_CAMPAIGN)
-	if _table.ruleset != null:
-		mode_label.text = _table.ruleset.get_mode_name().to_upper()
+	mode_label.text = _format_turn_context()
 
 
 func _refresh_shot_label() -> void:
@@ -358,5 +349,4 @@ func _on_reset_rack_pressed() -> void:
 	if _table != null:
 		_table.start_mode(_table.game_mode, _table.current_stage_index)
 		_sync_mode_buttons()
-		_refresh_rack_from_table()
 		_refresh_shot_label()

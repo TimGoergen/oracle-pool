@@ -53,48 +53,48 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_hud")
 
 [node name="TopVBox" type="VBoxContainer" parent="TopSafeMargin/TopPanel"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 8
 
 [node name="HeaderRow" type="HBoxContainer" parent="TopSafeMargin/TopPanel/TopVBox"]
 layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="ModeLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.31, 0.94, 0.78, 1)
-theme_override_font_sizes/font_size = 20
-text = "ORACLE POOL — 8-BALL"
-clip_text = true
+theme_override_constants/separation = 10
 
 [node name="ShotLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.86, 0.92, 0.90, 1)
+theme_override_font_sizes/font_size = 20
 text = "SHOTS: 0"
 
 [node name="ModeButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(104, 44)
+custom_minimum_size = Vector2(114, 44)
 layout_mode = 2
 text = "8-BALL"
 
 [node name="OpponentButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(76, 44)
+custom_minimum_size = Vector2(86, 44)
 layout_mode = 2
 text = "vs AI"
 
 [node name="ResetButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(82, 44)
+custom_minimum_size = Vector2(88, 44)
 layout_mode = 2
 text = "RACK"
 
 [node name="SandboxButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(106, 44)
+custom_minimum_size = Vector2(118, 44)
 layout_mode = 2
 text = "SANDBOX"
 
-[node name="RackStrip" type="HBoxContainer" parent="TopSafeMargin/TopPanel/TopVBox"]
+[node name="ModeLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox"]
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
-theme_override_constants/separation = 6
+theme_override_colors/font_color = Color(0.31, 0.94, 0.78, 1)
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+text = "PLAYER 1'S TURN — BREAK"
 
 [node name="BottomSafeMargin" type="MarginContainer" parent="."]
 layout_mode = 1
