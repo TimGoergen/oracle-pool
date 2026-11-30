@@ -28,7 +28,7 @@ func _ready() -> void:
 
 	_object_line = Line2D.new()
 	_object_line.width = object_line_width
-	_object_line.default_color = Color(1.0, 1.0, 1.0, 0.88)
+	_object_line.default_color = Color(1.0, 0.82, 0.28, 0.92)
 	_object_line.begin_cap_mode = Line2D.LINE_CAP_ROUND
 	_object_line.end_cap_mode = Line2D.LINE_CAP_ROUND
 	_object_line.joint_mode = Line2D.LINE_JOINT_ROUND

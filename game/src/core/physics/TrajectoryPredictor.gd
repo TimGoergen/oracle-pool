@@ -665,7 +665,19 @@ static func generate_foresight(
 		if cue_hit_object_this_step:
 			last_sampled_obj_pos = pos[struck_idx]
 			cur_obj_pos = last_sampled_obj_pos
-			result.object_ball_path.append(last_sampled_obj_pos)
+			if not allow_object_bounces and max_obj_distance > 0.0:
+				# Draw straight initial direction ray underneath other balls (stops only at rails/obstacles)
+				var sv: Vector2 = vel[struck_idx]
+				var sv_len: float = sv.length()
+				if sv_len > 1e-6:
+					var odir: Vector2 = sv / sv_len
+					var ray_end: Vector2 = _clip_object_direction_ray(
+						last_sampled_obj_pos, odir, max_obj_distance, table_bounds, r, obstacles
+					)
+					result.object_ball_path = PackedVector2Array([last_sampled_obj_pos, ray_end])
+				obj_path_stopped = true
+			else:
+				result.object_ball_path.append(last_sampled_obj_pos)
 
 		if cue_bounced_this_step and (not result.has_object_collision or show_post_contact_cue_path):
 			result.rail_bounce_points.append(cur_cue_pos)
@@ -703,3 +715,54 @@ static func generate_foresight(
 			break
 
 	return result
+
+
+## Clips a straight object-ball direction ray against outer table bounds and hazard obstacles
+## (intentionally passing straight underneath other balls for clear direction visibility).
+static func _clip_object_direction_ray(
+	origin: Vector2,
+	dir: Vector2,
+	max_len: float,
+	bounds: Rect2,
+	ball_r: float,
+	obstacles: Array[Rect2]
+) -> Vector2:
+	var t_max: float = max_len
+	var min_x: float = bounds.position.x + ball_r
+	var max_x: float = bounds.end.x - ball_r
+	var min_y: float = bounds.position.y + ball_r
+	var max_y: float = bounds.end.y - ball_r
+
+	if dir.x < -1e-6:
+		t_max = minf(t_max, (min_x - origin.x) / dir.x)
+	elif dir.x > 1e-6:
+		t_max = minf(t_max, (max_x - origin.x) / dir.x)
+	if dir.y < -1e-6:
+		t_max = minf(t_max, (min_y - origin.y) / dir.y)
+	elif dir.y > 1e-6:
+		t_max = minf(t_max, (max_y - origin.y) / dir.y)
+
+	for rect in obstacles:
+		var exp_rect: Rect2 = rect.grow(ball_r)
+		var t_near: float = 0.0
+		var t_far: float = t_max
+		if absf(dir.x) < 1e-6:
+			if origin.x < exp_rect.position.x or origin.x > exp_rect.end.x:
+				continue
+		else:
+			var tx1: float = (exp_rect.position.x - origin.x) / dir.x
+			var tx2: float = (exp_rect.end.x - origin.x) / dir.x
+			t_near = maxf(t_near, minf(tx1, tx2))
+			t_far = minf(t_far, maxf(tx1, tx2))
+		if absf(dir.y) < 1e-6:
+			if origin.y < exp_rect.position.y or origin.y > exp_rect.end.y:
+				continue
+		else:
+			var ty1: float = (exp_rect.position.y - origin.y) / dir.y
+			var ty2: float = (exp_rect.end.y - origin.y) / dir.y
+			t_near = maxf(t_near, minf(ty1, ty2))
+			t_far = minf(t_far, maxf(ty1, ty2))
+		if t_near <= t_far and t_near > 0.0:
+			t_max = minf(t_max, t_near)
+
+	return origin + dir * maxf(0.0, t_max)
