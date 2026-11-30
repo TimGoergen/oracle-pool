@@ -1,0 +1,152 @@
+extends RefCounted
+
+const UpgradeDataScript = preload("res://src/data/upgrades/UpgradeData.gd")
+const TableScene = preload("res://src/table/Table.tscn")
+const HUDScene = preload("res://src/ui/HUD.tscn")
+
+
+func run() -> Array[String]:
+	var failures: Array[String] = []
+	_test_upgrade_tier_matrix(failures)
+	_test_safe_area_insets(failures)
+	_test_control_isolation_and_widget_math(failures)
+	_test_sandbox_hot_swap_preserves_table_state(failures)
+	return failures
+
+
+func _test_upgrade_tier_matrix(failures: Array[String]) -> void:
+	var upg := UpgradeDataScript.new()
+
+	upg.oracle_sight_tier = 1
+	upg.vibrio_mastery_tier = 1
+	upg.strike_power_tier = 1
+	upg.vernier_precision_tier = 1
+	if not is_equal_approx(upg.get_foresight_length_m(), 0.5) or upg.get_bounce_limit() != 0:
+		failures.append("Tier 1 Oracle Sight mismatch.")
+	if not is_equal_approx(upg.get_vibrio_safe_radius(), 0.35):
+		failures.append("Tier 1 Vibrio Mastery mismatch.")
+	if not is_equal_approx(upg.get_max_strike_power_mps(), 6.5):
+		failures.append("Tier 1 Strike Power mismatch.")
+	if not is_equal_approx(upg.get_vernier_deg_per_100px(), 1.0):
+		failures.append("Tier 1 Vernier Precision mismatch.")
+
+	upg.oracle_sight_tier = 5
+	upg.vibrio_mastery_tier = 5
+	upg.strike_power_tier = 5
+	upg.vernier_precision_tier = 5
+	if not is_equal_approx(upg.get_foresight_length_m(), 4.5) or upg.get_bounce_limit() != -1:
+		failures.append("Tier 5 Oracle Sight mismatch.")
+	if not is_equal_approx(upg.get_vibrio_safe_radius(), 0.92):
+		failures.append("Tier 5 Vibrio Mastery mismatch.")
+	if not is_equal_approx(upg.get_max_strike_power_mps(), 12.5):
+		failures.append("Tier 5 Strike Power mismatch.")
+	if not is_equal_approx(upg.get_vernier_deg_per_100px(), 0.2) or not upg.is_precision_snap_enabled():
+		failures.append("Tier 5 Vernier Precision mismatch.")
+
+
+## Milestone 3 Acceptance Test #1:
+## Safe-area margins adjust dynamically across 16:9, 19.5:9, 20:9, and explicit OS safe rects.
+func _test_safe_area_insets(failures: Array[String]) -> void:
+	var hud = HUDScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(hud)
+
+	# 16:9 (1080x1920)
+	hud.apply_safe_area_insets(Vector2(1080, 1920), Rect2i())
+	var top_16_9: int = hud.top_safe_margin.get_theme_constant("margin_top")
+	var bot_16_9: int = hud.bottom_safe_margin.get_theme_constant("margin_bottom")
+
+	# 19.5:9 (1080x2340)
+	hud.apply_safe_area_insets(Vector2(1080, 2340), Rect2i())
+	var top_195_9: int = hud.top_safe_margin.get_theme_constant("margin_top")
+	var bot_195_9: int = hud.bottom_safe_margin.get_theme_constant("margin_bottom")
+
+	# 20:9 (1080x2400) with explicit notch + gesture safe area
+	hud.apply_safe_area_insets(Vector2(1080, 2400), Rect2i(0, 144, 1080, 2148))
+	var top_20_9: int = hud.top_safe_margin.get_theme_constant("margin_top")
+	var bot_20_9: int = hud.bottom_safe_margin.get_theme_constant("margin_bottom")
+
+	if top_195_9 <= top_16_9 or bot_195_9 <= bot_16_9:
+		failures.append(
+			"Safe-area test: 19.5:9 insets (%d/%d) should exceed 16:9 (%d/%d)." % [
+				top_195_9, bot_195_9, top_16_9, bot_16_9
+			]
+		)
+
+	if top_20_9 != 144 or bot_20_9 != 108:
+		failures.append(
+			"Safe-area test: explicit 20:9 safe_rect expected 144/108, got %d/%d." % [top_20_9, bot_20_9]
+		)
+
+	tree.root.remove_child(hud)
+	hud.free()
+
+
+## Milestone 3 Acceptance Test #2:
+## Thumb controls isolate input (MOUSE_FILTER_STOP) while center HUD passes through (MOUSE_FILTER_IGNORE),
+## and plunger quadratic curve + cancel zone work deterministically.
+func _test_control_isolation_and_widget_math(failures: Array[String]) -> void:
+	var hud = HUDScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(hud)
+
+	if hud.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+		failures.append("Control isolation: HUD root must use MOUSE_FILTER_IGNORE for table drag pass-through.")
+	if hud.spin_widget.mouse_filter != Control.MOUSE_FILTER_STOP:
+		failures.append("Control isolation: SpinWidget must use MOUSE_FILTER_STOP.")
+	if hud.vernier_wheel.mouse_filter != Control.MOUSE_FILTER_STOP:
+		failures.append("Control isolation: VernierWheel must use MOUSE_FILTER_STOP.")
+	if hud.power_plunger.mouse_filter != Control.MOUSE_FILTER_STOP:
+		failures.append("Control isolation: PowerPlunger must use MOUSE_FILTER_STOP.")
+
+	# Verify PowerPlunger quadratic curve & cancel state
+	hud.power_plunger.set_max_power(10.0)
+	hud.power_plunger.is_cancelled = false
+	hud.power_plunger.pull_ratio = 0.5
+	var half_power: float = hud.power_plunger.get_current_power_mps()
+	if not is_equal_approx(half_power, 2.5):
+		failures.append("PowerPlunger quadratic curve: expected 2.5 m/s at 0.5 pull (max 10.0), got %.3f" % half_power)
+
+	hud.power_plunger.is_cancelled = true
+	if hud.power_plunger.get_current_power_mps() != 0.0:
+		failures.append("PowerPlunger cancel: cancelled plunger must return 0.0 m/s.")
+
+	# Verify SpinWidget clamping when safe_radius shrinks
+	hud.spin_widget.set_safe_radius(0.90)
+	hud.spin_widget.spin_offset = Vector2(0.85, 0.0)
+	hud.spin_widget.set_safe_radius(0.50)
+	if hud.spin_widget.spin_offset.length() > 0.501:
+		failures.append("SpinWidget clamping: spin_offset %.3f exceeded updated safe_radius 0.50." % hud.spin_widget.spin_offset.length())
+
+	tree.root.remove_child(hud)
+	hud.free()
+
+
+## Milestone 3 Acceptance Test #3:
+## Sandbox hot-swapping updates active foresight parameters and spin clamping live without resetting table state.
+func _test_sandbox_hot_swap_preserves_table_state(failures: Array[String]) -> void:
+	var table = TableScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+
+	var hud = table.get_node("HUDLayer/HUD")
+	# Move cue ball to a custom mid-game position to prove Sandbox hot-swap does NOT reset table state
+	var custom_pos := Vector2(0.42, 1.63)
+	table.balls[0].position = custom_pos
+	var initial_ball_count: int = table.balls.size()
+
+	hud.upgrade_data.set_sandbox_values(4.2, -1, 0.90, 12.0, true)
+
+	if not is_equal_approx(table.foresight_max_distance, 4.2):
+		failures.append("Sandbox hot-swap: Table foresight_max_distance did not update to 4.2m.")
+	if table.foresight_max_bounces != -1:
+		failures.append("Sandbox hot-swap: Table foresight_max_bounces did not update to -1 (Unlimited).")
+	if not is_equal_approx(hud.spin_widget.safe_radius, 0.90):
+		failures.append("Sandbox hot-swap: SpinWidget safe_radius did not update to 0.90.")
+	if not is_equal_approx(hud.power_plunger.max_power_mps, 12.0):
+		failures.append("Sandbox hot-swap: PowerPlunger max_power_mps did not update to 12.0.")
+	if table.balls.size() != initial_ball_count or table.balls[0].position != custom_pos:
+		failures.append("Sandbox hot-swap: Table state was unexpectedly modified or reset.")
+
+	tree.root.remove_child(table)
+	table.free()

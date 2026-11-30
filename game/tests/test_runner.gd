@@ -7,6 +7,7 @@ const TEST_SUITES: Array[String] = [
 	"res://tests/unit/test_physics_determinism.gd",
 	"res://tests/unit/test_spin_curves.gd",
 	"res://tests/unit/test_trajectory_predictor.gd",
+	"res://tests/unit/test_hud_and_upgrades.gd",
 ]
 
 

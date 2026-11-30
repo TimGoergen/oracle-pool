@@ -1,0 +1,154 @@
+class_name SpinWidget
+extends Control
+
+## Circular Cue-Ball Spin ("Vibrio") HUD widget.
+## Drag inside the cue-ball face to set 2D normalized tip offset clamped to `safe_radius`.
+## Double-tap to reset spin to dead center.
+
+signal spin_changed(offset: Vector2)
+
+@export_range(0.35, 0.92) var safe_radius: float = 0.65
+
+var spin_offset: Vector2 = Vector2.ZERO
+
+var _is_dragging: bool = false
+var _active_touch_idx: int = -1
+var _was_at_rim: bool = false
+var _last_tap_ms: int = 0
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	custom_minimum_size = Vector2(220.0, 220.0)
+
+
+func set_safe_radius(new_radius: float) -> void:
+	safe_radius = clampf(new_radius, 0.35, 0.92)
+	if spin_offset.length() > safe_radius:
+		spin_offset = spin_offset.normalized() * safe_radius
+		spin_changed.emit(spin_offset)
+	queue_redraw()
+
+
+func reset_spin() -> void:
+	spin_offset = Vector2.ZERO
+	_was_at_rim = false
+	spin_changed.emit(spin_offset)
+	queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event
+		if touch.pressed and _active_touch_idx == -1:
+			_active_touch_idx = touch.index
+			_is_dragging = true
+			_check_double_tap_or_update(touch.position)
+			accept_event()
+		elif not touch.pressed and touch.index == _active_touch_idx:
+			_active_touch_idx = -1
+			_is_dragging = false
+			accept_event()
+	elif event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event
+		if _is_dragging and drag.index == _active_touch_idx:
+			_update_from_local_pos(drag.position)
+			accept_event()
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_is_dragging = true
+				_check_double_tap_or_update(mb.position)
+			else:
+				_is_dragging = false
+			accept_event()
+	elif event is InputEventMouseMotion:
+		if _is_dragging:
+			_update_from_local_pos(event.position)
+			accept_event()
+
+
+func _check_double_tap_or_update(local_pos: Vector2) -> void:
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _last_tap_ms < 280:
+		_last_tap_ms = 0
+		reset_spin()
+		return
+	_last_tap_ms = now_ms
+	_update_from_local_pos(local_pos)
+
+
+func _update_from_local_pos(local_pos: Vector2) -> void:
+	var center: Vector2 = size * 0.5
+	var radius: float = minf(size.x, size.y) * 0.40
+	if radius <= 1.0:
+		return
+
+	var rel: Vector2 = (local_pos - center) / radius
+	# Invert Y so dragging UP = positive topspin/follow, dragging DOWN = negative backspin/draw
+	var raw_offset := Vector2(rel.x, -rel.y)
+	var len_val: float = raw_offset.length()
+	var at_rim: bool = false
+
+	if len_val >= safe_radius:
+		raw_offset = raw_offset.normalized() * safe_radius
+		at_rim = true
+	elif len_val < 0.05:
+		raw_offset = Vector2.ZERO
+
+	if at_rim and not _was_at_rim:
+		_vibrate(8)
+	_was_at_rim = at_rim
+
+	if raw_offset != spin_offset:
+		spin_offset = raw_offset
+		spin_changed.emit(spin_offset)
+		queue_redraw()
+
+
+func _vibrate(duration_ms: int) -> void:
+	if DisplayServer.get_name() != "headless":
+		Input.vibrate_handheld(duration_ms)
+
+
+func _draw() -> void:
+	var center: Vector2 = size * 0.5
+	var radius: float = minf(size.x, size.y) * 0.40
+
+	# Outer dark housing
+	draw_circle(center, radius + 12.0, Color(0.08, 0.11, 0.14, 0.92))
+	draw_arc(center, radius + 12.0, 0.0, TAU, 48, Color(0.26, 0.36, 0.42, 0.8), 2.0, true)
+
+	# Cue ball ivory face
+	draw_circle(center, radius, Color(0.95, 0.94, 0.89))
+	draw_arc(center, radius, 0.0, TAU, 48, Color(0.70, 0.68, 0.62), 2.0, true)
+
+	# Safe radius ring (Vibrio Mastery limit)
+	var safe_px: float = radius * safe_radius
+	draw_arc(center, safe_px, 0.0, TAU, 48, Color(0.20, 0.78, 0.66, 0.75), 2.2, true)
+
+	# Subtle crosshair guides
+	draw_line(center + Vector2(-radius * 0.85, 0.0), center + Vector2(radius * 0.85, 0.0), Color(0.15, 0.20, 0.24, 0.22), 1.5)
+	draw_line(center + Vector2(0.0, -radius * 0.85), center + Vector2(0.0, radius * 0.85), Color(0.15, 0.20, 0.24, 0.22), 1.5)
+
+	# Red tip offset marker
+	var marker_pos := center + Vector2(spin_offset.x, -spin_offset.y) * radius
+	draw_circle(marker_pos, 10.0, Color(0.90, 0.18, 0.22, 0.95))
+	draw_arc(marker_pos, 14.0, 0.0, TAU, 24, Color(0.90, 0.18, 0.22, 0.55), 2.0, true)
+	draw_circle(marker_pos, 3.0, Color.WHITE)
+
+	# Bottom readout label
+	var font: Font = ThemeDB.fallback_font
+	var label_text: String = "VIBRIO %.0f%%" % (spin_offset.length() * 100.0)
+	if spin_offset.length() < 0.01:
+		label_text = "CENTER (%.0f%%)" % (safe_radius * 100.0)
+	draw_string(
+		font,
+		Vector2(center.x - 56.0, size.y - 6.0),
+		label_text,
+		HORIZONTAL_ALIGNMENT_CENTER,
+		112.0,
+		15,
+		Color(0.82, 0.92, 0.88)
+	)
