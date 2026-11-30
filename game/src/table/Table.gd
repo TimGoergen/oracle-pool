@@ -1,0 +1,317 @@
+class_name Table
+extends Node2D
+
+## Interactive 2.5D Billiard Table scene controller.
+## Bridges deterministic 480Hz BilliardsPhysics, synchronous TrajectoryPredictor,
+## and 2.5D Ball/TrajectoryRibbon rendering inside the 1080x1920 portrait playfield.
+
+signal shot_started(strike_vector: Vector2, spin_offset: Vector2)
+signal ball_hit(ball_a: int, ball_b: int, speed: float)
+signal rail_hit(ball_id: int, speed: float)
+signal ball_pocketed(ball_id: int, pocket_id: int)
+signal shot_completed(summary: Dictionary)
+signal aim_changed(aim_angle_rad: float)
+
+const BALL_SCENE := preload("res://src/table/Ball.tscn")
+
+# Layout inside 1080x1920 portrait viewport (Center Playfield Zone: y = 230..1574)
+@export var pixels_per_meter: float = 480.0
+@export var table_center_px: Vector2 = Vector2(540.0, 902.0)
+@export var rail_frame_width_px: float = 52.0
+
+# Foresight parameters (dynamically updated by Upgrade System / Sandbox Panel)
+var foresight_max_distance: float = 2.2
+var foresight_max_bounces: int = 2
+var foresight_show_object_path: bool = true
+
+# Current aiming state
+var aim_angle: float = -PI * 0.5 # Straight up the portrait table
+var spin_offset: Vector2 = Vector2.ZERO
+var cue_elevation_rad: float = 0.0
+var preview_power_mps: float = 5.5
+
+# Simulation state
+var table_bounds: Rect2 = BilliardsPhysics.get_default_table_bounds()
+var pockets: PackedVector2Array = PackedVector2Array()
+var balls: Array[BallState] = []
+var is_simulating: bool = false
+
+var _ball_nodes: Dictionary = {} # int -> Ball
+var _felt_origin_px: Vector2 = Vector2.ZERO
+var _step_events := BilliardsPhysics.StepEvents.new()
+var _shot_first_contact_id: int = -1
+var _shot_rail_hit_after_contact: bool = false
+var _shot_pocketed_ids: Array[int] = []
+var _is_dragging_aim: bool = false
+
+@onready var _balls_container: Node2D = $BallsContainer
+@onready var _trajectory_ribbon: TrajectoryRibbon = $TrajectoryRibbon
+
+
+func _ready() -> void:
+	pockets = BilliardsPhysics.get_default_pockets(table_bounds)
+	var felt_size_px: Vector2 = table_bounds.size * pixels_per_meter
+	_felt_origin_px = table_center_px - felt_size_px * 0.5
+
+	if balls.is_empty():
+		setup_eight_ball_rack()
+	queue_redraw()
+
+
+func meters_to_local(pos_m: Vector2) -> Vector2:
+	return _felt_origin_px + (pos_m - table_bounds.position) * pixels_per_meter
+
+
+func local_to_meters(pos_px: Vector2) -> Vector2:
+	return table_bounds.position + (pos_px - _felt_origin_px) / pixels_per_meter
+
+
+func get_ball_radius_px() -> float:
+	return BilliardsPhysics.BALL_RADIUS * pixels_per_meter
+
+
+func setup_eight_ball_rack() -> void:
+	var new_balls: Array[BallState] = []
+	var cx: float = table_bounds.size.x * 0.5
+	# Cue ball behind head string (bottom quarter of portrait table)
+	new_balls.append(BallState.new(0, Vector2(cx, table_bounds.size.y * 0.75)))
+
+	# Standard 15-ball triangle at foot spot (top quarter)
+	var apex := Vector2(cx, table_bounds.size.y * 0.25)
+	var r: float = BilliardsPhysics.BALL_RADIUS
+	var spacing_x: float = r * 2.0 + 0.0005
+	var spacing_y: float = r * sqrt(3.0) + 0.0005
+	# Standard 8-ball rack order (8-ball in center, solid & stripe in rear corners)
+	var order: Array[int] = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15]
+	var idx: int = 0
+	for row in range(5):
+		for col in range(row + 1):
+			var ox: float = (float(col) - float(row) * 0.5) * spacing_x
+			var oy: float = -float(row) * spacing_y
+			new_balls.append(BallState.new(order[idx], apex + Vector2(ox, oy)))
+			idx += 1
+
+	load_balls(new_balls)
+
+
+func load_balls(new_balls: Array[BallState]) -> void:
+	balls = new_balls
+	is_simulating = false
+	_rebuild_ball_nodes()
+	_sync_all_ball_nodes()
+	refresh_foresight()
+
+
+func _rebuild_ball_nodes() -> void:
+	for child in _balls_container.get_children():
+		child.queue_free()
+	_ball_nodes.clear()
+
+	var radius_px: float = get_ball_radius_px()
+	for state in balls:
+		var node: Ball = BALL_SCENE.instantiate()
+		_balls_container.add_child(node)
+		node.setup(state.id, radius_px)
+		_ball_nodes[state.id] = node
+
+
+func _sync_all_ball_nodes() -> void:
+	for state in balls:
+		if _ball_nodes.has(state.id):
+			var node: Ball = _ball_nodes[state.id]
+			node.sync_from_state(state, meters_to_local)
+
+
+func set_aim_angle(angle_rad: float) -> void:
+	aim_angle = angle_rad
+	aim_changed.emit(aim_angle)
+	refresh_foresight()
+
+
+func adjust_aim_angle(delta_rad: float) -> void:
+	set_aim_angle(aim_angle + delta_rad)
+
+
+func set_spin_offset(offset: Vector2) -> void:
+	spin_offset = offset
+	refresh_foresight()
+
+
+func set_preview_power(power_mps: float) -> void:
+	preview_power_mps = maxf(0.5, power_mps)
+	refresh_foresight()
+
+
+func set_foresight_params(max_distance: float, max_bounces: int, show_object_path: bool = true) -> void:
+	foresight_max_distance = max_distance
+	foresight_max_bounces = max_bounces
+	foresight_show_object_path = show_object_path
+	refresh_foresight()
+
+
+func refresh_foresight() -> void:
+	if is_simulating or balls.is_empty():
+		if _trajectory_ribbon != null:
+			_trajectory_ribbon.clear_trajectory()
+		return
+
+	var strike_vec: Vector2 = Vector2.from_angle(aim_angle) * preview_power_mps
+	var result: TrajectoryPredictor.TrajectoryResult = TrajectoryPredictor.generate_foresight(
+		balls,
+		strike_vec,
+		spin_offset,
+		foresight_max_distance,
+		foresight_max_bounces,
+		table_bounds,
+		pockets,
+		BilliardsPhysics.DEFAULT_POCKET_RADIUS,
+		cue_elevation_rad
+	)
+	_trajectory_ribbon.update_trajectory(
+		result,
+		meters_to_local,
+		get_ball_radius_px(),
+		foresight_show_object_path
+	)
+
+
+func execute_strike(power_mps: float) -> void:
+	if is_simulating or balls.is_empty():
+		return
+
+	var cue: BallState = _get_cue_ball()
+	if cue == null or cue.is_pocketed:
+		return
+
+	var strike_vec: Vector2 = Vector2.from_angle(aim_angle) * power_mps
+	BilliardsPhysics.apply_cue_strike(cue, strike_vec, spin_offset, cue_elevation_rad)
+
+	_shot_first_contact_id = -1
+	_shot_rail_hit_after_contact = false
+	_shot_pocketed_ids.clear()
+	is_simulating = true
+	_trajectory_ribbon.clear_trajectory()
+	shot_started.emit(strike_vec, spin_offset)
+
+
+func _physics_process(_delta: float) -> void:
+	if not is_simulating:
+		return
+
+	_step_events.ball_collisions.clear()
+	_step_events.rail_collisions.clear()
+	_step_events.pocketed_balls.clear()
+
+	BilliardsPhysics.step_simulation(
+		balls,
+		table_bounds,
+		pockets,
+		BilliardsPhysics.DEFAULT_POCKET_RADIUS,
+		_step_events
+	)
+
+	for col in _step_events.ball_collisions:
+		var a: int = col["a"]
+		var b: int = col["b"]
+		if _shot_first_contact_id == -1 and (a == 0 or b == 0):
+			_shot_first_contact_id = b if a == 0 else a
+		ball_hit.emit(a, b, col["speed"])
+
+	for rail in _step_events.rail_collisions:
+		if _shot_first_contact_id != -1:
+			_shot_rail_hit_after_contact = true
+		rail_hit.emit(rail["ball"], rail["speed"])
+
+	for pock in _step_events.pocketed_balls:
+		var bid: int = pock["ball"]
+		_shot_pocketed_ids.append(bid)
+		ball_pocketed.emit(bid, pock["pocket_id"])
+
+	_sync_all_ball_nodes()
+
+	if BilliardsPhysics.are_all_balls_asleep(balls):
+		is_simulating = false
+		var summary := {
+			"first_contact_id": _shot_first_contact_id,
+			"rail_after_contact": _shot_rail_hit_after_contact,
+			"pocketed_ids": _shot_pocketed_ids.duplicate(),
+			"cue_scratched": _shot_pocketed_ids.has(0),
+		}
+		shot_completed.emit(summary)
+		refresh_foresight()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if is_simulating:
+		return
+
+	# Coarse single-finger drag aiming on the table felt
+	if event is InputEventScreenTouch:
+		_is_dragging_aim = event.pressed
+		if event.pressed:
+			_aim_toward_screen_point(event.position)
+	elif event is InputEventScreenDrag and _is_dragging_aim:
+		_aim_toward_screen_point(event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_is_dragging_aim = event.pressed
+		if event.pressed:
+			_aim_toward_screen_point(event.position)
+	elif event is InputEventMouseMotion and _is_dragging_aim:
+		_aim_toward_screen_point(event.position)
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_SPACE:
+		execute_strike(preview_power_mps)
+
+
+func _aim_toward_screen_point(screen_pos: Vector2) -> void:
+	var cue: BallState = _get_cue_ball()
+	if cue == null or cue.is_pocketed:
+		return
+	var cue_px: Vector2 = meters_to_local(cue.position)
+	var delta: Vector2 = screen_pos - cue_px
+	if delta.length_squared() > 16.0:
+		set_aim_angle(delta.angle())
+
+
+func _get_cue_ball() -> BallState:
+	for b in balls:
+		if b.id == 0:
+			return b
+	return balls[0] if not balls.is_empty() else null
+
+
+func _draw() -> void:
+	var felt_rect := Rect2(_felt_origin_px, table_bounds.size * pixels_per_meter)
+	var outer_rect := felt_rect.grow(rail_frame_width_px)
+	var cushion_rect := felt_rect.grow(16.0)
+
+	# Outer wood rail frame
+	draw_rect(outer_rect, Color(0.24, 0.14, 0.08), true)
+	draw_rect(outer_rect, Color(0.55, 0.40, 0.22), false, 4.0)
+
+	# Inner cushion bevel
+	draw_rect(cushion_rect, Color(0.05, 0.26, 0.17), true)
+
+	# Tournament emerald felt playfield
+	draw_rect(felt_rect, Color(0.07, 0.36, 0.24), true)
+	draw_rect(felt_rect, Color(0.04, 0.22, 0.15), false, 3.0)
+
+	# Head string (baulk line) & foot/head spots
+	var head_y: float = _felt_origin_px.y + felt_rect.size.y * 0.75
+	draw_line(
+		Vector2(felt_rect.position.x + 8.0, head_y),
+		Vector2(felt_rect.end.x - 8.0, head_y),
+		Color(0.85, 0.92, 0.88, 0.22),
+		2.0
+	)
+	var foot_spot := meters_to_local(Vector2(table_bounds.size.x * 0.5, table_bounds.size.y * 0.25))
+	var head_spot := meters_to_local(Vector2(table_bounds.size.x * 0.5, table_bounds.size.y * 0.75))
+	draw_circle(foot_spot, 4.0, Color(0.85, 0.92, 0.88, 0.35))
+	draw_circle(head_spot, 4.0, Color(0.85, 0.92, 0.88, 0.35))
+
+	# 6 Pockets
+	var pocket_r_px: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS * pixels_per_meter
+	for p_m in pockets:
+		var p_px: Vector2 = meters_to_local(p_m)
+		draw_circle(p_px, pocket_r_px + 4.0, Color(0.18, 0.12, 0.08))
+		draw_circle(p_px, pocket_r_px, Color(0.03, 0.04, 0.05))
+		draw_arc(p_px, pocket_r_px, 0.0, TAU, 28, Color(0.68, 0.54, 0.28, 0.65), 2.0, true)

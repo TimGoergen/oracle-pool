@@ -1,0 +1,470 @@
+class_name BilliardsPhysics
+extends RefCounted
+
+## Deterministic 480Hz 3D-on-2D billiards physics solver (SI units: meters, kg, seconds).
+## Coordinate convention (matches Godot 2D):
+##   +X = right, +Y = down, +Z = into the table plane (right-handed).
+##   Ball-to-felt contact point relative to ball center is r = (0, 0, +BALL_RADIUS).
+
+# --- Core Physical Constants (SI Units) ---
+const BALL_RADIUS: float = 0.028575 # Standard pool ball radius (m) ~57.15mm diameter
+const BALL_DIAMETER: float = BALL_RADIUS * 2.0
+const BALL_MASS: float = 0.170 # Standard pool ball mass (kg)
+const GRAVITY: float = 9.80665 # Gravitational acceleration (m/s^2)
+const MOI: float = (2.0 / 5.0) * BALL_MASS * (BALL_RADIUS * BALL_RADIUS) # Solid sphere moment of inertia
+
+const MU_SLIDING: float = 0.20 # Kinetic friction coefficient (sliding on cloth)
+const MU_ROLLING: float = 0.015 # Rolling resistance coefficient
+const MU_SPINNER: float = 0.044 # Vertical spin (wz) decay coefficient
+const RAIL_RESTITUTION: float = 0.88 # Cushion normal restitution
+const RAIL_FRICTION: float = 0.22 # Cushion tangential friction (English transfer)
+const BALL_RESTITUTION: float = 0.96 # Ball-to-ball normal restitution
+
+# --- Fixed Sub-Stepping ---
+const SUB_STEPS: int = 8
+const FRAME_DELTA: float = 1.0 / 60.0
+const DELTA_TIME: float = FRAME_DELTA / float(SUB_STEPS) # 1/480s ~= 0.00208333s
+
+# --- Standard 9-Foot Portrait Table Dimensions (Meters) ---
+const DEFAULT_TABLE_WIDTH: float = 1.27
+const DEFAULT_TABLE_HEIGHT: float = 2.54
+const DEFAULT_POCKET_RADIUS: float = 0.058
+
+const VELOCITY_EPSILON: float = 0.0005
+const SPIN_EPSILON: float = 0.001
+
+# Precomputed physics constants for hot-path integration
+const _DU_DT: float = 3.5 * MU_SLIDING * GRAVITY
+const _MU_SLIDING_G: float = MU_SLIDING * GRAVITY
+const _R_MU_SLIDING_MG_OVER_MOI: float = (BALL_RADIUS * MU_SLIDING * BALL_MASS * GRAVITY) / MOI
+const _ROLL_DECEL: float = MU_ROLLING * GRAVITY
+const _ALPHA_Z_MAG: float = 2.5 * (MU_SPINNER * GRAVITY / BALL_RADIUS)
+const _INV_BALL_RADIUS: float = 1.0 / BALL_RADIUS
+const _VEL_EPS_SQ: float = VELOCITY_EPSILON * VELOCITY_EPSILON
+const _MIN_DIST_SQ: float = BALL_DIAMETER * BALL_DIAMETER
+
+
+class StepEvents extends RefCounted:
+	var ball_collisions: Array[Dictionary] = [] # {a: int, b: int, pos: Vector2, speed: float}
+	var rail_collisions: Array[Dictionary] = [] # {ball: int, pos: Vector2, normal: Vector2, speed: float}
+	var pocketed_balls: Array[Dictionary] = [] # {ball: int, pocket_id: int}
+
+
+static func get_default_table_bounds() -> Rect2:
+	return Rect2(Vector2.ZERO, Vector2(DEFAULT_TABLE_WIDTH, DEFAULT_TABLE_HEIGHT))
+
+
+static func get_default_pockets(bounds: Rect2) -> PackedVector2Array:
+	var x0: float = bounds.position.x
+	var x1: float = bounds.end.x
+	var y0: float = bounds.position.y
+	var y1: float = bounds.end.y
+	var ym: float = (y0 + y1) * 0.5
+	return PackedVector2Array([
+		Vector2(x0, y0), # 0: Top-Left
+		Vector2(x1, y0), # 1: Top-Right
+		Vector2(x0, ym), # 2: Mid-Left
+		Vector2(x1, ym), # 3: Mid-Right
+		Vector2(x0, y1), # 4: Bottom-Left
+		Vector2(x1, y1), # 5: Bottom-Right
+	])
+
+
+## Applies a cue strike impulse and 3D spin (Vibrio) to the cue ball.
+## strike_vector: desired linear velocity in m/s (direction * magnitude).
+## spin_offset: normalized 2D cue tip offset inside unit circle:
+##   x in [-1, 1] -> side English (left/right)
+##   y in [-1, 1] -> follow (+y top) / draw (-y bottom)
+## cue_elevation_rad: optional cue butt elevation in radians (0 = level, >0 = massé swerve).
+static func apply_cue_strike(
+	cue: BallState,
+	strike_vector: Vector2,
+	spin_offset: Vector2,
+	cue_elevation_rad: float = 0.0
+) -> void:
+	var speed: float = strike_vector.length()
+	if speed <= VELOCITY_EPSILON:
+		return
+
+	var dir: Vector2 = strike_vector / speed
+	var right_perp: Vector2 = Vector2(-dir.y, dir.x)
+
+	# Linear velocity scaled by cos(elevation) for elevated massé strikes
+	var cos_elev: float = cos(cue_elevation_rad)
+	var sin_elev: float = sin(cue_elevation_rad)
+	cue.velocity = dir * (speed * cos_elev)
+
+	# Spin magnitude scales linearly with tip offset and strike speed (5/(2R) * offset * v)
+	var spin_scale: float = (2.5 / BALL_RADIUS) * speed
+
+	# Top/bottom spin rotates around axis perpendicular to shot direction (right_perp):
+	# Pure forward roll along `dir` requires w = (dir.y, -dir.x) * (v / R) = -right_perp * (v / R).
+	# Therefore:
+	#   spin_offset.y > 0 (topspin / follow) -> axis along -right_perp
+	#   spin_offset.y < 0 (backspin / draw)  -> axis along +right_perp
+	var top_bottom_w: Vector2 = -right_perp * (spin_offset.y * spin_scale)
+
+	# Side English: horizontal tip offset creates vertical spin (wz) and,
+	# when cue is elevated, transverse spin along `dir` that produces curved massé swerve.
+	var side_w_z: float = spin_offset.x * spin_scale * cos_elev
+	var masse_w_xy: Vector2 = dir * (spin_offset.x * spin_scale * sin_elev)
+
+	cue.angular_velocity = Vector3(
+		top_bottom_w.x + masse_w_xy.x,
+		top_bottom_w.y + masse_w_xy.y,
+		side_w_z
+	)
+
+
+## Advances the simulation by one 60Hz frame (8 fixed 480Hz sub-steps).
+static func step_simulation(
+	balls: Array[BallState],
+	table_bounds: Rect2,
+	pockets: PackedVector2Array = PackedVector2Array(),
+	pocket_radius: float = DEFAULT_POCKET_RADIUS,
+	events: StepEvents = null
+) -> void:
+	for _step in range(SUB_STEPS):
+		step_substep(balls, table_bounds, DELTA_TIME, pockets, pocket_radius, events)
+
+
+## Advances the simulation by a single fixed sub-step `dt`.
+## Set `integrate_orientation = false` during headless trajectory lookahead to skip
+## quaternion updates that do not affect translational or spin dynamics.
+static func step_substep(
+	balls: Array[BallState],
+	table_bounds: Rect2,
+	dt: float,
+	pockets: PackedVector2Array = PackedVector2Array(),
+	pocket_radius: float = DEFAULT_POCKET_RADIUS,
+	events: StepEvents = null,
+	integrate_orientation: bool = true
+) -> void:
+	var ball_count: int = balls.size()
+	var has_pockets: bool = pockets.size() > 0
+	var min_x: float = table_bounds.position.x + BALL_RADIUS
+	var max_x: float = table_bounds.end.x - BALL_RADIUS
+	var min_y: float = table_bounds.position.y + BALL_RADIUS
+	var max_y: float = table_bounds.end.y - BALL_RADIUS
+	var min_dist_sq: float = BALL_DIAMETER * BALL_DIAMETER
+
+	var pocket_margin: float = pocket_radius + BALL_RADIUS
+	var p_min_x: float = table_bounds.position.x + pocket_margin
+	var p_max_x: float = table_bounds.end.x - pocket_margin
+	var p_min_y: float = table_bounds.position.y + pocket_margin
+	var p_max_y: float = table_bounds.end.y - pocket_margin
+
+	# 1. Surface friction dynamics (inlined hot path)
+	for i in range(ball_count):
+		var ball: BallState = balls[i]
+		if not ball.is_active or ball.is_pocketed:
+			continue
+		var vel: Vector2 = ball.velocity
+		var ang: Vector3 = ball.angular_velocity
+		if vel == Vector2.ZERO and ang == Vector3.ZERO:
+			continue
+
+		var ux: float = vel.x + BALL_RADIUS * ang.y
+		var uy: float = vel.y - BALL_RADIUS * ang.x
+		var speed_u_sq: float = ux * ux + uy * uy
+		var remaining_dt: float = dt
+
+		if speed_u_sq > _VEL_EPS_SQ:
+			var speed_u: float = sqrt(speed_u_sq)
+			var time_to_roll: float = speed_u / _DU_DT
+			var slide_dt: float = time_to_roll if time_to_roll < remaining_dt else remaining_dt
+			var inv_u: float = 1.0 / speed_u
+			var uhat_x: float = ux * inv_u
+			var uhat_y: float = uy * inv_u
+
+			vel.x -= _MU_SLIDING_G * uhat_x * slide_dt
+			vel.y -= _MU_SLIDING_G * uhat_y * slide_dt
+			ang.x += _R_MU_SLIDING_MG_OVER_MOI * uhat_y * slide_dt
+			ang.y -= _R_MU_SLIDING_MG_OVER_MOI * uhat_x * slide_dt
+
+			remaining_dt -= slide_dt
+			if remaining_dt > 0.0:
+				ang.x = vel.y * _INV_BALL_RADIUS
+				ang.y = -vel.x * _INV_BALL_RADIUS
+
+		if remaining_dt > 0.0:
+			var speed_v_sq: float = vel.x * vel.x + vel.y * vel.y
+			if speed_v_sq > _VEL_EPS_SQ:
+				var speed_v: float = sqrt(speed_v_sq)
+				var decel: float = _ROLL_DECEL * remaining_dt
+				if speed_v <= decel:
+					vel = Vector2.ZERO
+					ang.x = 0.0
+					ang.y = 0.0
+				else:
+					vel *= (speed_v - decel) / speed_v
+					ang.x = vel.y * _INV_BALL_RADIUS
+					ang.y = -vel.x * _INV_BALL_RADIUS
+			else:
+				vel = Vector2.ZERO
+				ang.x = 0.0
+				ang.y = 0.0
+
+		var wz: float = ang.z
+		if wz > SPIN_EPSILON:
+			var new_wz: float = wz - _ALPHA_Z_MAG * dt
+			ang.z = new_wz if new_wz > 0.0 else 0.0
+		elif wz < -SPIN_EPSILON:
+			var new_wz: float = wz + _ALPHA_Z_MAG * dt
+			ang.z = new_wz if new_wz < 0.0 else 0.0
+		else:
+			ang.z = 0.0
+
+		ball.velocity = vel
+		ball.angular_velocity = ang
+
+	# 2. Ball-to-Ball collisions (skip stationary-stationary pairs)
+	for i in range(ball_count):
+		var b1: BallState = balls[i]
+		if not b1.is_active or b1.is_pocketed:
+			continue
+		var b1_moving: bool = b1.velocity != Vector2.ZERO
+		var p1: Vector2 = b1.position
+		for j in range(i + 1, ball_count):
+			var b2: BallState = balls[j]
+			if not b2.is_active or b2.is_pocketed:
+				continue
+			if not b1_moving and b2.velocity == Vector2.ZERO:
+				continue
+			var delta: Vector2 = b2.position - p1
+			if delta.x * delta.x + delta.y * delta.y < _MIN_DIST_SQ:
+				_resolve_ball_collision_pair(b1, b2, delta, events)
+				p1 = b1.position
+
+	# 3. Pocket checks & Cushion / Rail collisions + 4. Position & Orientation integration
+	for i in range(ball_count):
+		var ball: BallState = balls[i]
+		if not ball.is_active or ball.is_pocketed:
+			continue
+		var vel: Vector2 = ball.velocity
+		if vel != Vector2.ZERO:
+			var p: Vector2 = ball.position
+			if has_pockets and (p.x < p_min_x or p.x > p_max_x or p.y < p_min_y or p.y > p_max_y):
+				if _check_pockets(ball, pockets, pocket_radius, events):
+					continue
+			if p.x < min_x:
+				ball.position.x = min_x
+				_apply_rail_impulse(ball, Vector2.RIGHT, events)
+			elif p.x > max_x:
+				ball.position.x = max_x
+				_apply_rail_impulse(ball, Vector2.LEFT, events)
+			if p.y < min_y:
+				ball.position.y = min_y
+				_apply_rail_impulse(ball, Vector2.DOWN, events)
+			elif p.y > max_y:
+				ball.position.y = max_y
+				_apply_rail_impulse(ball, Vector2.UP, events)
+
+			ball.position += ball.velocity * dt
+
+		if integrate_orientation and ball.angular_velocity != Vector3.ZERO:
+			_integrate_orientation(ball, dt)
+
+
+static func get_contact_velocity(ball: BallState) -> Vector2:
+	# u = v + w x (0, 0, +R) = (vx + R * wy, vy - R * wx)
+	return Vector2(
+		ball.velocity.x + BALL_RADIUS * ball.angular_velocity.y,
+		ball.velocity.y - BALL_RADIUS * ball.angular_velocity.x
+	)
+
+
+static func _integrate_ball_friction(ball: BallState, dt: float) -> void:
+	var vel: Vector2 = ball.velocity
+	var ang: Vector3 = ball.angular_velocity
+	var ux: float = vel.x + BALL_RADIUS * ang.y
+	var uy: float = vel.y - BALL_RADIUS * ang.x
+	var speed_u_sq: float = ux * ux + uy * uy
+	var remaining_dt: float = dt
+
+	if speed_u_sq > VELOCITY_EPSILON * VELOCITY_EPSILON:
+		# --- SLIDING STATE ---
+		var speed_u: float = sqrt(speed_u_sq)
+		# Analytical sliding decay rate: |du/dt| = (7/2) * mu_sliding * g
+		var du_dt: float = 3.5 * MU_SLIDING * GRAVITY
+		var time_to_roll: float = speed_u / du_dt
+		var slide_dt: float = minf(remaining_dt, time_to_roll)
+
+		var inv_u: float = 1.0 / speed_u
+		var fs_x: float = -MU_SLIDING * BALL_MASS * GRAVITY * (ux * inv_u)
+		var fs_y: float = -MU_SLIDING * BALL_MASS * GRAVITY * (uy * inv_u)
+
+		# Linear velocity update: dv/dt = F_s / m
+		var inv_m_dt: float = slide_dt / BALL_MASS
+		vel.x += fs_x * inv_m_dt
+		vel.y += fs_y * inv_m_dt
+
+		# Angular velocity update: dw/dt = ((0, 0, +R) x F_s) / I
+		var r_inv_moi_dt: float = (BALL_RADIUS / MOI) * slide_dt
+		ang.x -= fs_y * r_inv_moi_dt
+		ang.y += fs_x * r_inv_moi_dt
+
+		remaining_dt -= slide_dt
+
+		# If sliding finished within this sub-step, snap cleanly into pure rolling
+		if remaining_dt > 0.0:
+			ang.x = vel.y / BALL_RADIUS
+			ang.y = -vel.x / BALL_RADIUS
+
+	if remaining_dt > 0.0:
+		# --- ROLLING STATE ---
+		var speed_v_sq: float = vel.length_squared()
+		if speed_v_sq > VELOCITY_EPSILON * VELOCITY_EPSILON:
+			var speed_v: float = sqrt(speed_v_sq)
+			var decel: float = MU_ROLLING * GRAVITY * remaining_dt
+			if speed_v <= decel:
+				vel = Vector2.ZERO
+				ang.x = 0.0
+				ang.y = 0.0
+			else:
+				vel *= (speed_v - decel) / speed_v
+				# Enforce exact pure rolling constraint: u = 0 => wx = vy / R, wy = -vx / R
+				ang.x = vel.y / BALL_RADIUS
+				ang.y = -vel.x / BALL_RADIUS
+		else:
+			vel = Vector2.ZERO
+			ang.x = 0.0
+			ang.y = 0.0
+
+	# --- VERTICAL SPIN (wz) DECAY ---
+	var wz: float = ang.z
+	if absf(wz) > SPIN_EPSILON:
+		var wz_sign: float = signf(wz)
+		var alpha_z: float = -wz_sign * 2.5 * (MU_SPINNER * GRAVITY / BALL_RADIUS)
+		var new_wz: float = wz + alpha_z * dt
+		ang.z = 0.0 if signf(new_wz) != wz_sign else new_wz
+	else:
+		ang.z = 0.0
+
+	ball.velocity = vel
+	ball.angular_velocity = ang
+
+
+static func _resolve_ball_collision_pair(
+	b1: BallState,
+	b2: BallState,
+	delta: Vector2,
+	events: StepEvents
+) -> void:
+	var dist: float = delta.length()
+	var normal: Vector2 = delta / dist if dist > 1e-8 else Vector2.RIGHT
+
+	# Separate positional overlap symmetrically
+	var overlap: float = BALL_DIAMETER - dist
+	var correction: Vector2 = normal * (overlap * 0.5)
+	b1.position -= correction
+	b2.position += correction
+
+	# Relative velocity along collision normal
+	var vel_along_normal: float = (b2.velocity - b1.velocity).dot(normal)
+	if vel_along_normal >= 0.0:
+		return
+
+	# Equal-mass normal impulse (per unit mass)
+	var j_n: float = -(1.0 + BALL_RESTITUTION) * 0.5 * vel_along_normal
+	var impulse: Vector2 = normal * j_n
+	b1.velocity -= impulse
+	b2.velocity += impulse
+
+	if events != null:
+		events.ball_collisions.append({
+			"a": b1.id,
+			"b": b2.id,
+			"pos": (b1.position + b2.position) * 0.5,
+			"speed": -vel_along_normal,
+		})
+
+
+static func _resolve_rail_collisions(ball: BallState, bounds: Rect2, events: StepEvents) -> void:
+	var min_x: float = bounds.position.x + BALL_RADIUS
+	var max_x: float = bounds.end.x - BALL_RADIUS
+	var min_y: float = bounds.position.y + BALL_RADIUS
+	var max_y: float = bounds.end.y - BALL_RADIUS
+
+	if ball.position.x < min_x:
+		ball.position.x = min_x
+		_apply_rail_impulse(ball, Vector2.RIGHT, events)
+	elif ball.position.x > max_x:
+		ball.position.x = max_x
+		_apply_rail_impulse(ball, Vector2.LEFT, events)
+
+	if ball.position.y < min_y:
+		ball.position.y = min_y
+		_apply_rail_impulse(ball, Vector2.DOWN, events)
+	elif ball.position.y > max_y:
+		ball.position.y = max_y
+		_apply_rail_impulse(ball, Vector2.UP, events)
+
+
+static func _apply_rail_impulse(ball: BallState, normal: Vector2, events: StepEvents) -> void:
+	var v_n: float = ball.velocity.dot(normal)
+	if v_n >= 0.0:
+		return
+
+	# Right-handed tangent such that normal x tangent = +Z
+	var tangent: Vector2 = Vector2(-normal.y, normal.x)
+	var v_t: float = ball.velocity.dot(tangent)
+
+	# Normal restitution impulse
+	var j_n: float = -(1.0 + RAIL_RESTITUTION) * BALL_MASS * v_n
+	ball.velocity += normal * (j_n / BALL_MASS)
+
+	# Tangential rail friction with vertical spin (wz English transfer)
+	# Contact point on cushion is at r_rail = -R * normal.
+	# Tangential slip velocity: v_ct = v_t - R * wz
+	var v_ct: float = v_t - BALL_RADIUS * ball.angular_velocity.z
+	var j_t_max: float = RAIL_FRICTION * j_n
+	var j_t_stop: float = -(v_ct * BALL_MASS) / 3.5
+	var j_t: float = clampf(j_t_stop, -j_t_max, j_t_max)
+
+	ball.velocity += tangent * (j_t / BALL_MASS)
+	ball.angular_velocity.z += (-BALL_RADIUS * j_t) / MOI
+
+	if events != null:
+		events.rail_collisions.append({
+			"ball": ball.id,
+			"pos": ball.position - normal * BALL_RADIUS,
+			"normal": normal,
+			"speed": -v_n,
+		})
+
+
+static func _check_pockets(
+	ball: BallState,
+	pockets: PackedVector2Array,
+	pocket_radius: float,
+	events: StepEvents
+) -> bool:
+	var r_sq: float = pocket_radius * pocket_radius
+	for i in range(pockets.size()):
+		if ball.position.distance_squared_to(pockets[i]) <= r_sq:
+			ball.is_pocketed = true
+			ball.pocketed_in_id = i
+			ball.reset_motion()
+			if events != null:
+				events.pocketed_balls.append({
+					"ball": ball.id,
+					"pocket_id": i,
+				})
+			return true
+	return false
+
+
+static func _integrate_orientation(ball: BallState, dt: float) -> void:
+	var w: Vector3 = ball.angular_velocity
+	var w_len: float = w.length()
+	if w_len > 1e-6:
+		var dq := Quaternion(w / w_len, w_len * dt)
+		ball.orientation = (dq * ball.orientation).normalized()
+
+
+static func are_all_balls_asleep(balls: Array[BallState]) -> bool:
+	for b in balls:
+		if not b.is_asleep():
+			return false
+	return true
