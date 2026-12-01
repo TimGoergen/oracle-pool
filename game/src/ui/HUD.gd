@@ -9,7 +9,7 @@ extends Control
 const DEFAULT_UPGRADE_TREE := preload("res://src/data/upgrades/UpgradeTree.tres")
 const DEFAULT_TOP_SAFE_INSET_PX: float = 132.0
 const DEFAULT_BOTTOM_SAFE_INSET_PX: float = 96.0
-const TOP_HEADER_BASE_HEIGHT_PX: float = 128.0
+const TOP_HEADER_BASE_HEIGHT_PX: float = 166.0
 const BOTTOM_PANEL_CONTENT_HEIGHT_PX: float = 248.0
 const PLUNGER_WIDTH_PX: float = 114.0
 const PLUNGER_RIGHT_MARGIN_PX: float = 12.0
@@ -115,9 +115,9 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 	_top_safe_inset_px = top_px
 	_bottom_safe_inset_px = bottom_px
 
-	# Header fills from y=0 down below the cutout; HeaderRow flanks the center CutoutSpacer
-	# and ModeLabel sits cleanly below the cutout height.
-	var header_sep: int = maxi(10, int(roundf(top_px)) - 80)
+	# Header fills from y=0 down below the cutout; HeaderRow starts comfortably below the rounded
+	# top screen edge while flanking CutoutSpacer, and ModeLabel sits cleanly below top_px.
+	var header_sep: int = maxi(10, int(roundf(top_px)) - 96)
 	var top_panel_h: float = TOP_HEADER_BASE_HEIGHT_PX + float(header_sep - 10)
 	if top_vbox != null:
 		top_vbox.add_theme_constant_override("separation", header_sep)

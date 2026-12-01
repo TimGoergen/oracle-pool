@@ -477,7 +477,7 @@ func _physics_process(delta: float) -> void:
 			var p_node: Ball = _ball_nodes[bid]
 			var pk_px: Vector2 = meters_to_local(pockets[pkid])
 			var pk_r_px: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS * pixels_per_meter
-			p_node.play_pocket_animation(p_node.position, pk_px, entry_vel, pk_r_px)
+			p_node.play_pocket_animation(p_node.position, pk_px, entry_vel, pk_r_px, table_center_px)
 		if sound_fx != null:
 			sound_fx.play_pocket_drop()
 		ball_pocketed.emit(bid, pkid)

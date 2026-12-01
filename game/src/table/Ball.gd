@@ -43,6 +43,7 @@ var _pocket_roll_dur: float = 0.24
 var _pocket_bounce_count: float = 3.0
 var _pocket_center_px: Vector2 = Vector2.ZERO
 var _pocket_dir: Vector2 = Vector2.UP
+var _roll_under_dir: Vector2 = Vector2.DOWN
 var _pocket_amp_px: float = 12.0
 
 
@@ -68,7 +69,8 @@ func play_pocket_animation(
 	entry_pos_px: Vector2,
 	pocket_center_px: Vector2,
 	entry_vel_m: Vector2,
-	pocket_radius_px: float
+	pocket_radius_px: float,
+	table_center_px: Vector2 = Vector2.ZERO
 ) -> void:
 	_pocket_anim_active = true
 	_pocket_anim_elapsed = 0.0
@@ -80,8 +82,11 @@ func play_pocket_animation(
 	if _pocket_dir == Vector2.ZERO:
 		_pocket_dir = Vector2.UP
 
+	var to_center: Vector2 = table_center_px - pocket_center_px
+	_roll_under_dir = to_center.normalized() if to_center.length_squared() > 1.0 else -_pocket_dir
+
 	_pocket_bounce_dur = lerpf(0.18, 0.44, speed_norm)
-	_pocket_roll_dur = 0.24
+	_pocket_roll_dur = 0.26
 	_pocket_bounce_count = lerpf(1.5, 4.0, speed_norm)
 	_pocket_amp_px = maxf(4.0, (pocket_radius_px - ball_radius_px * 0.35) * lerpf(0.45, 1.05, speed_norm))
 
@@ -107,15 +112,15 @@ func _process(delta: float) -> void:
 		scale = Vector2(s, s)
 		modulate = Color.WHITE.lerp(Color(0.82, 0.82, 0.82, 1.0), t)
 	else:
-		# Phase 2: Roll under the table top into the dark pocket recess
+		# Phase 2: Roll under the table top toward the center of the table
 		var rt: float = (_pocket_anim_elapsed - _pocket_bounce_dur) / _pocket_roll_dur
 		if rt >= 1.0:
 			cancel_pocket_animation()
 			visible = false
 			return
 		var ease_t: float = rt * rt
-		position = _pocket_center_px + _pocket_dir * (_pocket_amp_px * 0.95 * ease_t)
-		var s: float = lerpf(0.84, 0.48, ease_t)
+		position = _pocket_center_px + _roll_under_dir * (_pocket_amp_px * 1.8 * ease_t)
+		var s: float = lerpf(0.84, 0.46, ease_t)
 		scale = Vector2(s, s)
 		modulate = Color(0.82, 0.82, 0.82, 1.0).lerp(Color(0.08, 0.08, 0.08, 0.0), ease_t)
 

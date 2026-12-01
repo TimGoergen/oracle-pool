@@ -7,7 +7,9 @@ extends Node2D
 const REST_GAP_PX: float = 10.0
 const MAX_PULLBACK_PX: float = 156.0
 const STICK_LENGTH_PX: float = 520.0
-const STRIKE_THRUST_DURATION_S: float = 0.075
+const STRIKE_THRUST_DURATION_S: float = 0.07
+const SLIDE_OFF_DURATION_S: float = 0.28
+const SLIDE_OFF_DISTANCE_PX: float = 1500.0
 
 var aim_angle: float = -PI * 0.5
 var cue_ball_pos_px: Vector2 = Vector2.ZERO
@@ -17,7 +19,9 @@ var spin_offset: Vector2 = Vector2.ZERO
 var is_aiming_visible: bool = true
 
 var _is_thrusting: bool = false
+var _is_sliding_off: bool = false
 var _thrust_elapsed: float = 0.0
+var _slide_elapsed: float = 0.0
 var _thrust_start_pull: float = 0.0
 
 
@@ -33,34 +37,42 @@ func set_aim_state(
 	ball_radius_px = p_ball_radius_px
 	spin_offset = p_spin_offset
 	is_aiming_visible = p_visible
-	if not _is_thrusting:
+	if not _is_thrusting and not _is_sliding_off:
 		visible = is_aiming_visible
 	queue_redraw()
 
 
 func set_pull_ratio(ratio: float) -> void:
 	pull_ratio = clampf(ratio, 0.0, 1.0)
-	if not _is_thrusting:
+	if not _is_thrusting and not _is_sliding_off:
 		queue_redraw()
 
 
 func play_strike_thrust(from_pull_ratio: float) -> void:
 	_is_thrusting = true
+	_is_sliding_off = false
 	_thrust_elapsed = 0.0
+	_slide_elapsed = 0.0
 	_thrust_start_pull = clampf(from_pull_ratio, 0.12, 1.0)
 	visible = true
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
-	if not _is_thrusting:
-		return
-	_thrust_elapsed += delta
-	if _thrust_elapsed >= STRIKE_THRUST_DURATION_S:
-		_is_thrusting = false
-		pull_ratio = 0.0
-		visible = false
-	queue_redraw()
+	if _is_thrusting:
+		_thrust_elapsed += delta
+		if _thrust_elapsed >= STRIKE_THRUST_DURATION_S:
+			_is_thrusting = false
+			_is_sliding_off = true
+			_slide_elapsed = 0.0
+			pull_ratio = 0.0
+		queue_redraw()
+	elif _is_sliding_off:
+		_slide_elapsed += delta
+		if _slide_elapsed >= SLIDE_OFF_DURATION_S:
+			_is_sliding_off = false
+			visible = false
+		queue_redraw()
 
 
 func _draw() -> void:
@@ -77,6 +89,10 @@ func _draw() -> void:
 		var start_gap: float = ball_radius_px + REST_GAP_PX + _thrust_start_pull * MAX_PULLBACK_PX
 		var end_gap: float = ball_radius_px * 0.55
 		current_pull_px = lerpf(start_gap, end_gap, t * t)
+	elif _is_sliding_off:
+		var st: float = clampf(_slide_elapsed / SLIDE_OFF_DURATION_S, 0.0, 1.0)
+		var ease_in: float = st * st
+		current_pull_px = lerpf(ball_radius_px * 0.55, SLIDE_OFF_DISTANCE_PX, ease_in)
 	else:
 		current_pull_px = ball_radius_px + REST_GAP_PX + pull_ratio * MAX_PULLBACK_PX
 

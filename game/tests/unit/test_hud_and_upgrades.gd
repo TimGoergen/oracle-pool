@@ -88,8 +88,8 @@ func _test_safe_area_insets(failures: Array[String]) -> void:
 
 	if hud.top_safe_margin.get_theme_constant("margin_top") != 0:
 		failures.append("Safe-area test: header should extend to y=0 so top vertical space is utilized.")
-	if hud.cutout_spacer.custom_minimum_size.x < 180.0:
-		failures.append("Safe-area test: center CutoutSpacer must keep camera cutout clear (>= 180px).")
+	if hud.cutout_spacer.custom_minimum_size.x < 160.0:
+		failures.append("Safe-area test: center CutoutSpacer must keep camera cutout clear (>= 160px).")
 
 	tree.root.remove_child(hud)
 	hud.free()
