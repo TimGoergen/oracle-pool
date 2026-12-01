@@ -261,15 +261,40 @@ func _test_header_footer_isolation_and_button_states(failures: Array[String]) ->
 	if not is_equal_approx(table.aim_angle, pre_aim):
 		failures.append("Footer isolation: touch inside footer band altered aim_angle.")
 
-	# Sandbox button toggle highlight tracks sandbox_panel visibility
-	if not hud.sandbox_button.toggle_mode:
-		failures.append("Button styling: SandboxButton must have toggle_mode = true.")
-	hud._on_sandbox_button_pressed()
-	if not hud.sandbox_panel.visible or not hud.sandbox_button.button_pressed:
-		failures.append("Button styling: SandboxButton must stay pressed while SandboxPanel is open.")
+	# Settings button toggle highlight tracks settings_panel visibility
+	if not hud.settings_button.toggle_mode:
+		failures.append("Button styling: SettingsButton must have toggle_mode = true.")
+	hud._on_settings_button_pressed()
+	if not hud.settings_panel.visible or not hud.settings_button.button_pressed:
+		failures.append("Button styling: SettingsButton must stay pressed while SettingsPanel is open.")
+	hud.settings_panel.close_panel()
+	if hud.settings_panel.visible or hud.settings_button.button_pressed:
+		failures.append("Button styling: SettingsButton must clear pressed state when SettingsPanel closes.")
+	# Single-click restart from SettingsPanel applies mode & player count and closes panel
+	hud._on_settings_button_pressed()
+	hud.settings_panel._on_mode_selected(Table.GameMode.EIGHT_BALL)
+	hud.settings_panel._on_player_count_selected(false)
+	hud.settings_panel._on_restart_pressed()
+	if hud.settings_panel.visible or table.game_mode != Table.GameMode.EIGHT_BALL or table.vs_ai:
+		failures.append("SettingsPanel: restart must apply mode/player count and return to board.")
+	# Sandbox launch from SettingsPanel closes SettingsPanel and opens SandboxPanel
+	hud._on_settings_button_pressed()
+	hud.settings_panel._on_sandbox_pressed()
+	if hud.settings_panel.visible or not hud.sandbox_panel.visible:
+		failures.append("SettingsPanel: Sandbox button must close SettingsPanel and open SandboxPanel.")
 	hud.sandbox_panel.close_panel()
-	if hud.sandbox_panel.visible or hud.sandbox_button.button_pressed:
-		failures.append("Button styling: SandboxButton must clear pressed state when SandboxPanel closes.")
+	# Volume control updates SoundFX linear volume
+	hud._on_settings_volume_changed(0.35, false)
+	if not is_equal_approx(table.sound_fx.volume_linear, 0.35):
+		failures.append("SettingsPanel: volume change must update table.sound_fx.volume_linear.")
+	hud._on_settings_volume_changed(0.35, true)
+	if not table.sound_fx.muted:
+		failures.append("SettingsPanel: mute must set table.sound_fx.muted to true.")
+	hud._on_settings_volume_changed(1.0, false)
+	# PowerPlunger handle height tracks two ball diameters (4 * ball_radius_px)
+	hud.power_plunger.set_ball_radius_px(32.0)
+	if not is_equal_approx(hud.power_plunger.ball_radius_px, 32.0):
+		failures.append("PowerPlunger: set_ball_radius_px must update ball_radius_px.")
 
 	# CueStick mirrors PowerPlunger pull_ratio
 	hud.power_plunger.size = Vector2(114.0, 596.0)

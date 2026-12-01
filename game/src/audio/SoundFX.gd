@@ -12,6 +12,7 @@ const POOL_SIZE: int = 6
 static var _sample_cache: Dictionary = {} # String -> AudioStreamWAV
 
 var muted: bool = false
+var volume_linear: float = 1.0
 var trigger_log: Array[Dictionary] = [] # Audit log for automated verification
 
 var _players: Array[AudioStreamPlayer] = []
@@ -52,18 +53,23 @@ func play_win_chime() -> void:
 	_trigger("win_chime", -4.0, 1.0, 35)
 
 
+func set_volume_linear(val: float) -> void:
+	volume_linear = clampf(val, 0.0, 1.0)
+
+
 func _trigger(cue_name: String, volume_db: float, pitch_scale: float, haptic_ms: int) -> void:
 	_ensure_samples_built()
+	var effective_db: float = volume_db + linear_to_db(maxf(volume_linear, 0.001))
 	trigger_log.append({
 		"cue": cue_name,
-		"volume_db": volume_db,
+		"volume_db": effective_db,
 		"pitch_scale": pitch_scale,
 		"haptic_ms": haptic_ms,
 	})
 	if trigger_log.size() > 64:
 		trigger_log.remove_at(0)
 
-	if muted:
+	if muted or volume_linear <= 0.005:
 		return
 
 	if DisplayServer.get_name() != "headless":
@@ -73,7 +79,7 @@ func _trigger(cue_name: String, volume_db: float, pitch_scale: float, haptic_ms:
 			var player: AudioStreamPlayer = _players[_next_player_idx]
 			_next_player_idx = (_next_player_idx + 1) % _players.size()
 			player.stream = _sample_cache[cue_name]
-			player.volume_db = volume_db
+			player.volume_db = effective_db
 			player.pitch_scale = pitch_scale
 			player.play()
 

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <defs>
+    <clipPath id="ballClip">
+      <circle cx="80" cy="80" r="76"/>
+    </clipPath>
+  </defs>
+
+  <!-- Subtle dark circular backing -->
+  <circle cx="80" cy="80" r="74" fill="#101820" stroke="#3d5a54" stroke-width="3"/>
+
+  <!-- Triangle Rack Frame -->
+  <polygon points="80,24 28,118 132,118" fill="none" stroke="#c89d54" stroke-width="5" stroke-linejoin="round"/>
+
+  <!-- 15-Ball Rack (Row 1: 1 ball, Row 2: 2, Row 3: 3, Row 4: 4, Row 5: 5) -->
+  <!-- Row 1 (apex) -->
+  <circle cx="80" cy="40" r="8.5" fill="#f2c71f" stroke="#111" stroke-width="1.2"/>
+  <!-- Row 2 -->
+  <circle cx="71" cy="56" r="8.5" fill="#1f57c7" stroke="#111" stroke-width="1.2"/>
+  <circle cx="89" cy="56" r="8.5" fill="#d62929" stroke="#111" stroke-width="1.2"/>
+  <!-- Row 3 (8-ball in center!) -->
+  <circle cx="62" cy="72" r="8.5" fill="#732e9e" stroke="#111" stroke-width="1.2"/>
+  <circle cx="80" cy="72" r="8.5" fill="#14161a" stroke="#4ff0c8" stroke-width="1.4"/>
+  <circle cx="80" cy="72" r="3.4" fill="#f5f5f0"/>
+  <circle cx="98" cy="72" r="8.5" fill="#f0701a" stroke="#111" stroke-width="1.2"/>
+  <!-- Row 4 -->
+  <circle cx="53" cy="88" r="8.5" fill="#1c8f47" stroke="#111" stroke-width="1.2"/>
+  <circle cx="71" cy="88" r="8.5" fill="#f5f5f0" stroke="#111" stroke-width="1.2"/>
+  <rect x="64" y="85" width="14" height="6" rx="2" fill="#f2c71f"/>
+  <circle cx="89" cy="88" r="8.5" fill="#8a1f2e" stroke="#111" stroke-width="1.2"/>
+  <circle cx="107" cy="88" r="8.5" fill="#f5f5f0" stroke="#111" stroke-width="1.2"/>
+  <rect x="100" y="85" width="14" height="6" rx="2" fill="#1f57c7"/>
+  <!-- Row 5 -->
+  <circle cx="44" cy="104" r="8.5" fill="#f5f5f0" stroke="#111" stroke-width="1.2"/>
+  <rect x="37" y="101" width="14" height="6" rx="2" fill="#d62929"/>
+  <circle cx="62" cy="104" r="8.5" fill="#f5f5f0" stroke="#111" stroke-width="1.2"/>
+  <rect x="55" y="101" width="14" height="6" rx="2" fill="#732e9e"/>
+  <circle cx="80" cy="104" r="8.5" fill="#f5f5f0" stroke="#111" stroke-width="1.2"/>
+  <rect x="73" y="101" width="14" height="6" rx="2" fill="#f0701a"/>
+  <circle cx="98" cy="104" r="8.5" fill="#f5f5f0" stroke="#111" stroke-width="1.2"/>
+  <rect x="91" y="101" width="14" height="6" rx="2" fill="#1c8f47"/>
+  <circle cx="116" cy="104" r="8.5" fill="#f5f5f0" stroke="#111" stroke-width="1.2"/>
+  <rect x="109" y="101" width="14" height="6" rx="2" fill="#8a1f2e"/>
+
+  <!-- Two Cue Sticks Crossed in an X Over the Top -->
+  <!-- Cue 1: Bottom-Left to Top-Right -->
+  <g transform="rotate(-45 80 80)">
+    <rect x="75.5" y="14" width="9" height="44" rx="2" fill="#3a2114" stroke="#0b0f14" stroke-width="1.4"/>
+    <rect x="76.5" y="58" width="7" height="10" fill="#d6ad4d"/>
+    <polygon points="76.5,68 83.5,68 82,134 78,134" fill="#e0ba7e" stroke="#0b0f14" stroke-width="1.2"/>
+    <rect x="78" y="134" width="4" height="5" fill="#f4f1e6"/>
+    <rect x="78" y="139" width="4" height="4" rx="1" fill="#2a74c4"/>
+  </g>
+
+  <!-- Cue 2: Bottom-Right to Top-Left -->
+  <g transform="rotate(45 80 80)">
+    <rect x="75.5" y="14" width="9" height="44" rx="2" fill="#3a2114" stroke="#0b0f14" stroke-width="1.4"/>
+    <rect x="76.5" y="58" width="7" height="10" fill="#d6ad4d"/>
+    <polygon points="76.5,68 83.5,68 82,134 78,134" fill="#e0ba7e" stroke="#0b0f14" stroke-width="1.2"/>
+    <rect x="78" y="134" width="4" height="5" fill="#f4f1e6"/>
+    <rect x="78" y="139" width="4" height="4" rx="1" fill="#2a74c4"/>
+  </g>
+</svg>

@@ -27,15 +27,13 @@ var _bottom_safe_inset_px: float = 0.0
 @onready var cutout_spacer: Control = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/CutoutSpacer
 @onready var mode_label: Label = $TopSafeMargin/TopPanel/TopVBox/ModeLabel
 @onready var shot_label: Label = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ShotLabel
-@onready var mode_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ModeButton
-@onready var opponent_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/OpponentButton
-@onready var reset_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ResetButton
-@onready var sandbox_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/SandboxButton
 
 @onready var spin_widget: SpinWidget = $BottomSafeMargin/BottomPanel/ThumbRow/SpinWidget
 @onready var vernier_wheel: VernierWheel = $BottomSafeMargin/BottomPanel/ThumbRow/VernierWheel
+@onready var settings_button: Button = $BottomSafeMargin/BottomPanel/ThumbRow/SettingsButton
 @onready var power_plunger: PowerPlunger = $PowerPlunger
 @onready var sandbox_panel: SandboxPanel = $SandboxPanel
+@onready var settings_panel: SettingsPanel = $SettingsPanel
 @onready var result_banner: PanelContainer = $ResultBanner
 @onready var result_title: Label = $ResultBanner/ResultVBox/ResultTitle
 @onready var result_action_button: Button = $ResultBanner/ResultVBox/ResultActionButton
@@ -48,7 +46,7 @@ func _ready() -> void:
 		upgrade_data = DEFAULT_UPGRADE_TREE.duplicate()
 
 	_wire_controls()
-	_style_header_buttons()
+	_style_settings_button()
 	sandbox_panel.bind_upgrade_data(upgrade_data)
 	upgrade_data.changed.connect(_apply_upgrade_data)
 	_apply_upgrade_data()
@@ -149,6 +147,8 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 			Vector2(maxf(200.0, table_right - table_left), playfield_h)
 		)
 		_table.update_playfield_layout(table_rect)
+		if power_plunger != null:
+			power_plunger.set_ball_radius_px(_table.get_ball_radius_px())
 
 
 func _on_viewport_size_changed() -> void:
@@ -176,11 +176,11 @@ func _wire_controls() -> void:
 	power_plunger.power_preview_changed.connect(_on_power_preview_changed)
 	power_plunger.strike_released.connect(_on_strike_released)
 	power_plunger.strike_cancelled.connect(_on_strike_cancelled)
-	mode_button.pressed.connect(_on_mode_button_pressed)
-	opponent_button.pressed.connect(_on_opponent_button_pressed)
-	sandbox_button.pressed.connect(_on_sandbox_button_pressed)
-	sandbox_panel.closed.connect(_on_sandbox_panel_closed)
-	reset_button.pressed.connect(_on_reset_rack_pressed)
+	settings_button.pressed.connect(_on_settings_button_pressed)
+	settings_panel.closed.connect(_on_settings_panel_closed)
+	settings_panel.sandbox_requested.connect(_on_settings_sandbox_requested)
+	settings_panel.restart_requested.connect(_on_settings_restart_requested)
+	settings_panel.volume_changed.connect(_on_settings_volume_changed)
 	result_action_button.pressed.connect(_on_result_action_pressed)
 
 
@@ -298,25 +298,6 @@ func _on_table_rules_updated(outcome: BaseRuleset.ShotOutcome) -> void:
 		result_banner.visible = true
 
 
-func _on_mode_button_pressed() -> void:
-	if _table == null:
-		return
-	var next_mode: int = (_table.game_mode + 1) % 4
-	result_banner.visible = false
-	_shots_taken = 0
-	spin_widget.reset_spin()
-	_table.start_mode(next_mode, 0)
-	_sync_mode_buttons()
-	_refresh_shot_label()
-
-
-func _on_opponent_button_pressed() -> void:
-	if _table == null:
-		return
-	_table.vs_ai = not _table.vs_ai
-	_sync_mode_buttons()
-
-
 func _on_result_action_pressed() -> void:
 	result_banner.visible = false
 	if _table == null:
@@ -338,20 +319,6 @@ func _on_result_action_pressed() -> void:
 func _sync_mode_buttons() -> void:
 	if _table == null:
 		return
-	match _table.game_mode:
-		Table.GameMode.SOLO_CLEAR:
-			mode_button.text = "SOLO"
-		Table.GameMode.EIGHT_BALL:
-			mode_button.text = "8-BALL"
-		Table.GameMode.NINE_BALL:
-			mode_button.text = "9-BALL"
-		Table.GameMode.ARCADE_CAMPAIGN:
-			mode_button.text = "ARCADE"
-	opponent_button.text = "vs AI" if _table.vs_ai else "2P"
-	opponent_button.visible = (
-		_table.game_mode != Table.GameMode.SOLO_CLEAR
-		and _table.game_mode != Table.GameMode.ARCADE_CAMPAIGN
-	)
 	mode_label.text = _format_turn_context()
 
 
@@ -363,50 +330,64 @@ func _refresh_shot_label() -> void:
 		shot_label.text = "SHOTS: %d" % _shots_taken
 
 
-func _style_header_buttons() -> void:
+func _style_settings_button() -> void:
+	if settings_button == null:
+		return
 	var idle_style := StyleBoxFlat.new()
-	idle_style.bg_color = Color(0.11, 0.16, 0.20, 0.72)
+	idle_style.bg_color = Color(0.08, 0.11, 0.14, 0.92)
 	idle_style.set_border_width_all(0)
-	idle_style.set_corner_radius_all(8)
-	idle_style.set_content_margin_all(8)
+	idle_style.set_corner_radius_all(14)
+	idle_style.set_content_margin_all(12)
 
 	var active_style := StyleBoxFlat.new()
-	active_style.bg_color = Color(0.16, 0.30, 0.28, 0.95)
+	active_style.bg_color = Color(0.14, 0.26, 0.24, 0.96)
 	active_style.border_color = Color(0.31, 0.94, 0.78, 0.95)
 	active_style.set_border_width_all(2)
-	active_style.set_corner_radius_all(8)
-	active_style.set_content_margin_all(8)
+	active_style.set_corner_radius_all(14)
+	active_style.set_content_margin_all(12)
 
 	var empty_focus := StyleBoxEmpty.new()
-
-	for btn in [mode_button, opponent_button, reset_button, sandbox_button]:
-		if btn == null:
-			continue
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_stylebox_override("normal", idle_style)
-		btn.add_theme_stylebox_override("hover", idle_style)
-		btn.add_theme_stylebox_override("pressed", active_style)
-		btn.add_theme_stylebox_override("hover_pressed", active_style)
-		btn.add_theme_stylebox_override("focus", empty_focus)
+	settings_button.focus_mode = Control.FOCUS_NONE
+	settings_button.add_theme_stylebox_override("normal", idle_style)
+	settings_button.add_theme_stylebox_override("hover", idle_style)
+	settings_button.add_theme_stylebox_override("pressed", active_style)
+	settings_button.add_theme_stylebox_override("hover_pressed", active_style)
+	settings_button.add_theme_stylebox_override("focus", empty_focus)
 
 
-func _on_sandbox_button_pressed() -> void:
-	if sandbox_panel.visible:
-		sandbox_panel.close_panel()
+func _on_settings_button_pressed() -> void:
+	if settings_panel.visible:
+		settings_panel.close_panel()
 	else:
-		sandbox_panel.open_panel()
-	sandbox_button.button_pressed = sandbox_panel.visible
+		sandbox_panel.close_panel()
+		var cur_mode: int = _table.game_mode if _table != null else 0
+		var cur_ai: bool = _table.vs_ai if _table != null else true
+		var cur_vol: float = _table.sound_fx.volume_linear if (_table != null and _table.sound_fx != null) else 1.0
+		var cur_mute: bool = _table.sound_fx.muted if (_table != null and _table.sound_fx != null) else false
+		settings_panel.open_panel(cur_mode, cur_ai, cur_vol, cur_mute)
+	settings_button.button_pressed = settings_panel.visible
 
 
-func _on_sandbox_panel_closed() -> void:
-	sandbox_button.button_pressed = false
+func _on_settings_panel_closed() -> void:
+	settings_button.button_pressed = false
 
 
-func _on_reset_rack_pressed() -> void:
+func _on_settings_sandbox_requested() -> void:
+	sandbox_panel.open_panel()
+
+
+func _on_settings_restart_requested(new_mode: int, new_vs_ai: bool) -> void:
 	result_banner.visible = false
 	_shots_taken = 0
 	spin_widget.reset_spin()
 	if _table != null:
-		_table.start_mode(_table.game_mode, _table.current_stage_index)
+		_table.vs_ai = new_vs_ai
+		_table.start_mode(new_mode, 0)
 		_sync_mode_buttons()
 		_refresh_shot_label()
+
+
+func _on_settings_volume_changed(vol_linear: float, is_muted: bool) -> void:
+	if _table != null and _table.sound_fx != null:
+		_table.sound_fx.set_volume_linear(vol_linear)
+		_table.sound_fx.muted = is_muted

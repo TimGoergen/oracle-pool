@@ -18,6 +18,7 @@ const MIN_STRIKE_POWER_MPS: float = 0.6
 
 var pull_ratio: float = 0.0
 var is_cancelled: bool = false
+var ball_radius_px: float = 34.0
 
 var _is_dragging: bool = false
 var _active_touch_idx: int = -1
@@ -34,6 +35,11 @@ func set_max_power(new_max_mps: float) -> void:
 	max_power_mps = clampf(new_max_mps, 6.5, 12.5)
 	if _is_dragging and not is_cancelled:
 		power_preview_changed.emit(get_current_power_mps())
+	queue_redraw()
+
+
+func set_ball_radius_px(r_px: float) -> void:
+	ball_radius_px = maxf(14.0, r_px)
 	queue_redraw()
 
 
@@ -196,12 +202,22 @@ func _draw() -> void:
 		draw_line(Vector2(bar_x + 4.0, ty), Vector2(bar_x + bar_w * 0.32, ty), Color(1.0, 1.0, 1.0, 0.35), 1.8)
 		draw_line(Vector2(bar_x + bar_w * 0.68, ty), Vector2(bar_x + bar_w - 4.0, ty), Color(1.0, 1.0, 1.0, 0.35), 1.8)
 
-	# Plunger handle bar (tactile cue-butt grip)
-	var handle_y: float = bar_top + 14.0 + (bar_h - 28.0) * pull_ratio
-	var handle_rect := Rect2(Vector2(bar_x - 6.0, handle_y - 12.0), Vector2(bar_w + 12.0, 24.0))
+	# Plunger handle button (height of two balls, with horizontal grip texture lines)
+	var handle_h: float = clampf(ball_radius_px * 4.0, 88.0, minf(160.0, bar_h * 0.42))
+	var half_h: float = handle_h * 0.5
+	var handle_y: float = bar_top + half_h + (bar_h - handle_h) * pull_ratio
+	var handle_rect := Rect2(Vector2(bar_x - 6.0, handle_y - half_h), Vector2(bar_w + 12.0, handle_h))
 	draw_rect(handle_rect, Color(0.86, 0.73, 0.46), true)
-	draw_rect(handle_rect, Color(0.32, 0.22, 0.10), false, 2.2)
-	draw_line(Vector2(bar_x + 6.0, handle_y), Vector2(bar_x + bar_w - 6.0, handle_y), Color(0.28, 0.18, 0.08, 0.7), 2.0)
+	draw_rect(handle_rect, Color(0.32, 0.22, 0.10), false, 2.5)
+
+	# Horizontal texture grip lines across the handle face
+	var line_x0: float = handle_rect.position.x + 8.0
+	var line_x1: float = handle_rect.end.x - 8.0
+	var y_line: float = handle_rect.position.y + 10.0
+	while y_line < handle_rect.end.y - 8.0:
+		draw_line(Vector2(line_x0, y_line), Vector2(line_x1, y_line), Color(0.28, 0.18, 0.08, 0.58), 2.0)
+		draw_line(Vector2(line_x0, y_line + 2.0), Vector2(line_x1, y_line + 2.0), Color(0.98, 0.90, 0.72, 0.38), 1.2)
+		y_line += 9.0
 
 	# Bottom velocity readout
 	var readout: String
