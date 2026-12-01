@@ -319,10 +319,14 @@ func _test_header_footer_isolation_and_button_states(failures: Array[String]) ->
 	hud.spin_widget._gui_input(touch_open)
 	if not hud.spin_dialog.visible or hud.spin_widget.spin_offset != Vector2.ZERO:
 		failures.append("SpinWidget: tapping footer English control must open SpinDialog without moving spin.")
-	hud.spin_dialog._spin_pad.size = Vector2(480.0, 480.0)
-	hud.spin_dialog._spin_pad._update_from_local_pos(Vector2(290.0, 190.0))
-	if hud.spin_widget.spin_offset == Vector2.ZERO or table.spin_offset != hud.spin_widget.spin_offset:
-		failures.append("SpinDialog: dragging on large ball must update footer SpinWidget and Table spin_offset.")
+	hud.spin_dialog._spin_pad.size = Vector2(700.0, 700.0)
+	# Relative drag: touch down in bottom-left corner away from target, then drag up-right
+	hud.spin_dialog._spin_pad._begin_relative_drag(Vector2(100.0, 560.0))
+	if hud.spin_widget.spin_offset != Vector2.ZERO:
+		failures.append("SpinDialog: initial touch-down in relative drag mode must not jump spin_offset.")
+	hud.spin_dialog._spin_pad._step_relative_drag(Vector2(180.0, 480.0))
+	if hud.spin_widget.spin_offset.x <= 0.0 or hud.spin_widget.spin_offset.y <= 0.0 or table.spin_offset != hud.spin_widget.spin_offset:
+		failures.append("SpinDialog: relative drag up-right must steer spin_offset positive X/Y and sync Table.")
 	hud.spin_dialog.close_dialog()
 	if hud.spin_dialog.visible:
 		failures.append("SpinDialog: close_dialog must hide the dialog.")

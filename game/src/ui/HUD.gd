@@ -151,6 +151,17 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 		if power_plunger != null:
 			power_plunger.set_ball_radius_px(_table.get_ball_radius_px())
 
+	if spin_dialog != null:
+		var dialog_w: float = viewport_size.x * 0.85
+		var half_w: float = dialog_w * 0.5
+		var pad_px: float = minf(dialog_w - 96.0, playfield_h * 0.72)
+		spin_dialog.set_pad_size(pad_px)
+		var half_h: float = (pad_px + 250.0) * 0.5
+		spin_dialog.offset_left = -half_w
+		spin_dialog.offset_right = half_w
+		spin_dialog.offset_top = -half_h
+		spin_dialog.offset_bottom = half_h
+
 
 func _on_viewport_size_changed() -> void:
 	if get_viewport() == null:

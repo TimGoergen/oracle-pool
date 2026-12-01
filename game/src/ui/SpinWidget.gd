@@ -11,6 +11,7 @@ signal open_requested
 @export_range(0.35, 0.92) var safe_radius: float = 0.65
 @export var dialog_mode: bool = false
 @export var show_fine_grid: bool = false
+@export var relative_drag: bool = false
 
 var spin_offset: Vector2 = Vector2.ZERO
 
@@ -18,6 +19,8 @@ var _is_dragging: bool = false
 var _active_touch_idx: int = -1
 var _was_at_rim: bool = false
 var _last_tap_ms: int = 0
+var _drag_last_pos: Vector2 = Vector2.ZERO
+var _drag_moved: bool = false
 
 
 func _ready() -> void:
@@ -68,16 +71,24 @@ func _gui_input(event: InputEvent) -> void:
 		if touch.pressed and _active_touch_idx == -1:
 			_active_touch_idx = touch.index
 			_is_dragging = true
-			_check_double_tap_or_update(touch.position)
+			if relative_drag:
+				_begin_relative_drag(touch.position)
+			else:
+				_check_double_tap_or_update(touch.position)
 			accept_event()
 		elif not touch.pressed and touch.index == _active_touch_idx:
 			_active_touch_idx = -1
 			_is_dragging = false
+			if relative_drag:
+				_end_relative_drag()
 			accept_event()
 	elif event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event
 		if _is_dragging and drag.index == _active_touch_idx:
-			_update_from_local_pos(drag.position)
+			if relative_drag:
+				_step_relative_drag(drag.position)
+			else:
+				_update_from_local_pos(drag.position)
 			accept_event()
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
@@ -87,17 +98,70 @@ func _gui_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_is_dragging = true
-				_check_double_tap_or_update(mb.position)
+				if relative_drag:
+					_begin_relative_drag(mb.position)
+				else:
+					_check_double_tap_or_update(mb.position)
 			else:
 				_is_dragging = false
+				if relative_drag:
+					_end_relative_drag()
 			accept_event()
 	elif event is InputEventMouseMotion:
 		if event.device == InputEvent.DEVICE_ID_EMULATION:
 			accept_event()
 			return
 		if _is_dragging:
-			_update_from_local_pos(event.position)
+			if relative_drag:
+				_step_relative_drag(event.position)
+			else:
+				_update_from_local_pos(event.position)
 			accept_event()
+
+
+func _begin_relative_drag(local_pos: Vector2) -> void:
+	_drag_last_pos = local_pos
+	_drag_moved = false
+
+
+func _step_relative_drag(local_pos: Vector2) -> void:
+	var delta_px: Vector2 = local_pos - _drag_last_pos
+	_drag_last_pos = local_pos
+	if delta_px.length_squared() > 1.0:
+		_drag_moved = true
+
+	var radius: float = minf(size.x, size.y) * (0.44 if show_fine_grid else 0.40)
+	if radius <= 1.0:
+		return
+
+	# 1.25x damping gives even finer control while keeping finger away from the red marker
+	var delta_spin := Vector2(delta_px.x, -delta_px.y) / (radius * 1.25)
+	var next_offset: Vector2 = spin_offset + delta_spin
+	var len_val: float = next_offset.length()
+	var at_rim: bool = false
+
+	if len_val >= safe_radius:
+		next_offset = next_offset.normalized() * safe_radius
+		at_rim = true
+
+	if at_rim and not _was_at_rim:
+		_vibrate(8)
+	_was_at_rim = at_rim
+
+	if next_offset != spin_offset:
+		spin_offset = next_offset
+		spin_changed.emit(spin_offset)
+		queue_redraw()
+
+
+func _end_relative_drag() -> void:
+	if not _drag_moved:
+		var now_ms: int = Time.get_ticks_msec()
+		if now_ms - _last_tap_ms < 280:
+			_last_tap_ms = 0
+			reset_spin()
+			return
+		_last_tap_ms = now_ms
 
 
 func _check_double_tap_or_update(local_pos: Vector2) -> void:

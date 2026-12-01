@@ -36,6 +36,12 @@ func set_safe_radius(new_radius: float) -> void:
 		_spin_pad.set_safe_radius(new_radius)
 
 
+func set_pad_size(pad_px: float) -> void:
+	if _spin_pad != null:
+		var clamped: float = clampf(pad_px, 420.0, 760.0)
+		_spin_pad.custom_minimum_size = Vector2(clamped, clamped)
+
+
 func _build_ui() -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.06, 0.09, 0.12, 0.97)
@@ -57,16 +63,17 @@ func _build_ui() -> void:
 	vbox.add_child(title)
 
 	var hint := Label.new()
-	hint.text = "Drag on the ball for fine tip placement"
+	hint.text = "Drag anywhere on the ball to steer tip offset"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 19)
+	hint.add_theme_font_size_override("font_size", 20)
 	hint.add_theme_color_override("font_color", Color(0.76, 0.84, 0.88))
 	vbox.add_child(hint)
 
 	_spin_pad = SpinWidget.new()
 	_spin_pad.dialog_mode = false
 	_spin_pad.show_fine_grid = true
-	_spin_pad.custom_minimum_size = Vector2(480.0, 480.0)
+	_spin_pad.relative_drag = true
+	_spin_pad.custom_minimum_size = Vector2(700.0, 700.0)
 	_spin_pad.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_spin_pad.spin_changed.connect(_on_pad_spin_changed)
 	vbox.add_child(_spin_pad)
