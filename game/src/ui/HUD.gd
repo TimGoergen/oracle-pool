@@ -64,6 +64,8 @@ func bind_table(table: Table) -> void:
 
 	if not _table.shot_started.is_connected(_on_table_shot_started):
 		_table.shot_started.connect(_on_table_shot_started)
+	if not _table.shot_completed.is_connected(_on_table_shot_completed):
+		_table.shot_completed.connect(_on_table_shot_completed)
 	if not _table.ball_pocketed.is_connected(_on_table_ball_pocketed):
 		_table.ball_pocketed.connect(_on_table_ball_pocketed)
 	if not _table.rules_updated.is_connected(_on_table_rules_updated):
@@ -292,6 +294,11 @@ func _on_strike_cancelled() -> void:
 func _on_table_shot_started(_strike_vec: Vector2, _spin: Vector2) -> void:
 	_shots_taken += 1
 	shot_label.text = "SHOTS: %d" % _shots_taken
+
+
+func _on_table_shot_completed(_summary: Dictionary) -> void:
+	if spin_widget != null:
+		spin_widget.reset_spin()
 
 
 func _on_table_ball_pocketed(_ball_id: int, _pocket_id: int) -> void:

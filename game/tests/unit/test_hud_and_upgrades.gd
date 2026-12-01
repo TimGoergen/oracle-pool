@@ -330,6 +330,10 @@ func _test_header_footer_isolation_and_button_states(failures: Array[String]) ->
 	hud.spin_dialog.close_dialog()
 	if hud.spin_dialog.visible:
 		failures.append("SpinDialog: close_dialog must hide the dialog.")
+	# After each shot completes, English / spin resets to default (Vector2.ZERO)
+	table.shot_completed.emit({})
+	if hud.spin_widget.spin_offset != Vector2.ZERO or table.spin_offset != Vector2.ZERO:
+		failures.append("Spin reset: spin_offset must reset to Vector2.ZERO after shot_completed.")
 
 	# CueStick mirrors PowerPlunger pull_ratio
 	hud.power_plunger.size = Vector2(114.0, 596.0)
