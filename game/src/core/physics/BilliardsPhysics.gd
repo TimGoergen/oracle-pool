@@ -28,12 +28,12 @@ const DELTA_TIME: float = FRAME_DELTA / float(SUB_STEPS) # 1/480s ~= 0.00208333s
 # --- Standard 9-Foot Portrait Table Dimensions & Pocket Cutout Geometry (Meters) ---
 const DEFAULT_TABLE_WIDTH: float = 1.27
 const DEFAULT_TABLE_HEIGHT: float = 2.54
-const DEFAULT_POCKET_RADIUS: float = 0.106
-const CORNER_JAW_OFFSET: float = 0.166 # Distance along main rail from corner to pocket mouth edge
-const SIDE_JAW_OFFSET: float = 0.130   # Distance along side rail from mid-Y to pocket mouth edge
+const DEFAULT_POCKET_RADIUS: float = 0.084
+const CORNER_JAW_OFFSET: float = 0.158 # Distance along main rail from corner to pocket mouth edge (~1.83 balls)
+const SIDE_JAW_OFFSET: float = 0.118   # Distance along side rail from mid-Y to pocket mouth edge (~1.93 balls)
 const POCKET_FACING_DEPTH: float = 0.095 # Straight angled facing depth back along sides of pocket
-const CORNER_POCKET_RECESS: float = 0.025
-const SIDE_POCKET_RECESS: float = 0.036
+const CORNER_POCKET_RECESS: float = 0.028
+const SIDE_POCKET_RECESS: float = 0.032
 
 const VELOCITY_EPSILON: float = 0.0005
 const SPIN_EPSILON: float = 0.001
