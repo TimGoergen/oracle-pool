@@ -12,6 +12,7 @@ func run() -> Array[String]:
 	_test_control_isolation_and_widget_math(failures)
 	_test_sandbox_hot_swap_preserves_table_state(failures)
 	_test_relative_drag_aiming(failures)
+	_test_header_footer_isolation_and_button_states(failures)
 	return failures
 
 
@@ -223,6 +224,47 @@ func _test_relative_drag_aiming(failures: Array[String]) -> void:
 		failures.append("Ball-in-Hand: touching away from cue ball unexpectedly moved the cue ball.")
 	if is_equal_approx(table.aim_angle, pre_aim):
 		failures.append("Ball-in-Hand: touching away from cue ball should allow aiming.")
+
+	tree.root.remove_child(table)
+	table.free()
+
+
+func _test_header_footer_isolation_and_button_states(failures: Array[String]) -> void:
+	var table = TableScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+
+	var hud = table.get_node("HUDLayer/HUD")
+	hud.apply_safe_area_insets(Vector2(1080, 1920), Rect2i())
+
+	if hud.top_safe_margin.mouse_filter != Control.MOUSE_FILTER_STOP:
+		failures.append("Header isolation: TopSafeMargin must use MOUSE_FILTER_STOP.")
+	if hud.bottom_safe_margin.mouse_filter != Control.MOUSE_FILTER_STOP:
+		failures.append("Footer isolation: BottomSafeMargin must use MOUSE_FILTER_STOP.")
+
+	var pre_aim: float = table.aim_angle
+	# Touch in header band (y = 30) and footer band (y = 1880) must NOT change aim_angle
+	table._begin_table_drag(Vector2(540.0, 30.0))
+	table._update_table_drag(Vector2(700.0, 30.0))
+	table._end_table_drag(Vector2(700.0, 30.0))
+	if not is_equal_approx(table.aim_angle, pre_aim):
+		failures.append("Header isolation: touch inside header band altered aim_angle.")
+
+	table._begin_table_drag(Vector2(540.0, 1880.0))
+	table._update_table_drag(Vector2(380.0, 1880.0))
+	table._end_table_drag(Vector2(380.0, 1880.0))
+	if not is_equal_approx(table.aim_angle, pre_aim):
+		failures.append("Footer isolation: touch inside footer band altered aim_angle.")
+
+	# Sandbox button toggle highlight tracks sandbox_panel visibility
+	if not hud.sandbox_button.toggle_mode:
+		failures.append("Button styling: SandboxButton must have toggle_mode = true.")
+	hud._on_sandbox_button_pressed()
+	if not hud.sandbox_panel.visible or not hud.sandbox_button.button_pressed:
+		failures.append("Button styling: SandboxButton must stay pressed while SandboxPanel is open.")
+	hud.sandbox_panel.close_panel()
+	if hud.sandbox_panel.visible or hud.sandbox_button.button_pressed:
+		failures.append("Button styling: SandboxButton must clear pressed state when SandboxPanel closes.")
 
 	tree.root.remove_child(table)
 	table.free()

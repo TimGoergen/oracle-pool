@@ -9,7 +9,7 @@ extends Control
 const DEFAULT_UPGRADE_TREE := preload("res://src/data/upgrades/UpgradeTree.tres")
 const DEFAULT_TOP_SAFE_INSET_PX: float = 132.0
 const DEFAULT_BOTTOM_SAFE_INSET_PX: float = 96.0
-const TOP_PANEL_CONTENT_HEIGHT_PX: float = 124.0
+const TOP_PANEL_CONTENT_HEIGHT_PX: float = 130.0
 const BOTTOM_PANEL_CONTENT_HEIGHT_PX: float = 248.0
 const PLUNGER_WIDTH_PX: float = 114.0
 const PLUNGER_RIGHT_MARGIN_PX: float = 12.0
@@ -46,6 +46,7 @@ func _ready() -> void:
 		upgrade_data = DEFAULT_UPGRADE_TREE.duplicate()
 
 	_wire_controls()
+	_style_header_buttons()
 	sandbox_panel.bind_upgrade_data(upgrade_data)
 	upgrade_data.changed.connect(_apply_upgrade_data)
 	_apply_upgrade_data()
@@ -169,6 +170,7 @@ func _wire_controls() -> void:
 	mode_button.pressed.connect(_on_mode_button_pressed)
 	opponent_button.pressed.connect(_on_opponent_button_pressed)
 	sandbox_button.pressed.connect(_on_sandbox_button_pressed)
+	sandbox_panel.closed.connect(_on_sandbox_panel_closed)
 	reset_button.pressed.connect(_on_reset_rack_pressed)
 	result_action_button.pressed.connect(_on_result_action_pressed)
 
@@ -346,11 +348,43 @@ func _refresh_shot_label() -> void:
 		shot_label.text = "SHOTS: %d" % _shots_taken
 
 
+func _style_header_buttons() -> void:
+	var idle_style := StyleBoxFlat.new()
+	idle_style.bg_color = Color(0.11, 0.16, 0.20, 0.72)
+	idle_style.set_border_width_all(0)
+	idle_style.set_corner_radius_all(8)
+	idle_style.set_content_margin_all(8)
+
+	var active_style := StyleBoxFlat.new()
+	active_style.bg_color = Color(0.16, 0.30, 0.28, 0.95)
+	active_style.border_color = Color(0.31, 0.94, 0.78, 0.95)
+	active_style.set_border_width_all(2)
+	active_style.set_corner_radius_all(8)
+	active_style.set_content_margin_all(8)
+
+	var empty_focus := StyleBoxEmpty.new()
+
+	for btn in [mode_button, opponent_button, reset_button, sandbox_button]:
+		if btn == null:
+			continue
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_stylebox_override("normal", idle_style)
+		btn.add_theme_stylebox_override("hover", idle_style)
+		btn.add_theme_stylebox_override("pressed", active_style)
+		btn.add_theme_stylebox_override("hover_pressed", active_style)
+		btn.add_theme_stylebox_override("focus", empty_focus)
+
+
 func _on_sandbox_button_pressed() -> void:
 	if sandbox_panel.visible:
 		sandbox_panel.close_panel()
 	else:
 		sandbox_panel.open_panel()
+	sandbox_button.button_pressed = sandbox_panel.visible
+
+
+func _on_sandbox_panel_closed() -> void:
+	sandbox_button.button_pressed = false
 
 
 func _on_reset_rack_pressed() -> void:

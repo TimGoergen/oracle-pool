@@ -61,6 +61,7 @@ var sound_fx: SoundFX = null
 
 var _ball_nodes: Dictionary = {} # int -> Ball
 var _felt_origin_px: Vector2 = Vector2.ZERO
+var _playfield_rect: Rect2 = Rect2()
 var _step_events := BilliardsPhysics.StepEvents.new()
 var _shot_first_contact_id: int = -1
 var _shot_rail_hit_after_contact: bool = false
@@ -161,6 +162,8 @@ func is_ai_turn() -> bool:
 func update_playfield_layout(playfield_rect: Rect2) -> void:
 	if playfield_rect.size.x <= 40.0 or playfield_rect.size.y <= 40.0:
 		return
+
+	_playfield_rect = playfield_rect
 
 	# Reserve generous wood rail frame behind the recessed pockets and maximize scale inside playfield_rect
 	rail_frame_width_px = clampf(minf(playfield_rect.size.x, playfield_rect.size.y) * 0.088, 56.0, 84.0)
@@ -520,6 +523,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _begin_table_drag(screen_pos: Vector2) -> void:
+	# Never allow touches in the header/footer bands or while a modal overlay is open to affect aiming
+	if _playfield_rect.size.y > 0.0 and (screen_pos.y < _playfield_rect.position.y or screen_pos.y > _playfield_rect.end.y):
+		return
+	if _hud != null and (_hud.sandbox_panel.visible or _hud.result_banner.visible):
+		return
+
 	_is_dragging_aim = true
 	_is_dragging_cue_ball = false
 	_drag_start_pos = screen_pos
@@ -556,6 +565,8 @@ func _end_table_drag(screen_pos: Vector2) -> void:
 
 
 func _update_table_drag(screen_pos: Vector2) -> void:
+	if not _is_dragging_aim:
+		return
 	var cue: BallState = _get_cue_ball()
 	if cue == null or cue.is_pocketed:
 		return

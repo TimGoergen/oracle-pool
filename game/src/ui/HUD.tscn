@@ -44,7 +44,7 @@ anchors_preset = 10
 anchor_right = 1.0
 offset_bottom = 180.0
 grow_horizontal = 2
-mouse_filter = 2
+mouse_filter = 0
 
 [node name="TopPanel" type="PanelContainer" parent="TopSafeMargin"]
 layout_mode = 2
@@ -63,27 +63,36 @@ theme_override_constants/separation = 10
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.86, 0.92, 0.90, 1)
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 25
 text = "SHOTS: 0"
 
 [node name="ModeButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(114, 44)
+custom_minimum_size = Vector2(130, 50)
 layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 22
 text = "8-BALL"
 
 [node name="OpponentButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(86, 44)
+custom_minimum_size = Vector2(96, 50)
 layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 22
 text = "vs AI"
 
 [node name="ResetButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(88, 44)
+custom_minimum_size = Vector2(104, 50)
 layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 22
 text = "RACK"
 
 [node name="SandboxButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(118, 44)
+custom_minimum_size = Vector2(142, 50)
 layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+theme_override_font_sizes/font_size = 22
 text = "SANDBOX"
 
 [node name="ModeLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox"]
@@ -105,7 +114,7 @@ anchor_bottom = 1.0
 offset_top = -256.0
 grow_horizontal = 2
 grow_vertical = 0
-mouse_filter = 2
+mouse_filter = 0
 
 [node name="BottomPanel" type="PanelContainer" parent="BottomSafeMargin"]
 layout_mode = 2
