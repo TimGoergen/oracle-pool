@@ -34,6 +34,7 @@ var _bottom_safe_inset_px: float = 0.0
 @onready var power_plunger: PowerPlunger = $PowerPlunger
 @onready var sandbox_panel: SandboxPanel = $SandboxPanel
 @onready var settings_panel: SettingsPanel = $SettingsPanel
+@onready var spin_dialog: SpinDialog = $SpinDialog
 @onready var result_banner: PanelContainer = $ResultBanner
 @onready var result_title: Label = $ResultBanner/ResultVBox/ResultTitle
 @onready var result_action_button: Button = $ResultBanner/ResultVBox/ResultActionButton
@@ -171,7 +172,10 @@ func _on_viewport_size_changed() -> void:
 
 
 func _wire_controls() -> void:
+	spin_widget.dialog_mode = true
 	spin_widget.spin_changed.connect(_on_spin_changed)
+	spin_widget.open_requested.connect(_on_spin_dialog_open_requested)
+	spin_dialog.spin_changed.connect(_on_spin_dialog_spin_changed)
 	vernier_wheel.fine_aim_delta.connect(_on_fine_aim_delta)
 	power_plunger.power_preview_changed.connect(_on_power_preview_changed)
 	power_plunger.strike_released.connect(_on_strike_released)
@@ -190,6 +194,8 @@ func _apply_upgrade_data() -> void:
 
 	if spin_widget != null:
 		spin_widget.set_safe_radius(upgrade_data.get_vibrio_safe_radius())
+	if spin_dialog != null:
+		spin_dialog.set_safe_radius(upgrade_data.get_vibrio_safe_radius())
 	if vernier_wheel != null:
 		vernier_wheel.set_deg_per_100px(upgrade_data.get_vernier_deg_per_100px())
 	if power_plunger != null:
@@ -360,6 +366,7 @@ func _on_settings_button_pressed() -> void:
 		settings_panel.close_panel()
 	else:
 		sandbox_panel.close_panel()
+		spin_dialog.close_dialog()
 		var cur_mode: int = _table.game_mode if _table != null else 0
 		var cur_ai: bool = _table.vs_ai if _table != null else true
 		var cur_vol: float = _table.sound_fx.volume_linear if (_table != null and _table.sound_fx != null) else 1.0
@@ -391,3 +398,17 @@ func _on_settings_volume_changed(vol_linear: float, is_muted: bool) -> void:
 	if _table != null and _table.sound_fx != null:
 		_table.sound_fx.set_volume_linear(vol_linear)
 		_table.sound_fx.muted = is_muted
+
+
+func _on_spin_dialog_open_requested() -> void:
+	if spin_dialog.visible:
+		spin_dialog.close_dialog()
+		return
+	sandbox_panel.close_panel()
+	settings_panel.close_panel()
+	spin_dialog.open_dialog(spin_widget.spin_offset, spin_widget.safe_radius)
+
+
+func _on_spin_dialog_spin_changed(offset: Vector2) -> void:
+	spin_widget.set_spin_offset(offset)
+	_on_spin_changed(offset)

@@ -560,7 +560,7 @@ func _begin_table_drag(screen_pos: Vector2) -> void:
 	# Never allow touches in the header/footer bands or while a modal overlay is open to affect aiming
 	if _playfield_rect.size.y > 0.0 and (screen_pos.y < _playfield_rect.position.y or screen_pos.y > _playfield_rect.end.y):
 		return
-	if _hud != null and (_hud.sandbox_panel.visible or _hud.settings_panel.visible or _hud.result_banner.visible):
+	if _hud != null and (_hud.sandbox_panel.visible or _hud.settings_panel.visible or _hud.spin_dialog.visible or _hud.result_banner.visible):
 		return
 
 	_is_dragging_aim = true

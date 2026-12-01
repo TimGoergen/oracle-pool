@@ -6,8 +6,11 @@ extends Control
 ## Double-tap to reset spin to dead center.
 
 signal spin_changed(offset: Vector2)
+signal open_requested
 
 @export_range(0.35, 0.92) var safe_radius: float = 0.65
+@export var dialog_mode: bool = false
+@export var show_fine_grid: bool = false
 
 var spin_offset: Vector2 = Vector2.ZERO
 
@@ -19,7 +22,16 @@ var _last_tap_ms: int = 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	custom_minimum_size = Vector2(220.0, 220.0)
+	if custom_minimum_size == Vector2.ZERO:
+		custom_minimum_size = Vector2(220.0, 220.0)
+
+
+func set_spin_offset(offset: Vector2) -> void:
+	var clamped: Vector2 = offset
+	if clamped.length() > safe_radius:
+		clamped = clamped.normalized() * safe_radius
+	spin_offset = clamped
+	queue_redraw()
 
 
 func set_safe_radius(new_radius: float) -> void:
@@ -38,6 +50,19 @@ func reset_spin() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if dialog_mode:
+		if event is InputEventScreenTouch:
+			var touch: InputEventScreenTouch = event
+			if touch.pressed:
+				open_requested.emit()
+			accept_event()
+		elif event is InputEventMouseButton:
+			var mb: InputEventMouseButton = event
+			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+				open_requested.emit()
+			accept_event()
+		return
+
 	if event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
 		if touch.pressed and _active_touch_idx == -1:
@@ -94,7 +119,7 @@ func _update_from_local_pos(local_pos: Vector2) -> void:
 	if len_val >= safe_radius:
 		raw_offset = raw_offset.normalized() * safe_radius
 		at_rim = true
-	elif len_val < 0.05:
+	elif len_val < 0.025:
 		raw_offset = Vector2.ZERO
 
 	if at_rim and not _was_at_rim:
@@ -114,7 +139,7 @@ func _vibrate(duration_ms: int) -> void:
 
 func _draw() -> void:
 	var center: Vector2 = size * 0.5
-	var radius: float = minf(size.x, size.y) * 0.40
+	var radius: float = minf(size.x, size.y) * (0.44 if show_fine_grid else 0.40)
 
 	# Outer dark housing
 	draw_circle(center, radius + 12.0, Color(0.08, 0.11, 0.14, 0.92))
@@ -122,33 +147,47 @@ func _draw() -> void:
 
 	# Cue ball ivory face
 	draw_circle(center, radius, Color(0.95, 0.94, 0.89))
-	draw_arc(center, radius, 0.0, TAU, 48, Color(0.70, 0.68, 0.62), 2.0, true)
+	draw_arc(center, radius, 0.0, TAU, 64, Color(0.70, 0.68, 0.62), 2.0, true)
 
 	# Safe radius ring (Vibrio Mastery limit)
 	var safe_px: float = radius * safe_radius
-	draw_arc(center, safe_px, 0.0, TAU, 48, Color(0.20, 0.78, 0.66, 0.75), 2.2, true)
+	draw_arc(center, safe_px, 0.0, TAU, 64, Color(0.20, 0.78, 0.66, 0.75), 2.2, true)
+
+	if show_fine_grid:
+		for frac in [0.25, 0.50, 0.75]:
+			draw_arc(center, safe_px * frac, 0.0, TAU, 48, Color(0.15, 0.25, 0.30, 0.18), 1.2, true)
 
 	# Subtle crosshair guides
-	draw_line(center + Vector2(-radius * 0.85, 0.0), center + Vector2(radius * 0.85, 0.0), Color(0.15, 0.20, 0.24, 0.22), 1.5)
-	draw_line(center + Vector2(0.0, -radius * 0.85), center + Vector2(0.0, radius * 0.85), Color(0.15, 0.20, 0.24, 0.22), 1.5)
+	draw_line(center + Vector2(-radius * 0.88, 0.0), center + Vector2(radius * 0.88, 0.0), Color(0.15, 0.20, 0.24, 0.24), 1.5)
+	draw_line(center + Vector2(0.0, -radius * 0.88), center + Vector2(0.0, radius * 0.88), Color(0.15, 0.20, 0.24, 0.24), 1.5)
+
+	if show_fine_grid:
+		for step in range(-4, 5):
+			if step == 0:
+				continue
+			var d: float = (float(step) / 4.0) * safe_px
+			draw_line(center + Vector2(d, -7.0), center + Vector2(d, 7.0), Color(0.15, 0.22, 0.26, 0.30), 1.3)
+			draw_line(center + Vector2(-7.0, d), center + Vector2(7.0, d), Color(0.15, 0.22, 0.26, 0.30), 1.3)
 
 	# Red tip offset marker
 	var marker_pos := center + Vector2(spin_offset.x, -spin_offset.y) * radius
-	draw_circle(marker_pos, 10.0, Color(0.90, 0.18, 0.22, 0.95))
-	draw_arc(marker_pos, 14.0, 0.0, TAU, 24, Color(0.90, 0.18, 0.22, 0.55), 2.0, true)
+	var dot_r: float = 12.0 if show_fine_grid else 10.0
+	draw_circle(marker_pos, dot_r, Color(0.90, 0.18, 0.22, 0.95))
+	draw_arc(marker_pos, dot_r + 4.0, 0.0, TAU, 24, Color(0.90, 0.18, 0.22, 0.55), 2.0, true)
 	draw_circle(marker_pos, 3.0, Color.WHITE)
 
-	# Bottom readout label
-	var font: Font = ThemeDB.fallback_font
-	var label_text: String = "VIBRIO %.0f%%" % (spin_offset.length() * 100.0)
-	if spin_offset.length() < 0.01:
-		label_text = "CENTER (%.0f%%)" % (safe_radius * 100.0)
-	draw_string(
-		font,
-		Vector2(center.x - 56.0, size.y - 6.0),
-		label_text,
-		HORIZONTAL_ALIGNMENT_CENTER,
-		112.0,
-		15,
-		Color(0.82, 0.92, 0.88)
-	)
+	# Bottom readout label (hidden inside SpinDialog which shows a dedicated rich readout)
+	if not show_fine_grid:
+		var font: Font = ThemeDB.fallback_font
+		var label_text: String = "ENGLISH %.0f%%" % (spin_offset.length() * 100.0)
+		if spin_offset.length() < 0.01:
+			label_text = "ENGLISH (CENTER)"
+		draw_string(
+			font,
+			Vector2(center.x - 68.0, size.y - 6.0),
+			label_text,
+			HORIZONTAL_ALIGNMENT_CENTER,
+			136.0,
+			15,
+			Color(0.82, 0.92, 0.88)
+		)

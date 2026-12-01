@@ -309,6 +309,23 @@ func _test_header_footer_isolation_and_button_states(failures: Array[String]) ->
 		hud.vernier_wheel._process(0.05)
 	if absf(hud.vernier_wheel.lever_deflection) > 0.01:
 		failures.append("Fine lever: releasing lever must return it to center (got %.3f)." % hud.vernier_wheel.lever_deflection)
+	# English SpinWidget opens SpinDialog on tap instead of direct drag, and SpinDialog updates spin
+	if not hud.spin_widget.dialog_mode:
+		failures.append("SpinWidget: footer widget must run in dialog_mode.")
+	var touch_open := InputEventMouseButton.new()
+	touch_open.button_index = MOUSE_BUTTON_LEFT
+	touch_open.pressed = true
+	touch_open.position = Vector2(140.0, 60.0)
+	hud.spin_widget._gui_input(touch_open)
+	if not hud.spin_dialog.visible or hud.spin_widget.spin_offset != Vector2.ZERO:
+		failures.append("SpinWidget: tapping footer English control must open SpinDialog without moving spin.")
+	hud.spin_dialog._spin_pad.size = Vector2(480.0, 480.0)
+	hud.spin_dialog._spin_pad._update_from_local_pos(Vector2(290.0, 190.0))
+	if hud.spin_widget.spin_offset == Vector2.ZERO or table.spin_offset != hud.spin_widget.spin_offset:
+		failures.append("SpinDialog: dragging on large ball must update footer SpinWidget and Table spin_offset.")
+	hud.spin_dialog.close_dialog()
+	if hud.spin_dialog.visible:
+		failures.append("SpinDialog: close_dialog must hide the dialog.")
 
 	# CueStick mirrors PowerPlunger pull_ratio
 	hud.power_plunger.size = Vector2(114.0, 596.0)
