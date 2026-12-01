@@ -6,10 +6,10 @@ extends Node2D
 
 const REST_GAP_PX: float = 10.0
 const MAX_PULLBACK_PX: float = 156.0
-const STICK_LENGTH_PX: float = 520.0
+const STICK_LENGTH_PX: float = 920.0
 const STRIKE_THRUST_DURATION_S: float = 0.07
 const SLIDE_OFF_DURATION_S: float = 0.28
-const SLIDE_OFF_DISTANCE_PX: float = 1500.0
+const SLIDE_OFF_DISTANCE_PX: float = 1700.0
 
 var aim_angle: float = -PI * 0.5
 var cue_ball_pos_px: Vector2 = Vector2.ZERO
@@ -132,37 +132,37 @@ func _draw() -> void:
 		perp,
 		Color(0.95, 0.93, 0.87)
 	)
-	# 3. Maple shaft (16 .. 270px)
-	var mid_r: float = lerpf(tip_r, butt_r, 270.0 / STICK_LENGTH_PX)
+	# 3. Maple shaft (16 .. 500px)
+	var mid_r: float = lerpf(tip_r, butt_r, 500.0 / STICK_LENGTH_PX)
 	_draw_tapered_segment(
 		tip_pos + back * 16.0,
-		tip_pos + back * 270.0,
+		tip_pos + back * 500.0,
 		tip_r + 0.25,
 		mid_r,
 		perp,
 		Color(0.87, 0.72, 0.49)
 	)
-	# 4. Ebony & Irish linen wrap forearm (270 .. 490px)
-	var wrap_end_r: float = lerpf(tip_r, butt_r, 490.0 / STICK_LENGTH_PX)
+	# 4. Ebony & Irish linen wrap forearm (500 .. 876px)
+	var wrap_end_r: float = lerpf(tip_r, butt_r, 876.0 / STICK_LENGTH_PX)
 	_draw_tapered_segment(
-		tip_pos + back * 270.0,
-		tip_pos + back * 490.0,
+		tip_pos + back * 500.0,
+		tip_pos + back * 876.0,
 		mid_r,
 		wrap_end_r,
 		perp,
 		Color(0.14, 0.16, 0.19)
 	)
-	# 5. Brass ring & butt cap (490 .. 520px)
+	# 5. Brass ring & butt cap (876 .. 920px)
 	_draw_tapered_segment(
-		tip_pos + back * 490.0,
-		tip_pos + back * 496.0,
+		tip_pos + back * 876.0,
+		tip_pos + back * 884.0,
 		wrap_end_r,
 		wrap_end_r + 0.1,
 		perp,
 		Color(0.84, 0.68, 0.30)
 	)
 	_draw_tapered_segment(
-		tip_pos + back * 496.0,
+		tip_pos + back * 884.0,
 		tip_pos + back * STICK_LENGTH_PX,
 		wrap_end_r + 0.1,
 		butt_r,
@@ -173,7 +173,7 @@ func _draw() -> void:
 	# Subtle specular highlight line along the shaft
 	draw_line(
 		tip_pos + back * 16.0 + perp * (tip_r * 0.4),
-		tip_pos + back * 490.0 + perp * (wrap_end_r * 0.35),
+		tip_pos + back * 876.0 + perp * (wrap_end_r * 0.35),
 		Color(1.0, 1.0, 1.0, 0.22),
 		1.2,
 		true
