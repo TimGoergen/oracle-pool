@@ -402,7 +402,6 @@ func _on_settings_volume_changed(vol_linear: float, is_muted: bool) -> void:
 
 func _on_spin_dialog_open_requested() -> void:
 	if spin_dialog.visible:
-		spin_dialog.close_dialog()
 		return
 	sandbox_panel.close_panel()
 	settings_panel.close_panel()

@@ -58,7 +58,7 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 		elif event is InputEventMouseButton:
 			var mb: InputEventMouseButton = event
-			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			if mb.device != InputEvent.DEVICE_ID_EMULATION and mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 				open_requested.emit()
 			accept_event()
 		return
@@ -81,6 +81,9 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
+		if mb.device == InputEvent.DEVICE_ID_EMULATION:
+			accept_event()
+			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_is_dragging = true
@@ -89,6 +92,9 @@ func _gui_input(event: InputEvent) -> void:
 				_is_dragging = false
 			accept_event()
 	elif event is InputEventMouseMotion:
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			accept_event()
+			return
 		if _is_dragging:
 			_update_from_local_pos(event.position)
 			accept_event()
