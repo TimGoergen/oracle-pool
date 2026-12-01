@@ -6,8 +6,8 @@ extends Node2D
 ## - Full ball-size white ghost circle at the end of every cue trajectory
 ## - Solid white object-ball direction path
 
-@export var cue_line_width: float = 3.5
-@export var object_line_width: float = 3.5
+@export var cue_line_width: float = 5.2
+@export var object_line_width: float = 5.2
 
 var _cue_line: Line2D
 var _object_line: Line2D

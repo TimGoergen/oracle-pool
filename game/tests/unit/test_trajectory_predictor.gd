@@ -156,14 +156,16 @@ func _test_thin_cut_60_deg_smoothness(failures: Array[String]) -> void:
 	var obj := BallStateScript.new(1, Vector2(0.45, 0.35)) # 1.90m (~75% of table length) away
 	var balls: Array[BallStateScript] = [cue, obj]
 
-	# At 1.90m distance and diam=0.076m, a 60 deg cut to the right corresponds to aiming
-	# ~1.98 deg left of center (sin(60) * 0.076 / 1.90 ~= 0.0346 rad ~= 1.98 deg).
+	# Sweep smoothly from ~38 deg to ~65 deg cut scaled to current BALL_DIAMETER
+	var max_cut_deg: float = rad_to_deg(asin(clampf(BilliardsPhysicsScript.BALL_DIAMETER * 0.88 / 1.90, 0.0, 0.95)))
+	var start_deg: float = -max_cut_deg * 0.65
+	var step_deg: float = (max_cut_deg * 0.32) / 15.0
 	var prev_obj_angle: float = INF
 	var max_jump_deg: float = 0.0
 	var samples_hit: int = 0
 
 	for i in range(16):
-		var offset_deg: float = -1.55 - float(i) * 0.03 # Sweep smoothly across ~42 deg to ~62 deg cut
+		var offset_deg: float = start_deg - float(i) * step_deg
 		var aim_rad: float = -PI * 0.5 + deg_to_rad(offset_deg)
 		var res = TrajectoryPredictorScript.generate_foresight(
 			balls,
