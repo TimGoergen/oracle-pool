@@ -694,11 +694,12 @@ func _draw() -> void:
 		draw_circle(cc, casting_r, chrome_dark)
 		draw_circle(cc, casting_r - 2.5, chrome_light)
 
-	# Chrome side-pocket plates recessed into left & right wood rails
-	var side_plate_h: float = s_jaw_px * 2.15
-	var side_plate_w: float = rail_frame_width_px - cushion_depth_px + 6.0
-	var left_plate := Rect2(Vector2(outer_rect.position.x, fym - side_plate_h * 0.5), Vector2(side_plate_w, side_plate_h))
-	var right_plate := Rect2(Vector2(outer_rect.end.x - side_plate_w, fym - side_plate_h * 0.5), Vector2(side_plate_w, side_plate_h))
+	# Chrome side-pocket plates recessed inside left & right wood rails (leaving outer wood rim intact)
+	var side_plate_h: float = s_jaw_px * 1.90
+	var side_plate_w: float = maxf(24.0, (rail_frame_width_px - cushion_depth_px) * 0.65)
+	var side_plate_inset: float = maxf(6.0, (rail_frame_width_px - cushion_depth_px - side_plate_w) * 0.55)
+	var left_plate := Rect2(Vector2(outer_rect.position.x + side_plate_inset, fym - side_plate_h * 0.5), Vector2(side_plate_w + 6.0, side_plate_h))
+	var right_plate := Rect2(Vector2(outer_rect.end.x - side_plate_inset - side_plate_w - 6.0, fym - side_plate_h * 0.5), Vector2(side_plate_w + 6.0, side_plate_h))
 	_draw_rounded_rect(left_plate, 8.0, chrome_dark)
 	_draw_rounded_rect(left_plate.grow(-2.5), 6.0, chrome_light)
 	_draw_rounded_rect(right_plate, 8.0, chrome_dark)
@@ -717,7 +718,9 @@ func _draw() -> void:
 	for i in range(pockets.size()):
 		var p_px: Vector2 = meters_to_local(pockets[i])
 		var is_side: bool = (i == 2 or i == 3)
-		var well_r: float = pocket_r_px * (0.86 if is_side else 0.90)
+		var well_r: float = pocket_r_px * (0.80 if is_side else 0.90)
+		if is_side:
+			well_r = minf(well_r, rail_frame_width_px * 0.52)
 		draw_circle(p_px, well_r + 5.0, leather_rim)
 		draw_circle(p_px, well_r, well_black)
 

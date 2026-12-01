@@ -33,7 +33,7 @@ const CORNER_JAW_OFFSET: float = 0.158 # Distance along main rail from corner to
 const SIDE_JAW_OFFSET: float = 0.118   # Distance along side rail from mid-Y to pocket mouth edge (~1.93 balls)
 const POCKET_FACING_DEPTH: float = 0.095 # Straight angled facing depth back along sides of pocket
 const CORNER_POCKET_RECESS: float = 0.028
-const SIDE_POCKET_RECESS: float = 0.032
+const SIDE_POCKET_RECESS: float = 0.022
 
 const VELOCITY_EPSILON: float = 0.0005
 const SPIN_EPSILON: float = 0.001
@@ -94,8 +94,8 @@ static func get_pocket_facings(bounds: Rect2) -> PackedVector2Array:
 	var cj: float = CORNER_JAW_OFFSET
 	var sj: float = SIDE_JAW_OFFSET
 	var d: float = POCKET_FACING_DEPTH
-	var sd: float = POCKET_FACING_DEPTH * 0.85
-	var sf: float = 0.014 # Slight inward flare on side pocket facings
+	var sd: float = POCKET_FACING_DEPTH * 0.55
+	var sf: float = 0.012 # Slight inward flare on side pocket facings
 
 	_cached_facing_bounds = bounds
 	_cached_facings = PackedVector2Array([
