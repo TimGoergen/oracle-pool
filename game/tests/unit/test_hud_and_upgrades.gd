@@ -295,6 +295,20 @@ func _test_header_footer_isolation_and_button_states(failures: Array[String]) ->
 	hud.power_plunger.set_ball_radius_px(32.0)
 	if not is_equal_approx(hud.power_plunger.ball_radius_px, 32.0):
 		failures.append("PowerPlunger: set_ball_radius_px must update ball_radius_px.")
+	# Fine-tune lever leans up/down to adjust aim and springs back to center on release
+	var angle_before: float = table.aim_angle
+	hud.vernier_wheel._begin_drag(100.0)
+	hud.vernier_wheel._step_drag(32.0)
+	if hud.vernier_wheel.lever_deflection > -0.9:
+		failures.append("Fine lever: dragging up should lean lever negative, got %.2f." % hud.vernier_wheel.lever_deflection)
+	hud.vernier_wheel._process(0.25)
+	if is_equal_approx(table.aim_angle, angle_before):
+		failures.append("Fine lever: holding lever off-center must rotate aim_angle.")
+	hud.vernier_wheel._end_drag()
+	for _step in range(25):
+		hud.vernier_wheel._process(0.05)
+	if absf(hud.vernier_wheel.lever_deflection) > 0.01:
+		failures.append("Fine lever: releasing lever must return it to center (got %.3f)." % hud.vernier_wheel.lever_deflection)
 
 	# CueStick mirrors PowerPlunger pull_ratio
 	hud.power_plunger.size = Vector2(114.0, 596.0)
