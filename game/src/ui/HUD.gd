@@ -330,22 +330,72 @@ func _refresh_shot_label() -> void:
 		shot_label.text = "SHOTS: %d" % _shots_taken
 
 
+func _make_silver_3d_stylebox(is_pressed: bool) -> StyleBoxTexture:
+	const SIZE := 64
+	const RADIUS := 15.0
+	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+	var half: float = float(SIZE - 1) * 0.5
+	var inner_half: float = half - RADIUS
+
+	for y in range(SIZE):
+		for x in range(SIZE):
+			var dx: float = maxf(absf(float(x) - half) - inner_half, 0.0)
+			var dy: float = maxf(absf(float(y) - half) - inner_half, 0.0)
+			var dist_from_center_rect: float = sqrt(dx * dx + dy * dy)
+			var edge_dist: float = RADIUS - dist_from_center_rect
+			if edge_dist <= -0.5:
+				img.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
+				continue
+
+			var t: float = clampf((float(y) * 0.78 + float(x) * 0.22) / float(SIZE - 1), 0.0, 1.0)
+			var base: Color
+			if t < 0.28:
+				base = Color(0.95, 0.96, 0.98).lerp(Color(0.80, 0.83, 0.88), t / 0.28)
+			elif t < 0.56:
+				base = Color(0.80, 0.83, 0.88).lerp(Color(0.60, 0.64, 0.70), (t - 0.28) / 0.28)
+			elif t < 0.80:
+				base = Color(0.60, 0.64, 0.70).lerp(Color(0.73, 0.76, 0.81), (t - 0.56) / 0.24)
+			else:
+				base = Color(0.73, 0.76, 0.81).lerp(Color(0.42, 0.46, 0.52), (t - 0.80) / 0.20)
+
+			if is_pressed:
+				base = base.lerp(Color(0.55, 0.78, 0.75), 0.28)
+
+			# 3D bevel highlight on top/left, shadow on bottom/right
+			if edge_dist < 4.0:
+				var top_left_bias: float = clampf((float(SIZE - 1 - y) * 0.65 + float(SIZE - 1 - x) * 0.35) / float(SIZE - 1), 0.0, 1.0)
+				if top_left_bias > 0.5:
+					base = base.lerp(Color(1.0, 1.0, 1.0), 0.45 * (1.0 - edge_dist / 4.0))
+				else:
+					base = base.lerp(Color(0.24, 0.27, 0.32), 0.55 * (1.0 - edge_dist / 4.0))
+
+			# Crisp outer rim
+			if edge_dist < 1.6:
+				var rim_color: Color = Color(0.31, 0.94, 0.78) if is_pressed else Color(0.24, 0.27, 0.32)
+				base = base.lerp(rim_color, 0.85)
+
+			base.a = clampf(edge_dist + 0.5, 0.0, 1.0)
+			img.set_pixel(x, y, base)
+
+	var tex := ImageTexture.create_from_image(img)
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	sb.texture_margin_left = 18.0
+	sb.texture_margin_top = 18.0
+	sb.texture_margin_right = 18.0
+	sb.texture_margin_bottom = 18.0
+	sb.content_margin_left = 14.0
+	sb.content_margin_top = 14.0
+	sb.content_margin_right = 14.0
+	sb.content_margin_bottom = 14.0
+	return sb
+
+
 func _style_settings_button() -> void:
 	if settings_button == null:
 		return
-	var idle_style := StyleBoxFlat.new()
-	idle_style.bg_color = Color(0.08, 0.11, 0.14, 0.92)
-	idle_style.set_border_width_all(0)
-	idle_style.set_corner_radius_all(14)
-	idle_style.set_content_margin_all(12)
-
-	var active_style := StyleBoxFlat.new()
-	active_style.bg_color = Color(0.14, 0.26, 0.24, 0.96)
-	active_style.border_color = Color(0.31, 0.94, 0.78, 0.95)
-	active_style.set_border_width_all(2)
-	active_style.set_corner_radius_all(14)
-	active_style.set_content_margin_all(12)
-
+	var idle_style: StyleBoxTexture = _make_silver_3d_stylebox(false)
+	var active_style: StyleBoxTexture = _make_silver_3d_stylebox(true)
 	var empty_focus := StyleBoxEmpty.new()
 	settings_button.focus_mode = Control.FOCUS_NONE
 	settings_button.add_theme_stylebox_override("normal", idle_style)
