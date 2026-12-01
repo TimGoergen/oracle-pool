@@ -53,32 +53,38 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_hud")
 
 [node name="TopVBox" type="VBoxContainer" parent="TopSafeMargin/TopPanel"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 10
 
 [node name="HeaderRow" type="HBoxContainer" parent="TopSafeMargin/TopPanel/TopVBox"]
+custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
 theme_override_constants/separation = 10
 
 [node name="ShotLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
 layout_mode = 2
-size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.86, 0.92, 0.90, 1)
 theme_override_font_sizes/font_size = 25
 text = "SHOTS: 0"
 
 [node name="ModeButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(130, 50)
+custom_minimum_size = Vector2(120, 50)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 22
-text = "8-BALL"
+text = "SOLO"
 
 [node name="OpponentButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(96, 50)
+custom_minimum_size = Vector2(92, 50)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 22
 text = "vs AI"
+
+[node name="CutoutSpacer" type="Control" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
 
 [node name="ResetButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
 custom_minimum_size = Vector2(104, 50)
@@ -96,14 +102,14 @@ theme_override_font_sizes/font_size = 22
 text = "SANDBOX"
 
 [node name="ModeLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.31, 0.94, 0.78, 1)
 theme_override_font_sizes/font_size = 22
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
-text = "PLAYER 1'S TURN — BREAK"
+text = "SOLO CLEAR — BREAK (15 BALLS)"
 
 [node name="BottomSafeMargin" type="MarginContainer" parent="."]
 layout_mode = 1

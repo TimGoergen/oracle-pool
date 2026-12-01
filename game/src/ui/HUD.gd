@@ -9,7 +9,7 @@ extends Control
 const DEFAULT_UPGRADE_TREE := preload("res://src/data/upgrades/UpgradeTree.tres")
 const DEFAULT_TOP_SAFE_INSET_PX: float = 132.0
 const DEFAULT_BOTTOM_SAFE_INSET_PX: float = 96.0
-const TOP_PANEL_CONTENT_HEIGHT_PX: float = 130.0
+const TOP_HEADER_BASE_HEIGHT_PX: float = 128.0
 const BOTTOM_PANEL_CONTENT_HEIGHT_PX: float = 248.0
 const PLUNGER_WIDTH_PX: float = 114.0
 const PLUNGER_RIGHT_MARGIN_PX: float = 12.0
@@ -23,6 +23,8 @@ var _bottom_safe_inset_px: float = 0.0
 
 @onready var top_safe_margin: MarginContainer = $TopSafeMargin
 @onready var bottom_safe_margin: MarginContainer = $BottomSafeMargin
+@onready var top_vbox: VBoxContainer = $TopSafeMargin/TopPanel/TopVBox
+@onready var cutout_spacer: Control = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/CutoutSpacer
 @onready var mode_label: Label = $TopSafeMargin/TopPanel/TopVBox/ModeLabel
 @onready var shot_label: Label = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ShotLabel
 @onready var mode_button: Button = $TopSafeMargin/TopPanel/TopVBox/HeaderRow/ModeButton
@@ -113,15 +115,21 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 	_top_safe_inset_px = top_px
 	_bottom_safe_inset_px = bottom_px
 
+	# Header fills from y=0 down below the cutout; HeaderRow flanks the center CutoutSpacer
+	# and ModeLabel sits cleanly below the cutout height.
+	var header_sep: int = maxi(10, int(roundf(top_px)) - 80)
+	var top_panel_h: float = TOP_HEADER_BASE_HEIGHT_PX + float(header_sep - 10)
+	if top_vbox != null:
+		top_vbox.add_theme_constant_override("separation", header_sep)
 	if top_safe_margin != null:
-		top_safe_margin.add_theme_constant_override("margin_top", int(roundf(top_px)))
-		top_safe_margin.offset_bottom = top_px + TOP_PANEL_CONTENT_HEIGHT_PX
+		top_safe_margin.add_theme_constant_override("margin_top", 0)
+		top_safe_margin.offset_bottom = top_panel_h
 	if bottom_safe_margin != null:
 		bottom_safe_margin.add_theme_constant_override("margin_bottom", int(roundf(bottom_px)))
 		bottom_safe_margin.offset_top = -(bottom_px + BOTTOM_PANEL_CONTENT_HEIGHT_PX)
 
 	# Compute exact playfield area between Top HUD and Bottom HUD, reserving right-side lane for PowerPlunger
-	var playfield_top: float = top_px + TOP_PANEL_CONTENT_HEIGHT_PX + 12.0
+	var playfield_top: float = top_panel_h + 10.0
 	var playfield_bottom: float = viewport_size.y - (bottom_px + BOTTOM_PANEL_CONTENT_HEIGHT_PX) - 12.0
 	var playfield_h: float = maxf(240.0, playfield_bottom - playfield_top)
 
@@ -167,6 +175,7 @@ func _wire_controls() -> void:
 	vernier_wheel.fine_aim_delta.connect(_on_fine_aim_delta)
 	power_plunger.power_preview_changed.connect(_on_power_preview_changed)
 	power_plunger.strike_released.connect(_on_strike_released)
+	power_plunger.strike_cancelled.connect(_on_strike_cancelled)
 	mode_button.pressed.connect(_on_mode_button_pressed)
 	opponent_button.pressed.connect(_on_opponent_button_pressed)
 	sandbox_button.pressed.connect(_on_sandbox_button_pressed)
@@ -250,11 +259,17 @@ func _on_fine_aim_delta(delta_rad: float) -> void:
 func _on_power_preview_changed(power_mps: float) -> void:
 	if _table != null:
 		_table.set_preview_power(power_mps)
+		_table.set_cue_pull_ratio(power_plunger.pull_ratio)
 
 
 func _on_strike_released(power_mps: float) -> void:
 	if _table != null:
 		_table.execute_strike(power_mps)
+
+
+func _on_strike_cancelled() -> void:
+	if _table != null:
+		_table.set_cue_pull_ratio(0.0)
 
 
 func _on_table_shot_started(_strike_vec: Vector2, _spin: Vector2) -> void:

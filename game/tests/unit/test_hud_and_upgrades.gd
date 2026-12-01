@@ -61,30 +61,35 @@ func _test_safe_area_insets(failures: Array[String]) -> void:
 
 	# 16:9 (1080x1920)
 	hud.apply_safe_area_insets(Vector2(1080, 1920), Rect2i())
-	var top_16_9: int = hud.top_safe_margin.get_theme_constant("margin_top")
-	var bot_16_9: int = hud.bottom_safe_margin.get_theme_constant("margin_bottom")
+	var top_16_9: float = hud.get_top_safe_inset_px()
+	var bot_16_9: float = hud.get_bottom_safe_inset_px()
 
 	# 19.5:9 (1080x2340)
 	hud.apply_safe_area_insets(Vector2(1080, 2340), Rect2i())
-	var top_195_9: int = hud.top_safe_margin.get_theme_constant("margin_top")
-	var bot_195_9: int = hud.bottom_safe_margin.get_theme_constant("margin_bottom")
+	var top_195_9: float = hud.get_top_safe_inset_px()
+	var bot_195_9: float = hud.get_bottom_safe_inset_px()
 
-	# 20:9 (1080x2400) with explicit notch + gesture safe area
+	# 20:9 (1080x2400) with explicit Pixel-style center camera cutout + gesture safe area
 	hud.apply_safe_area_insets(Vector2(1080, 2400), Rect2i(0, 144, 1080, 2148))
-	var top_20_9: int = hud.top_safe_margin.get_theme_constant("margin_top")
+	var top_20_9: float = hud.get_top_safe_inset_px()
 	var bot_20_9: int = hud.bottom_safe_margin.get_theme_constant("margin_bottom")
 
 	if top_195_9 <= top_16_9 or bot_195_9 <= bot_16_9:
 		failures.append(
-			"Safe-area test: 19.5:9 insets (%d/%d) should exceed 16:9 (%d/%d)." % [
+			"Safe-area test: 19.5:9 insets (%.0f/%.0f) should exceed 16:9 (%.0f/%.0f)." % [
 				top_195_9, bot_195_9, top_16_9, bot_16_9
 			]
 		)
 
-	if top_20_9 != 144 or bot_20_9 != 108:
+	if int(top_20_9) != 144 or bot_20_9 != 108:
 		failures.append(
-			"Safe-area test: explicit 20:9 safe_rect expected 144/108, got %d/%d." % [top_20_9, bot_20_9]
+			"Safe-area test: explicit 20:9 safe_rect expected 144/108, got %.0f/%d." % [top_20_9, bot_20_9]
 		)
+
+	if hud.top_safe_margin.get_theme_constant("margin_top") != 0:
+		failures.append("Safe-area test: header should extend to y=0 so top vertical space is utilized.")
+	if hud.cutout_spacer.custom_minimum_size.x < 180.0:
+		failures.append("Safe-area test: center CutoutSpacer must keep camera cutout clear (>= 180px).")
 
 	tree.root.remove_child(hud)
 	hud.free()
@@ -265,6 +270,24 @@ func _test_header_footer_isolation_and_button_states(failures: Array[String]) ->
 	hud.sandbox_panel.close_panel()
 	if hud.sandbox_panel.visible or hud.sandbox_button.button_pressed:
 		failures.append("Button styling: SandboxButton must clear pressed state when SandboxPanel closes.")
+
+	# CueStick mirrors PowerPlunger pull_ratio
+	hud.power_plunger.size = Vector2(114.0, 596.0)
+	hud.power_plunger._begin_pull(54.0 + 375.0) # 0.75 pull
+	if absf(table._cue_stick.pull_ratio - 0.75) > 0.02:
+		failures.append("CueStick sync: expected pull_ratio ~0.75, got %.3f." % table._cue_stick.pull_ratio)
+	hud.power_plunger._update_pull(10.0) # Cancel zone -> resets cue stick
+	if table._cue_stick.pull_ratio != 0.0:
+		failures.append("CueStick sync: expected pull_ratio 0.0 after plunger cancel.")
+
+	# Pocketed ball bounce animation scales duration with entry speed
+	var ball_node = table._ball_nodes[1]
+	ball_node.play_pocket_animation(Vector2(100, 100), Vector2(90, 90), Vector2(-1.0, -1.0), 34.0)
+	var slow_dur: float = ball_node._pocket_bounce_dur
+	ball_node.play_pocket_animation(Vector2(100, 100), Vector2(90, 90), Vector2(-5.0, -5.0), 34.0)
+	var fast_dur: float = ball_node._pocket_bounce_dur
+	if fast_dur <= slow_dur:
+		failures.append("Pocket animation: fast entry bounce duration (%.2fs) should exceed slow entry (%.2fs)." % [fast_dur, slow_dur])
 
 	tree.root.remove_child(table)
 	table.free()

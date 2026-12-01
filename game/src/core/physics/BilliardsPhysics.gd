@@ -634,6 +634,7 @@ static func _check_pockets(
 	var r_sq: float = pocket_radius * pocket_radius
 	for i in range(pockets.size()):
 		if ball.position.distance_squared_to(pockets[i]) <= r_sq:
+			var entry_vel: Vector2 = ball.velocity
 			ball.is_pocketed = true
 			ball.pocketed_in_id = i
 			ball.reset_motion()
@@ -641,6 +642,7 @@ static func _check_pockets(
 				events.pocketed_balls.append({
 					"ball": ball.id,
 					"pocket_id": i,
+					"velocity": entry_vel,
 				})
 			return true
 	return false

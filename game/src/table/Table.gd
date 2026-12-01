@@ -84,6 +84,7 @@ var _aim_haptic_accum_deg: float = 0.0
 
 @onready var _balls_container: Node2D = $BallsContainer
 @onready var _trajectory_ribbon: TrajectoryRibbon = $TrajectoryRibbon
+@onready var _cue_stick: CueStick = get_node_or_null("CueStick")
 @onready var _hud: HUD = get_node_or_null("HUDLayer/HUD")
 
 
@@ -264,6 +265,9 @@ func respot_ball(ball_id: int) -> void:
 			if ball_id == 0:
 				spot = Vector2(table_bounds.size.x * 0.5, table_bounds.size.y * 0.75)
 			b.position = spot
+			if _ball_nodes.has(ball_id):
+				var node: Ball = _ball_nodes[ball_id]
+				node.cancel_pocket_animation()
 			break
 	_sync_all_ball_nodes()
 
@@ -316,6 +320,26 @@ func set_preview_power(power_mps: float) -> void:
 	refresh_foresight()
 
 
+func set_cue_pull_ratio(ratio: float) -> void:
+	if _cue_stick != null:
+		_cue_stick.set_pull_ratio(ratio)
+
+
+func _sync_cue_stick() -> void:
+	if _cue_stick == null:
+		return
+	var cue: BallState = _get_cue_ball()
+	var can_show: bool = (
+		not is_simulating
+		and cue != null
+		and cue.is_active
+		and not cue.is_pocketed
+		and (ruleset == null or ruleset.turn_state != BaseRuleset.TurnState.MATCH_OVER)
+	)
+	var cue_px: Vector2 = meters_to_local(cue.position) if cue != null else Vector2.ZERO
+	_cue_stick.set_aim_state(cue_px, aim_angle, get_ball_radius_px(), spin_offset, can_show)
+
+
 func set_foresight_params(
 	max_distance: float,
 	max_bounces: int,
@@ -337,6 +361,7 @@ func refresh_foresight() -> void:
 	if is_simulating or balls.is_empty():
 		if _trajectory_ribbon != null:
 			_trajectory_ribbon.clear_trajectory()
+		_sync_cue_stick()
 		return
 
 	var strike_vec: Vector2 = Vector2.from_angle(aim_angle) * preview_power_mps
@@ -362,6 +387,7 @@ func refresh_foresight() -> void:
 		get_ball_radius_px(),
 		foresight_show_object_path
 	)
+	_sync_cue_stick()
 
 
 func execute_strike(power_mps: float) -> void:
@@ -385,6 +411,8 @@ func execute_strike(power_mps: float) -> void:
 	_ai_turn_timer = -1.0
 	is_simulating = true
 	_trajectory_ribbon.clear_trajectory()
+	if _cue_stick != null:
+		_cue_stick.play_strike_thrust(maxf(_cue_stick.pull_ratio, power_mps / 12.5))
 	if sound_fx != null:
 		sound_fx.play_cue_strike(power_mps)
 	shot_started.emit(strike_vec, spin_offset)
@@ -442,8 +470,14 @@ func _physics_process(delta: float) -> void:
 	for pock in _step_events.pocketed_balls:
 		var bid: int = pock["ball"]
 		var pkid: int = pock["pocket_id"]
+		var entry_vel: Vector2 = pock.get("velocity", Vector2.ZERO)
 		_shot_pocketed_ids.append(bid)
 		_shot_pocketed_map[bid] = pkid
+		if _ball_nodes.has(bid) and pkid >= 0 and pkid < pockets.size():
+			var p_node: Ball = _ball_nodes[bid]
+			var pk_px: Vector2 = meters_to_local(pockets[pkid])
+			var pk_r_px: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS * pixels_per_meter
+			p_node.play_pocket_animation(p_node.position, pk_px, entry_vel, pk_r_px)
 		if sound_fx != null:
 			sound_fx.play_pocket_drop()
 		ball_pocketed.emit(bid, pkid)
