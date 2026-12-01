@@ -31,7 +31,7 @@ const DEFAULT_TABLE_HEIGHT: float = 2.54
 const DEFAULT_POCKET_RADIUS: float = 0.084
 const CORNER_JAW_OFFSET: float = 0.158 # Distance along main rail from corner to pocket mouth edge (~1.83 balls)
 const SIDE_JAW_OFFSET: float = 0.118   # Distance along side rail from mid-Y to pocket mouth edge (~1.93 balls)
-const POCKET_FACING_DEPTH: float = 0.095 # Straight angled facing depth back along sides of pocket
+const POCKET_FACING_DEPTH: float = 0.055 # Straight angled facing depth back along sides of pocket
 const CORNER_POCKET_RECESS: float = 0.028
 const SIDE_POCKET_RECESS: float = 0.022
 
@@ -94,29 +94,29 @@ static func get_pocket_facings(bounds: Rect2) -> PackedVector2Array:
 	var cj: float = CORNER_JAW_OFFSET
 	var sj: float = SIDE_JAW_OFFSET
 	var d: float = POCKET_FACING_DEPTH
-	var sd: float = POCKET_FACING_DEPTH * 0.55
-	var sf: float = 0.012 # Slight inward flare on side pocket facings
+	var corner_back: float = 0.043 # Meets corner pocket well rim at cushion back
+	var side_back: float = 0.059   # Meets side pocket well rim at cushion back
 
 	_cached_facing_bounds = bounds
 	_cached_facings = PackedVector2Array([
-		# Top-Left corner pocket straight 45-deg facings
-		Vector2(x0 + cj, y0), Vector2(x0 + cj - d, y0 - d),
-		Vector2(x0, y0 + cj), Vector2(x0 - d, y0 + cj - d),
-		# Top-Right corner pocket straight 45-deg facings
-		Vector2(x1 - cj, y0), Vector2(x1 - cj + d, y0 - d),
-		Vector2(x1, y0 + cj), Vector2(x1 + d, y0 + cj - d),
-		# Mid-Left side pocket straight facings
-		Vector2(x0, ym - sj), Vector2(x0 - sd, ym - sj + sf),
-		Vector2(x0, ym + sj), Vector2(x0 - sd, ym + sj - sf),
-		# Mid-Right side pocket straight facings
-		Vector2(x1, ym - sj), Vector2(x1 + sd, ym - sj + sf),
-		Vector2(x1, ym + sj), Vector2(x1 + sd, ym + sj - sf),
-		# Bottom-Left corner pocket straight 45-deg facings
-		Vector2(x0 + cj, y1), Vector2(x0 + cj - d, y1 + d),
-		Vector2(x0, y1 - cj), Vector2(x0 - d, y1 - cj + d),
-		# Bottom-Right corner pocket straight 45-deg facings
-		Vector2(x1 - cj, y1), Vector2(x1 - cj + d, y1 + d),
-		Vector2(x1, y1 - cj), Vector2(x1 + d, y1 - cj + d),
+		# Top-Left corner pocket angled facings
+		Vector2(x0 + cj, y0), Vector2(x0 + corner_back, y0 - d),
+		Vector2(x0, y0 + cj), Vector2(x0 - d, y0 + corner_back),
+		# Top-Right corner pocket angled facings
+		Vector2(x1 - cj, y0), Vector2(x1 - corner_back, y0 - d),
+		Vector2(x1, y0 + cj), Vector2(x1 + d, y0 + corner_back),
+		# Mid-Left side pocket angled facings
+		Vector2(x0, ym - sj), Vector2(x0 - d, ym - side_back),
+		Vector2(x0, ym + sj), Vector2(x0 - d, ym + side_back),
+		# Mid-Right side pocket angled facings
+		Vector2(x1, ym - sj), Vector2(x1 + d, ym - side_back),
+		Vector2(x1, ym + sj), Vector2(x1 + d, ym + side_back),
+		# Bottom-Left corner pocket angled facings
+		Vector2(x0 + cj, y1), Vector2(x0 + corner_back, y1 + d),
+		Vector2(x0, y1 - cj), Vector2(x0 - d, y1 - corner_back),
+		# Bottom-Right corner pocket angled facings
+		Vector2(x1 - cj, y1), Vector2(x1 - corner_back, y1 + d),
+		Vector2(x1, y1 - cj), Vector2(x1 + d, y1 - corner_back),
 	])
 	return _cached_facings
 

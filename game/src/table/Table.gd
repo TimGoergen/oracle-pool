@@ -660,7 +660,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2(-600.0, -600.0), Vector2(2280.0, 3120.0)), Color(0.05, 0.06, 0.08), true)
 
 	var felt_rect := Rect2(_felt_origin_px, table_bounds.size * pixels_per_meter)
-	var cushion_depth_px: float = BilliardsPhysics.POCKET_FACING_DEPTH * 0.55 * pixels_per_meter
+	var cushion_depth_px: float = BilliardsPhysics.POCKET_FACING_DEPTH * pixels_per_meter
 	var cushion_rect := felt_rect.grow(cushion_depth_px)
 	var outer_rect := felt_rect.grow(rail_frame_width_px)
 	var outer_corner_r: float = rail_frame_width_px * 0.72
@@ -705,14 +705,10 @@ func _draw() -> void:
 	_draw_rounded_rect(right_plate, 8.0, chrome_dark)
 	_draw_rounded_rect(right_plate.grow(-2.5), 6.0, chrome_light)
 
-	# 3. Tournament teal-emerald felt bed (extending into cushion perimeter & pocket throats)
-	draw_rect(cushion_rect, Color(0.05, 0.48, 0.37), true)
-	# Subtle center table lamp vignette (brighter center felt, richer edges)
-	draw_rect(felt_rect, Color(0.07, 0.54, 0.42), true)
-	# Soft cushion drop shadow around inner felt perimeter
-	draw_rect(felt_rect.grow(-4.0), Color(0.03, 0.32, 0.25, 0.35), false, 8.0)
+	# 3. Uniform tournament teal-emerald felt bed (extending cleanly to cushion back perimeter)
+	draw_rect(cushion_rect, Color(0.07, 0.54, 0.42), true)
 
-	# 4. Recessed black pocket cutout wells carved into the castings & pocket throats
+	# 4. Recessed black pocket cutout wells aligned with the rail cutouts
 	var leather_rim := Color(0.10, 0.10, 0.11)
 	var well_black := Color(0.02, 0.025, 0.03)
 	for i in range(pockets.size()):
@@ -754,6 +750,8 @@ func _draw() -> void:
 		[facings[15], facings[23], facings[22], facings[14]],
 	]
 
+	var felt_mid: Vector2 = felt_rect.get_center()
+	var rail_under_shadow := Color(0.01, 0.13, 0.09, 0.34)
 	for quad in rail_quads:
 		var poly := PackedVector2Array([
 			meters_to_local(quad[0]),
@@ -761,6 +759,13 @@ func _draw() -> void:
 			meters_to_local(quad[2]),
 			meters_to_local(quad[3]),
 		])
+		# Slight shadow under the inside (felt-facing) edge of the rail on all sides
+		var nose_dir: Vector2 = (poly[2] - poly[3]).normalized()
+		var inward_n := Vector2(-nose_dir.y, nose_dir.x)
+		if inward_n.dot(felt_mid - poly[3]) < 0.0:
+			inward_n = -inward_n
+		draw_line(poly[3] + inward_n * 3.5, poly[2] + inward_n * 3.5, rail_under_shadow, 7.0, true)
+
 		draw_colored_polygon(poly, cushion_top)
 		# Crisp felt-facing & angled pocket-facing edge highlight
 		draw_polyline(PackedVector2Array([poly[0], poly[3], poly[2], poly[1]]), cushion_highlight, 2.0, true)
