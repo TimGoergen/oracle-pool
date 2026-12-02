@@ -827,34 +827,38 @@ func _draw() -> void:
 	# 3. Uniform tournament teal-emerald felt bed (extending cleanly to cushion back perimeter)
 	draw_rect(cushion_rect, Color(0.07, 0.54, 0.42), true)
 
-	# 4. Recessed black pocket cutout wells & leather pocket liners aligned with facing backs
+	# 4. Smooth U-shaped pocket cutout wells & continuous curved leather liners
 	var leather_rim := Color(0.10, 0.10, 0.11)
 	var well_black := Color(0.02, 0.025, 0.03)
 	var facings: PackedVector2Array = BilliardsPhysics.get_pocket_facings(table_bounds)
+	var felt_mid_px: Vector2 = felt_rect.get_center()
 	# Facing back-vertex index pairs per pocket (0=TL, 1=TR, 2=ML, 3=MR, 4=BL, 5=BR)
 	var pocket_back_pairs: Array = [
 		[1, 3], [5, 7], [9, 11], [13, 15], [17, 19], [21, 23]
 	]
 	for i in range(pockets.size()):
-		var p_px: Vector2 = meters_to_local(pockets[i])
 		var is_side: bool = (i == 2 or i == 3)
-		var well_r: float = pocket_r_px * (0.80 if is_side else 0.90)
-		if is_side:
-			well_r = minf(well_r, rail_frame_width_px * 0.52)
 		var b_pair: Array = pocket_back_pairs[i]
 		var back_a: Vector2 = meters_to_local(facings[b_pair[0]])
 		var back_b: Vector2 = meters_to_local(facings[b_pair[1]])
 		var back_mid: Vector2 = (back_a + back_b) * 0.5
-		var to_pocket: Vector2 = (p_px - back_mid).normalized()
-		var liner_poly := PackedVector2Array([
-			back_a,
-			back_b,
-			back_b + to_pocket * (well_r * 0.85),
-			back_a + to_pocket * (well_r * 0.85),
-		])
-		draw_colored_polygon(liner_poly, leather_rim)
-		draw_circle(p_px, well_r + 5.0, leather_rim)
-		draw_circle(p_px, well_r, well_black)
+		var outward_dir: Vector2 = (back_mid - felt_mid_px).normalized()
+		if is_side:
+			outward_dir = Vector2(-1.0, 0.0) if i == 2 else Vector2(1.0, 0.0)
+		var max_avail_depth: float = (rail_frame_width_px - cushion_depth_px) * (0.82 if is_side else 1.15)
+		var pocket_depth: float = minf(pocket_r_px * (1.05 if is_side else 1.45), max_avail_depth)
+		var ctrl_pt: Vector2 = back_mid + outward_dir * (pocket_depth * 2.0)
+
+		var well_pts := PackedVector2Array()
+		var segs: int = 24
+		for s in range(segs + 1):
+			var t: float = float(s) / float(segs)
+			var omt: float = 1.0 - t
+			var pt: Vector2 = (omt * omt) * back_a + (2.0 * omt * t) * ctrl_pt + (t * t) * back_b
+			well_pts.append(pt)
+
+		draw_colored_polygon(well_pts, well_black)
+		draw_polyline(well_pts, leather_rim, 7.0, true)
 
 	# 5. Six straight-edged cushion rail segments built directly from BilliardsPhysics.get_pocket_facings()
 	#    so the visible straight pocket side walls match the physical collision walls 1:1.
