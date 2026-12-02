@@ -15,9 +15,9 @@ border_width_bottom = 2
 border_color = Color(0.24, 0.42, 0.38, 0.7)
 corner_radius_bottom_left = 12
 corner_radius_bottom_right = 12
-content_margin_left = 18.0
-content_margin_top = 36.0
-content_margin_right = 18.0
+content_margin_left = 38.0
+content_margin_top = 52.0
+content_margin_right = 24.0
 content_margin_bottom = 12.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_bottom"]
@@ -96,7 +96,7 @@ anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -256.0
+offset_top = -284.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 0
@@ -111,19 +111,19 @@ layout_mode = 2
 theme_override_constants/separation = 24
 
 [node name="SpinWidget" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
-custom_minimum_size = Vector2(220, 220)
+custom_minimum_size = Vector2(220, 256)
 layout_mode = 2
 size_flags_horizontal = 3
 script = ExtResource("2_spin")
 
 [node name="VernierWheel" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
-custom_minimum_size = Vector2(180, 220)
+custom_minimum_size = Vector2(180, 256)
 layout_mode = 2
 size_flags_horizontal = 3
 script = ExtResource("3_vernier")
 
 [node name="SettingsButton" type="Button" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
-custom_minimum_size = Vector2(210, 220)
+custom_minimum_size = Vector2(210, 256)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0

@@ -9,8 +9,8 @@ extends Control
 const DEFAULT_UPGRADE_TREE := preload("res://src/data/upgrades/UpgradeTree.tres")
 const DEFAULT_TOP_SAFE_INSET_PX: float = 132.0
 const DEFAULT_BOTTOM_SAFE_INSET_PX: float = 96.0
-const TOP_HEADER_BASE_HEIGHT_PX: float = 212.0
-const BOTTOM_PANEL_CONTENT_HEIGHT_PX: float = 248.0
+const TOP_HEADER_BASE_HEIGHT_PX: float = 228.0
+const BOTTOM_PANEL_CONTENT_HEIGHT_PX: float = 284.0
 const PLUNGER_WIDTH_PX: float = 114.0
 const PLUNGER_RIGHT_MARGIN_PX: float = 12.0
 
