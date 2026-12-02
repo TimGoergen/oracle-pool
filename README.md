@@ -21,3 +21,7 @@ Exit code `0` indicates all headless unit tests and the project boot check passe
 - [x] **Milestone 3:** Portrait Touch Control HUD & Upgrade System
 - [x] **Milestone 4:** Rule Engine State Machines (8-Ball / 9-Ball) & AI System
 - [x] **Milestone 5:** Arcade Stage Progression & Mobile Polish
+- [ ] **Milestone 6:** Progression, Currency & Upgrade Shop *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
+- [ ] **Milestone 7:** Competitive Rules Polish & Daily Challenge *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
+- [ ] **Milestone 8:** Player Stats, Achievements & Deterministic Shot Replay / Rewind *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
+- [ ] **Milestone 9:** Visual Theme, Juice & Table Customization *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
