@@ -527,6 +527,7 @@ func execute_strike(power_mps: float) -> void:
 	_ai_turn_timer = -1.0
 	is_simulating = true
 	_trajectory_ribbon.clear_trajectory()
+	queue_redraw()
 	if _cue_stick != null:
 		_cue_stick.play_strike_thrust(maxf(_cue_stick.pull_ratio, power_mps / 12.5))
 	if sound_fx != null:
@@ -939,7 +940,7 @@ func _draw() -> void:
 		draw_rect(r_px, Color(0.98, 0.72, 0.22, 0.92), false, 3.0)
 
 	# 9. Ball-in-Hand corner triangles around cue ball (4 corners of a box, tips pointing inward)
-	if is_ball_in_hand:
+	if is_ball_in_hand and not is_simulating:
 		var cue: BallState = _get_cue_ball()
 		if cue != null and not cue.is_pocketed:
 			var cue_px: Vector2 = meters_to_local(cue.position)
