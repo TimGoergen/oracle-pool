@@ -839,9 +839,34 @@ func _draw() -> void:
 		var p_px: Vector2 = meters_to_local(pockets[i])
 		var b_pair: Array = pocket_back_pairs[i]
 		var back_a: Vector2 = meters_to_local(facings[b_pair[0]])
-		var hole_r: float = p_px.distance_to(back_a)
-		draw_circle(p_px, hole_r + 5.0, leather_rim)
-		draw_circle(p_px, hole_r, well_black)
+		var is_side: bool = (i == 2 or i == 3)
+		if not is_side:
+			var hole_r: float = p_px.distance_to(back_a)
+			draw_circle(p_px, hole_r + 5.0, leather_rim)
+			draw_circle(p_px, hole_r, well_black)
+		else:
+			var back_b: Vector2 = meters_to_local(facings[b_pair[1]])
+			var back_mid: Vector2 = (back_a + back_b) * 0.5
+			var outward_dir := Vector2(-1.0, 0.0) if i == 2 else Vector2(1.0, 0.0)
+			var tangent_dir := Vector2(0.0, 1.0)
+			var h: float = back_a.distance_to(back_b) * 0.5
+			var front_bulge: float = cushion_depth_px * 0.55
+			var back_depth: float = minf(h * 0.92, (rail_frame_width_px - cushion_depth_px) * 0.78)
+			var rx: float = (back_depth + front_bulge) * 0.5
+			var center_offset: float = (back_depth - front_bulge) * 0.5
+			var center: Vector2 = back_mid + outward_dir * center_offset
+			var u: float = center_offset / maxf(1.0, rx)
+			var ry: float = h / sqrt(maxf(0.15, 1.0 - u * u))
+			var rim_pts := PackedVector2Array()
+			var well_pts := PackedVector2Array()
+			for s in range(32):
+				var ang: float = TAU * float(s) / 32.0
+				var ca: float = cos(ang)
+				var sa: float = sin(ang)
+				rim_pts.append(center + outward_dir * (ca * (rx + 5.0)) + tangent_dir * (sa * (ry + 5.0)))
+				well_pts.append(center + outward_dir * (ca * rx) + tangent_dir * (sa * ry))
+			draw_colored_polygon(rim_pts, leather_rim)
+			draw_colored_polygon(well_pts, well_black)
 
 	# 5. Six straight-edged cushion rail segments built directly from BilliardsPhysics.get_pocket_facings()
 	#    so the visible straight pocket side walls match the physical collision walls 1:1.
