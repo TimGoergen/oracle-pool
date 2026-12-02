@@ -145,6 +145,7 @@ func start_mode(mode: int, stage_idx: int = 0) -> void:
 		GameMode.ARCADE_CAMPAIGN:
 			var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
 			load_stage(stage)
+	aim_at_closest_ball()
 	queue_redraw()
 
 
@@ -253,6 +254,7 @@ func load_stage(stage: StageData) -> void:
 	_ai_turn_timer = -1.0
 	is_ball_in_hand = false
 	load_balls(stage.build_ball_states())
+	aim_at_closest_ball()
 	queue_redraw()
 
 
@@ -419,6 +421,22 @@ func set_aim_angle(angle_rad: float) -> void:
 	aim_angle = angle_rad
 	aim_changed.emit(aim_angle)
 	refresh_foresight()
+
+
+func aim_at_closest_ball() -> void:
+	var cue: BallState = _get_cue_ball()
+	if cue == null or cue.is_pocketed:
+		return
+	var best_dist_sq: float = INF
+	var best_ball: BallState = null
+	for b in balls:
+		if b.id != 0 and b.is_active and not b.is_pocketed:
+			var d_sq: float = cue.position.distance_squared_to(b.position)
+			if d_sq < best_dist_sq:
+				best_dist_sq = d_sq
+				best_ball = b
+	if best_ball != null and best_dist_sq > 0.000001:
+		set_aim_angle((best_ball.position - cue.position).angle())
 
 
 func adjust_aim_angle(delta_rad: float) -> void:

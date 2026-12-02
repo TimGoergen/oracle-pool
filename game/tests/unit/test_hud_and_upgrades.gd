@@ -432,6 +432,18 @@ func _test_start_screen_and_save_restore(failures: Array[String]) -> void:
 	if table2.balls[0].position.distance_to(Vector2(0.42, 0.77)) > 0.001 or not table2.balls[1].is_pocketed:
 		failures.append("Table: restore_saved_game() did not restore ball positions and pocketed state.")
 
+	# Default aim on new game points directly at the closest object ball
+	table2.set_aim_angle(0.4)
+	table2.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	var cue_b = table2.balls[0]
+	var closest_b = table2.balls[1]
+	for b in table2.balls:
+		if b.id != 0 and cue_b.position.distance_squared_to(b.position) < cue_b.position.distance_squared_to(closest_b.position):
+			closest_b = b
+	var expected_ang: float = (closest_b.position - cue_b.position).angle()
+	if absf(angle_difference(table2.aim_angle, expected_ang)) > 0.001:
+		failures.append("Default aim: expected aim_angle %.4f toward closest ball, got %.4f." % [expected_ang, table2.aim_angle])
+
 	GameStateStore.pending_restored_shots = -1
 	GameStateStore.clear_saved_game(test_save_path)
 	tree.root.remove_child(table2)
