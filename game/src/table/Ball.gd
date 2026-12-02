@@ -41,6 +41,7 @@ var _pocket_anim_elapsed: float = 0.0
 var _pocket_bounce_dur: float = 0.30
 var _pocket_roll_dur: float = 0.24
 var _pocket_bounce_count: float = 3.0
+var _pocket_entry_px: Vector2 = Vector2.ZERO
 var _pocket_center_px: Vector2 = Vector2.ZERO
 var _pocket_dir: Vector2 = Vector2.UP
 var _roll_under_dir: Vector2 = Vector2.DOWN
@@ -74,7 +75,9 @@ func play_pocket_animation(
 ) -> void:
 	_pocket_anim_active = true
 	_pocket_anim_elapsed = 0.0
+	_pocket_entry_px = entry_pos_px
 	_pocket_center_px = pocket_center_px
+	position = entry_pos_px
 
 	var speed: float = entry_vel_m.length()
 	var speed_norm: float = clampf(speed / 7.5, 0.15, 1.0)
@@ -101,16 +104,17 @@ func _process(delta: float) -> void:
 
 	_pocket_anim_elapsed += delta
 	if _pocket_anim_elapsed < _pocket_bounce_dur:
-		# Phase 1: Bounce back and forth between front and back edges of the pocket well
+		# Phase 1: Fall smoothly from entry_pos_px into the pocket well without jumping
 		var t: float = _pocket_anim_elapsed / _pocket_bounce_dur
-		var decay: float = exp(-3.2 * t)
-		var osc: float = cos(t * PI * _pocket_bounce_count)
+		var ease_in: float = 1.0 - (1.0 - t) * (1.0 - t)
+		var decay: float = exp(-3.4 * t)
+		var cup_bounce: float = sin(t * PI * _pocket_bounce_count) * _pocket_amp_px * 0.45 * decay
 		var perp := Vector2(-_pocket_dir.y, _pocket_dir.x)
-		var rattle: float = sin(t * TAU * _pocket_bounce_count * 0.75) * _pocket_amp_px * 0.22 * decay
-		position = _pocket_center_px + _pocket_dir * (_pocket_amp_px * decay * osc) + perp * rattle
-		var s: float = lerpf(1.0, 0.84, t)
+		var rattle: float = sin(t * TAU * _pocket_bounce_count * 0.65) * _pocket_amp_px * 0.14 * decay
+		position = _pocket_entry_px.lerp(_pocket_center_px, ease_in) + _pocket_dir * cup_bounce + perp * rattle
+		var s: float = lerpf(1.0, 0.78, ease_in)
 		scale = Vector2(s, s)
-		modulate = Color.WHITE.lerp(Color(0.82, 0.82, 0.82, 1.0), t)
+		modulate = Color.WHITE.lerp(Color(0.58, 0.58, 0.58, 1.0), ease_in)
 	else:
 		# Phase 2: Roll under the table top toward the center of the table
 		var rt: float = (_pocket_anim_elapsed - _pocket_bounce_dur) / _pocket_roll_dur
@@ -120,9 +124,9 @@ func _process(delta: float) -> void:
 			return
 		var ease_t: float = rt * rt
 		position = _pocket_center_px + _roll_under_dir * (_pocket_amp_px * 1.8 * ease_t)
-		var s: float = lerpf(0.84, 0.46, ease_t)
+		var s: float = lerpf(0.78, 0.42, ease_t)
 		scale = Vector2(s, s)
-		modulate = Color(0.82, 0.82, 0.82, 1.0).lerp(Color(0.08, 0.08, 0.08, 0.0), ease_t)
+		modulate = Color(0.58, 0.58, 0.58, 1.0).lerp(Color(0.08, 0.08, 0.08, 0.0), ease_t)
 
 
 func _setup_visuals() -> void:

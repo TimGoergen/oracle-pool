@@ -352,6 +352,11 @@ func _test_header_footer_isolation_and_button_states(failures: Array[String]) ->
 	var fast_dur: float = ball_node._pocket_bounce_dur
 	if fast_dur <= slow_dur:
 		failures.append("Pocket animation: fast entry bounce duration (%.2fs) should exceed slow entry (%.2fs)." % [fast_dur, slow_dur])
+	# Pocket animation must start continuously at entry_pos_px without jumping to pocket center
+	ball_node.play_pocket_animation(Vector2(140, 140), Vector2(90, 90), Vector2(-3.0, -3.0), 34.0)
+	ball_node._process(0.001)
+	if ball_node.position.distance_to(Vector2(140, 140)) > 6.0:
+		failures.append("Pocket animation: ball jumped on entry instead of falling smoothly from entry_pos_px.")
 
 	tree.root.remove_child(table)
 	table.free()
