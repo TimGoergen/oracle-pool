@@ -135,7 +135,7 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 	var playfield_h: float = maxf(240.0, playfield_bottom - playfield_top)
 
 	if power_plunger != null:
-		var plunger_h: float = clampf(playfield_h * 0.84, 320.0, playfield_h - 16.0)
+		var plunger_h: float = clampf(playfield_h * 0.59, 260.0, playfield_h * 0.68)
 		var plunger_y: float = playfield_top + (playfield_h - plunger_h) * 0.5
 		var plunger_x: float = viewport_size.x - PLUNGER_WIDTH_PX - PLUNGER_RIGHT_MARGIN_PX
 		power_plunger.position = Vector2(plunger_x, plunger_y)

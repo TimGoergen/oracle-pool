@@ -180,32 +180,56 @@ func _draw() -> void:
 	draw_string(font, Vector2(bar_x, 34.0), "CANCEL", HORIZONTAL_ALIGNMENT_CENTER, bar_w, 24, Color(0.88, 0.94, 1.0))
 
 	# Plunger housing
-	draw_rect(bar_rect, Color(0.08, 0.11, 0.14, 0.95), true)
-	draw_rect(bar_rect, Color(0.30, 0.42, 0.48, 0.88), false, 2.2)
+	draw_rect(bar_rect, Color(0.10, 0.03, 0.04, 0.96), true)
+	draw_rect(bar_rect, Color(0.38, 0.22, 0.24, 0.88), false, 2.2)
 
-	# Tension gradient fill (green -> yellow -> red; neutral blue when cancelled)
-	if _is_dragging and is_cancelled:
-		draw_rect(bar_rect.grow(-3.0), Color(0.20, 0.42, 0.75, 0.35), true)
-	elif pull_ratio > 0.0:
-		var fill_h: float = (bar_h - 6.0) * pull_ratio
-		var fill_rect := Rect2(Vector2(bar_x + 3.0, bar_top + 3.0), Vector2(bar_w - 6.0, fill_h))
-		var tension_col: Color
-		if pull_ratio < 0.5:
-			tension_col = Color(0.18, 0.86, 0.48).lerp(Color(0.98, 0.82, 0.16), pull_ratio * 2.0)
-		else:
-			tension_col = Color(0.98, 0.82, 0.16).lerp(Color(0.95, 0.20, 0.22), (pull_ratio - 0.5) * 2.0)
-		draw_rect(fill_rect, tension_col, true)
-
-	# Power graduation ticks along the tall track (25%, 50%, 75%)
-	for frac in [0.25, 0.5, 0.75]:
-		var ty: float = bar_top + bar_h * frac
-		draw_line(Vector2(bar_x + 4.0, ty), Vector2(bar_x + bar_w * 0.32, ty), Color(1.0, 1.0, 1.0, 0.35), 1.8)
-		draw_line(Vector2(bar_x + bar_w * 0.68, ty), Vector2(bar_x + bar_w - 4.0, ty), Color(1.0, 1.0, 1.0, 0.35), 1.8)
-
-	# Plunger handle button (height of two balls, with horizontal grip texture lines)
+	# Plunger handle geometry
 	var handle_h: float = clampf(ball_radius_px * 4.0, 88.0, minf(160.0, bar_h * 0.42))
 	var half_h: float = handle_h * 0.5
 	var handle_y: float = bar_top + half_h + (bar_h - handle_h) * pull_ratio
+
+	# Textured red light-bar background:
+	# - Below handle: dark red (inactive light)
+	# - Above handle: bright red (lit / active light)
+	var inner_rect := bar_rect.grow(-3.0)
+	if _is_dragging and is_cancelled:
+		draw_rect(inner_rect, Color(0.18, 0.36, 0.66, 0.55), true)
+	else:
+		var split_y: float = clampf(handle_y, inner_rect.position.y, inner_rect.end.y)
+		var below_h: float = inner_rect.end.y - split_y
+		if below_h > 0.0:
+			var below_rect := Rect2(Vector2(inner_rect.position.x, split_y), Vector2(inner_rect.size.x, below_h))
+			draw_rect(below_rect, Color(0.24, 0.04, 0.05, 0.96), true)
+		var above_h: float = split_y - inner_rect.position.y
+		if above_h > 0.0:
+			var above_rect := Rect2(inner_rect.position, Vector2(inner_rect.size.x, above_h))
+			draw_rect(above_rect, Color(0.95, 0.14, 0.16, 0.98), true)
+			# Subtle bright core glow down the center of the lit section
+			var core_rect := Rect2(
+				Vector2(inner_rect.position.x + inner_rect.size.x * 0.22, inner_rect.position.y),
+				Vector2(inner_rect.size.x * 0.56, above_h)
+			)
+			draw_rect(core_rect, Color(1.0, 0.42, 0.36, 0.36), true)
+
+		# Shared diffuser / ribbed light texture across both inactive & active halves
+		var tex_y: float = inner_rect.position.y + 6.0
+		var tx0: float = inner_rect.position.x + 2.0
+		var tx1: float = inner_rect.end.x - 2.0
+		while tex_y < inner_rect.end.y - 4.0:
+			var is_lit: bool = tex_y < split_y
+			var dark_rib: Color = Color(0.45, 0.04, 0.05, 0.42) if is_lit else Color(0.08, 0.01, 0.02, 0.68)
+			var sheen_rib: Color = Color(1.0, 0.68, 0.62, 0.34) if is_lit else Color(0.46, 0.10, 0.12, 0.30)
+			draw_line(Vector2(tx0, tex_y), Vector2(tx1, tex_y), dark_rib, 2.2)
+			draw_line(Vector2(tx0, tex_y + 2.5), Vector2(tx1, tex_y + 2.5), sheen_rib, 1.4)
+			tex_y += 10.0
+
+	# Power graduation ticks along the track (25%, 50%, 75%)
+	for frac in [0.25, 0.5, 0.75]:
+		var ty: float = bar_top + bar_h * frac
+		draw_line(Vector2(bar_x + 4.0, ty), Vector2(bar_x + bar_w * 0.30, ty), Color(1.0, 1.0, 1.0, 0.40), 1.8)
+		draw_line(Vector2(bar_x + bar_w * 0.70, ty), Vector2(bar_x + bar_w - 4.0, ty), Color(1.0, 1.0, 1.0, 0.40), 1.8)
+
+	# Plunger handle button (height of two balls, with horizontal grip texture lines)
 	var handle_rect := Rect2(Vector2(bar_x - 6.0, handle_y - half_h), Vector2(bar_w + 12.0, handle_h))
 	draw_rect(handle_rect, Color(0.86, 0.73, 0.46), true)
 	draw_rect(handle_rect, Color(0.32, 0.22, 0.10), false, 2.5)
