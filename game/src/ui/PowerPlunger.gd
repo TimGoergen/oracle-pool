@@ -177,7 +177,7 @@ func _draw() -> void:
 	draw_rect(cancel_rect, cancel_bg, true)
 	draw_rect(cancel_rect, Color(0.38, 0.60, 0.85, 0.75), false, 1.5)
 	var font: Font = ThemeDB.fallback_font
-	draw_string(font, Vector2(bar_x, 34.0), "CANCEL", HORIZONTAL_ALIGNMENT_CENTER, bar_w, 15, Color(0.88, 0.94, 1.0))
+	draw_string(font, Vector2(bar_x, 34.0), "CANCEL", HORIZONTAL_ALIGNMENT_CENTER, bar_w, 24, Color(0.88, 0.94, 1.0))
 
 	# Plunger housing
 	draw_rect(bar_rect, Color(0.08, 0.11, 0.14, 0.95), true)
@@ -229,10 +229,10 @@ func _draw() -> void:
 		readout = "PULL"
 	draw_string(
 		font,
-		Vector2(0.0, size.y - 12.0),
+		Vector2(0.0, size.y - 10.0),
 		readout,
 		HORIZONTAL_ALIGNMENT_CENTER,
 		size.x,
-		16,
+		28,
 		Color(0.58, 0.82, 1.0) if (_is_dragging and is_cancelled) else Color(0.92, 0.96, 0.92)
 	)

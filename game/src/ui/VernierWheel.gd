@@ -171,10 +171,10 @@ func _draw() -> void:
 		readout = "FINE LEVER"
 	draw_string(
 		font,
-		Vector2(0.0, size.y - 6.0),
+		Vector2(0.0, size.y - 4.0),
 		readout,
 		HORIZONTAL_ALIGNMENT_CENTER,
 		size.x,
-		15,
+		28,
 		Color(0.31, 0.94, 0.78) if _is_dragging else Color(0.82, 0.92, 0.88)
 	)

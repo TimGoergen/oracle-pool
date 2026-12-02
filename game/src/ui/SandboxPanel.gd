@@ -80,7 +80,7 @@ func _build_ui() -> void:
 	var title := Label.new()
 	title.text = "TOY SANDBOX CONTROL PANEL"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_font_size_override("font_size", 46)
 	title.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
 	vbox.add_child(title)
 
@@ -97,24 +97,26 @@ func _build_ui() -> void:
 	var bounce_title := Label.new()
 	bounce_title.text = "Bounce Depth Limit"
 	bounce_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bounce_title.add_theme_font_size_override("font_size", 20)
+	bounce_title.add_theme_font_size_override("font_size", 38)
 	bounce_box.add_child(bounce_title)
 
 	var prev_btn := Button.new()
 	prev_btn.text = " < "
-	prev_btn.custom_minimum_size = Vector2(56, 44)
+	prev_btn.custom_minimum_size = Vector2(76, 68)
+	prev_btn.add_theme_font_size_override("font_size", 38)
 	prev_btn.pressed.connect(func() -> void: _step_bounce(-1))
 	bounce_box.add_child(prev_btn)
 
 	_bounce_val_label = Label.new()
-	_bounce_val_label.custom_minimum_size = Vector2(150, 0)
+	_bounce_val_label.custom_minimum_size = Vector2(240, 0)
 	_bounce_val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_bounce_val_label.add_theme_font_size_override("font_size", 20)
+	_bounce_val_label.add_theme_font_size_override("font_size", 38)
 	bounce_box.add_child(_bounce_val_label)
 
 	var next_btn := Button.new()
 	next_btn.text = " > "
-	next_btn.custom_minimum_size = Vector2(56, 44)
+	next_btn.custom_minimum_size = Vector2(76, 68)
+	next_btn.add_theme_font_size_override("font_size", 38)
 	next_btn.pressed.connect(func() -> void: _step_bounce(1))
 	bounce_box.add_child(next_btn)
 	vbox.add_child(bounce_box)
@@ -136,7 +138,7 @@ func _build_ui() -> void:
 	# 5. Precision Assist Snap
 	_snap_toggle = CheckButton.new()
 	_snap_toggle.text = "Precision Assist Snap"
-	_snap_toggle.add_theme_font_size_override("font_size", 20)
+	_snap_toggle.add_theme_font_size_override("font_size", 38)
 	_snap_toggle.toggled.connect(func(_v: bool) -> void: _on_any_control_changed(0.0))
 	vbox.add_child(_snap_toggle)
 
@@ -144,16 +146,18 @@ func _build_ui() -> void:
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", 16)
 	var reset_btn := Button.new()
-	reset_btn.text = "Reset to Standard"
+	reset_btn.text = "Reset Standard"
 	reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	reset_btn.custom_minimum_size = Vector2(0, 54)
+	reset_btn.custom_minimum_size = Vector2(0, 78)
+	reset_btn.add_theme_font_size_override("font_size", 38)
 	reset_btn.pressed.connect(_on_reset_pressed)
 	btn_row.add_child(reset_btn)
 
 	var close_btn := Button.new()
 	close_btn.text = "Close Sandbox"
 	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	close_btn.custom_minimum_size = Vector2(0, 54)
+	close_btn.custom_minimum_size = Vector2(0, 78)
+	close_btn.add_theme_font_size_override("font_size", 38)
 	close_btn.pressed.connect(close_panel)
 	btn_row.add_child(close_btn)
 	vbox.add_child(btn_row)
@@ -169,12 +173,12 @@ func _make_slider_row(label_text: String, min_v: float, max_v: float, step_v: fl
 	var title := Label.new()
 	title.text = label_text
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_font_size_override("font_size", 38)
 	header.add_child(title)
 
 	var val_lbl := Label.new()
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	val_lbl.add_theme_font_size_override("font_size", 20)
+	val_lbl.add_theme_font_size_override("font_size", 38)
 	val_lbl.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
 	header.add_child(val_lbl)
 	row.add_child(header)

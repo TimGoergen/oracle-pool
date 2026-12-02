@@ -254,10 +254,10 @@ func _draw() -> void:
 			label_text = "ENGLISH (CENTER)"
 		draw_string(
 			font,
-			Vector2(center.x - 68.0, size.y - 6.0),
+			Vector2(0.0, size.y - 4.0),
 			label_text,
 			HORIZONTAL_ALIGNMENT_CENTER,
-			136.0,
-			15,
+			size.x,
+			28,
 			Color(0.82, 0.92, 0.88)
 		)

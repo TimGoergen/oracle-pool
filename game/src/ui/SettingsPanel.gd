@@ -71,15 +71,15 @@ func _build_ui() -> void:
 	var title := Label.new()
 	title.text = "GAME SETTINGS"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_font_size_override("font_size", 54)
 	title.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
 	title_row.add_child(title)
 
 	var close_x := Button.new()
 	close_x.text = "CLOSE"
-	close_x.custom_minimum_size = Vector2(120, 48)
+	close_x.custom_minimum_size = Vector2(180, 72)
 	close_x.focus_mode = Control.FOCUS_NONE
-	close_x.add_theme_font_size_override("font_size", 22)
+	close_x.add_theme_font_size_override("font_size", 40)
 	close_x.pressed.connect(close_panel)
 	title_row.add_child(close_x)
 	vbox.add_child(title_row)
@@ -89,12 +89,12 @@ func _build_ui() -> void:
 	var vol_title := Label.new()
 	vol_title.text = "SFX Volume"
 	vol_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vol_title.add_theme_font_size_override("font_size", 24)
+	vol_title.add_theme_font_size_override("font_size", 44)
 	vol_header.add_child(vol_title)
 
 	_vol_label = Label.new()
 	_vol_label.text = "100%"
-	_vol_label.add_theme_font_size_override("font_size", 24)
+	_vol_label.add_theme_font_size_override("font_size", 44)
 	_vol_label.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
 	vol_header.add_child(_vol_label)
 	vbox.add_child(vol_header)
@@ -104,14 +104,14 @@ func _build_ui() -> void:
 	_vol_slider.max_value = 100.0
 	_vol_slider.step = 5.0
 	_vol_slider.value = 100.0
-	_vol_slider.custom_minimum_size = Vector2(0, 40)
+	_vol_slider.custom_minimum_size = Vector2(0, 48)
 	_vol_slider.value_changed.connect(_on_volume_changed)
 	vbox.add_child(_vol_slider)
 
 	_mute_toggle = CheckButton.new()
 	_mute_toggle.text = "Mute Audio"
 	_mute_toggle.focus_mode = Control.FOCUS_NONE
-	_mute_toggle.add_theme_font_size_override("font_size", 22)
+	_mute_toggle.add_theme_font_size_override("font_size", 42)
 	_mute_toggle.toggled.connect(_on_mute_toggled)
 	vbox.add_child(_mute_toggle)
 
@@ -120,7 +120,7 @@ func _build_ui() -> void:
 	# 2. Game Restart (Mode + Player Count + Single-Click Restart)
 	var mode_heading := Label.new()
 	mode_heading.text = "New Game Mode"
-	mode_heading.add_theme_font_size_override("font_size", 24)
+	mode_heading.add_theme_font_size_override("font_size", 44)
 	vbox.add_child(mode_heading)
 
 	var mode_row := HBoxContainer.new()
@@ -130,10 +130,10 @@ func _build_ui() -> void:
 		var btn := Button.new()
 		btn.text = MODE_LABELS[i]
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 56)
+		btn.custom_minimum_size = Vector2(0, 78)
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.toggle_mode = true
-		btn.add_theme_font_size_override("font_size", 22)
+		btn.add_theme_font_size_override("font_size", 38)
 		var mode_idx: int = i
 		btn.pressed.connect(func() -> void: _select_mode(mode_idx))
 		mode_row.add_child(btn)
@@ -145,33 +145,33 @@ func _build_ui() -> void:
 	var p_lbl := Label.new()
 	p_lbl.text = "Players"
 	p_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p_lbl.add_theme_font_size_override("font_size", 24)
+	p_lbl.add_theme_font_size_override("font_size", 44)
 	_player_row.add_child(p_lbl)
 
 	_p1_btn = Button.new()
 	_p1_btn.text = "1P (vs AI)"
-	_p1_btn.custom_minimum_size = Vector2(180, 54)
+	_p1_btn.custom_minimum_size = Vector2(260, 76)
 	_p1_btn.focus_mode = Control.FOCUS_NONE
 	_p1_btn.toggle_mode = true
-	_p1_btn.add_theme_font_size_override("font_size", 22)
+	_p1_btn.add_theme_font_size_override("font_size", 38)
 	_p1_btn.pressed.connect(func() -> void: _select_vs_ai(true))
 	_player_row.add_child(_p1_btn)
 
 	_p2_btn = Button.new()
 	_p2_btn.text = "2P (Local)"
-	_p2_btn.custom_minimum_size = Vector2(180, 54)
+	_p2_btn.custom_minimum_size = Vector2(260, 76)
 	_p2_btn.focus_mode = Control.FOCUS_NONE
 	_p2_btn.toggle_mode = true
-	_p2_btn.add_theme_font_size_override("font_size", 22)
+	_p2_btn.add_theme_font_size_override("font_size", 38)
 	_p2_btn.pressed.connect(func() -> void: _select_vs_ai(false))
 	_player_row.add_child(_p2_btn)
 	vbox.add_child(_player_row)
 
 	var restart_btn := Button.new()
 	restart_btn.text = "RESTART GAME"
-	restart_btn.custom_minimum_size = Vector2(0, 64)
+	restart_btn.custom_minimum_size = Vector2(0, 88)
 	restart_btn.focus_mode = Control.FOCUS_NONE
-	restart_btn.add_theme_font_size_override("font_size", 26)
+	restart_btn.add_theme_font_size_override("font_size", 48)
 	var restart_style := StyleBoxFlat.new()
 	restart_style.bg_color = Color(0.14, 0.42, 0.34, 0.95)
 	restart_style.border_color = Color(0.31, 0.94, 0.78, 0.95)
@@ -187,9 +187,9 @@ func _build_ui() -> void:
 	# 3. Sandbox button
 	var sandbox_btn := Button.new()
 	sandbox_btn.text = "TOY SANDBOX SETTINGS"
-	sandbox_btn.custom_minimum_size = Vector2(0, 58)
+	sandbox_btn.custom_minimum_size = Vector2(0, 82)
 	sandbox_btn.focus_mode = Control.FOCUS_NONE
-	sandbox_btn.add_theme_font_size_override("font_size", 24)
+	sandbox_btn.add_theme_font_size_override("font_size", 44)
 	sandbox_btn.pressed.connect(_on_sandbox_pressed)
 	vbox.add_child(sandbox_btn)
 

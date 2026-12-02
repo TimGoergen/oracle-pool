@@ -58,14 +58,14 @@ func _build_ui() -> void:
 	var title := Label.new()
 	title.text = "ENGLISH / CUE SPIN"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_font_size_override("font_size", 54)
 	title.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
 	vbox.add_child(title)
 
 	var hint := Label.new()
-	hint.text = "Drag anywhere on the ball to steer tip offset"
+	hint.text = "Drag anywhere on the ball"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 20)
+	hint.add_theme_font_size_override("font_size", 36)
 	hint.add_theme_color_override("font_color", Color(0.76, 0.84, 0.88))
 	vbox.add_child(hint)
 
@@ -81,7 +81,7 @@ func _build_ui() -> void:
 	_readout_label = Label.new()
 	_readout_label.text = "CENTER (0%, 0%)"
 	_readout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_readout_label.add_theme_font_size_override("font_size", 22)
+	_readout_label.add_theme_font_size_override("font_size", 42)
 	_readout_label.add_theme_color_override("font_color", Color(0.92, 0.96, 0.94))
 	vbox.add_child(_readout_label)
 
@@ -91,19 +91,19 @@ func _build_ui() -> void:
 
 	var reset_btn := Button.new()
 	reset_btn.text = "CENTER"
-	reset_btn.custom_minimum_size = Vector2(0.0, 62.0)
+	reset_btn.custom_minimum_size = Vector2(0.0, 86.0)
 	reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reset_btn.focus_mode = Control.FOCUS_NONE
-	reset_btn.add_theme_font_size_override("font_size", 24)
+	reset_btn.add_theme_font_size_override("font_size", 44)
 	reset_btn.pressed.connect(_on_reset_pressed)
 	btn_row.add_child(reset_btn)
 
 	var done_btn := Button.new()
 	done_btn.text = "DONE"
-	done_btn.custom_minimum_size = Vector2(0.0, 62.0)
+	done_btn.custom_minimum_size = Vector2(0.0, 86.0)
 	done_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	done_btn.focus_mode = Control.FOCUS_NONE
-	done_btn.add_theme_font_size_override("font_size", 24)
+	done_btn.add_theme_font_size_override("font_size", 44)
 	var done_style := StyleBoxFlat.new()
 	done_style.bg_color = Color(0.16, 0.44, 0.36, 0.98)
 	done_style.border_color = Color(0.31, 0.94, 0.78, 0.95)
