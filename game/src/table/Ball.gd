@@ -112,8 +112,7 @@ func _process(delta: float) -> void:
 		var perp := Vector2(-_pocket_dir.y, _pocket_dir.x)
 		var rattle: float = sin(t * TAU * _pocket_bounce_count * 0.65) * _pocket_amp_px * 0.14 * decay
 		position = _pocket_entry_px.lerp(_pocket_center_px, ease_in) + _pocket_dir * cup_bounce + perp * rattle
-		var s: float = lerpf(1.0, 0.78, ease_in)
-		scale = Vector2(s, s)
+		scale = Vector2.ONE
 		modulate = Color.WHITE.lerp(Color(0.58, 0.58, 0.58, 1.0), ease_in)
 	else:
 		# Phase 2: Roll under the table top toward the center of the table
@@ -124,8 +123,7 @@ func _process(delta: float) -> void:
 			return
 		var ease_t: float = rt * rt
 		position = _pocket_center_px + _roll_under_dir * (_pocket_amp_px * 1.8 * ease_t)
-		var s: float = lerpf(0.78, 0.42, ease_t)
-		scale = Vector2(s, s)
+		scale = Vector2.ONE
 		modulate = Color(0.58, 0.58, 0.58, 1.0).lerp(Color(0.08, 0.08, 0.08, 0.0), ease_t)
 
 
