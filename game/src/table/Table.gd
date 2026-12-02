@@ -826,8 +826,8 @@ func _draw() -> void:
 	var felt_color := Color(0.07, 0.54, 0.42)
 	draw_rect(cushion_rect, felt_color, true)
 
-	# 4. Uniform circular recessed pocket wells meeting cushion backs (back_a/back_b) seamlessly,
-	#    with a slightly flatter curved front lip between the two rail cutouts.
+	# 4. Uniform pure-circle recessed pocket wells meeting cushion backs (back_a/back_b) seamlessly,
+	#    with a curved leather liner wrapping the back arc inside the rail frame.
 	var leather_rim := Color(0.11, 0.11, 0.12)
 	var well_black := Color(0.02, 0.025, 0.03)
 	var facings: PackedVector2Array = BilliardsPhysics.get_pocket_facings(table_bounds)
@@ -840,35 +840,20 @@ func _draw() -> void:
 		var outward_dir: Vector2 = (Vector2(-1.0, 0.0) if i == 2 else Vector2(1.0, 0.0)) if is_side else (c_px - felt_mid_px).normalized()
 		var r_exact: float = c_px.distance_to(back_a)
 
-		# Circular back arc from back_a behind the pocket to back_b
+		# Curved leather liner along the back arc inside the wood/chrome frame
 		var mid_ang: float = outward_dir.angle()
 		var da: float = wrapf((back_a - c_px).angle() - mid_ang, -PI, PI)
 		var db: float = wrapf((back_b - c_px).angle() - mid_ang, -PI, PI)
-
-		var well_pts := PackedVector2Array()
 		var rim_pts := PackedVector2Array()
-		var back_segs: int = 26
+		var back_segs: int = 28
 		for s in range(back_segs + 1):
 			var t: float = float(s) / float(back_segs)
 			var ang: float = mid_ang + lerpf(da, db, t)
-			var dir_pt := Vector2(cos(ang), sin(ang))
-			well_pts.append(c_px + dir_pt * r_exact)
-			rim_pts.append(c_px + dir_pt * (r_exact + 4.5))
-
-		# Flatter curved front lip between back_b -> back_a (recessed inside the rail mouth)
-		var back_mid: Vector2 = (back_a + back_b) * 0.5
-		var front_apex: Vector2 = c_px - outward_dir * (r_exact * 0.72)
-		var front_ctrl: Vector2 = back_mid + (front_apex - back_mid) * 2.0
-		var front_segs: int = 16
-		for s in range(1, front_segs):
-			var t: float = float(s) / float(front_segs)
-			var omt: float = 1.0 - t
-			var pt: Vector2 = (omt * omt) * back_b + (2.0 * omt * t) * front_ctrl + (t * t) * back_a
-			well_pts.append(pt)
-			rim_pts.append(pt)
-
+			rim_pts.append(c_px + Vector2(cos(ang), sin(ang)) * (r_exact + 4.5))
 		draw_colored_polygon(rim_pts, leather_rim)
-		draw_colored_polygon(well_pts, well_black)
+
+		# Clean, pure circular pocket hole
+		draw_circle(c_px, r_exact, well_black)
 
 	# 5. Six straight-edged cushion rail segments built directly from BilliardsPhysics.get_pocket_facings()
 	#    so the visible straight pocket side walls match the physical collision walls 1:1.
