@@ -54,7 +54,7 @@ func evaluate_shot(summary: Dictionary, balls: Array[BallState]) -> ShotOutcome:
 		out.next_player = PlayerId.PLAYER_1
 		out.next_state = TurnState.BALL_IN_HAND
 		out.turn_continues = true
-		out.message = "SCRATCH — Drag cue ball to place (%d left)" % remaining
+		out.message = "Ball In Hand"
 		return out
 
 	turn_state = TurnState.PLAY

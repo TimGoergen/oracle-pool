@@ -10,7 +10,7 @@ signal strike_released(power_mps: float)
 signal strike_cancelled
 
 const CANCEL_THRESHOLD_RATIO: float = 0.04
-const BAR_TOP_PX: float = 54.0
+const BAR_TOP_PX: float = 16.0
 const BAR_BOTTOM_PADDING_PX: float = 42.0
 const MIN_STRIKE_POWER_MPS: float = 0.6
 
@@ -163,21 +163,15 @@ func _vibrate(duration_ms: int) -> void:
 func _draw() -> void:
 	var bar_w: float = minf(size.x - 16.0, 82.0)
 	var bar_x: float = (size.x - bar_w) * 0.5
-	var bar_top: float = 54.0
-	var bar_h: float = maxf(size.y - 96.0, 120.0)
+	var bar_top: float = BAR_TOP_PX
+	var bar_h: float = _get_track_height()
 	var bar_rect := Rect2(Vector2(bar_x, bar_top), Vector2(bar_w, bar_h))
 
 	# Outer backing container for clear visibility over the playfield
 	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(0.05, 0.08, 0.11, 0.84), true)
 	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(0.24, 0.42, 0.38, 0.65), false, 1.8)
 
-	# Top Cancel zone banner
-	var cancel_rect := Rect2(Vector2(bar_x, 10.0), Vector2(bar_w, 36.0))
-	var cancel_bg := Color(0.18, 0.38, 0.68, 0.95) if (_is_dragging and is_cancelled) else Color(0.12, 0.16, 0.22, 0.9)
-	draw_rect(cancel_rect, cancel_bg, true)
-	draw_rect(cancel_rect, Color(0.38, 0.60, 0.85, 0.75), false, 1.5)
 	var font: Font = ThemeDB.fallback_font
-	draw_string(font, Vector2(bar_x, 34.0), "CANCEL", HORIZONTAL_ALIGNMENT_CENTER, bar_w, 24, Color(0.88, 0.94, 1.0))
 
 	# Plunger housing
 	draw_rect(bar_rect, Color(0.10, 0.03, 0.04, 0.96), true)
@@ -192,36 +186,33 @@ func _draw() -> void:
 	# - Below handle: dark red (inactive light)
 	# - Above handle: bright red (lit / active light)
 	var inner_rect := bar_rect.grow(-3.0)
-	if _is_dragging and is_cancelled:
-		draw_rect(inner_rect, Color(0.18, 0.36, 0.66, 0.55), true)
-	else:
-		var split_y: float = clampf(handle_y, inner_rect.position.y, inner_rect.end.y)
-		var below_h: float = inner_rect.end.y - split_y
-		if below_h > 0.0:
-			var below_rect := Rect2(Vector2(inner_rect.position.x, split_y), Vector2(inner_rect.size.x, below_h))
-			draw_rect(below_rect, Color(0.24, 0.04, 0.05, 0.96), true)
-		var above_h: float = split_y - inner_rect.position.y
-		if above_h > 0.0:
-			var above_rect := Rect2(inner_rect.position, Vector2(inner_rect.size.x, above_h))
-			draw_rect(above_rect, Color(0.95, 0.14, 0.16, 0.98), true)
-			# Subtle bright core glow down the center of the lit section
-			var core_rect := Rect2(
-				Vector2(inner_rect.position.x + inner_rect.size.x * 0.22, inner_rect.position.y),
-				Vector2(inner_rect.size.x * 0.56, above_h)
-			)
-			draw_rect(core_rect, Color(1.0, 0.42, 0.36, 0.36), true)
+	var split_y: float = clampf(handle_y, inner_rect.position.y, inner_rect.end.y)
+	var below_h: float = inner_rect.end.y - split_y
+	if below_h > 0.0:
+		var below_rect := Rect2(Vector2(inner_rect.position.x, split_y), Vector2(inner_rect.size.x, below_h))
+		draw_rect(below_rect, Color(0.24, 0.04, 0.05, 0.96), true)
+	var above_h: float = split_y - inner_rect.position.y
+	if above_h > 0.0:
+		var above_rect := Rect2(inner_rect.position, Vector2(inner_rect.size.x, above_h))
+		draw_rect(above_rect, Color(0.95, 0.14, 0.16, 0.98), true)
+		# Subtle bright core glow down the center of the lit section
+		var core_rect := Rect2(
+			Vector2(inner_rect.position.x + inner_rect.size.x * 0.22, inner_rect.position.y),
+			Vector2(inner_rect.size.x * 0.56, above_h)
+		)
+		draw_rect(core_rect, Color(1.0, 0.42, 0.36, 0.36), true)
 
-		# Shared diffuser / ribbed light texture across both inactive & active halves
-		var tex_y: float = inner_rect.position.y + 6.0
-		var tx0: float = inner_rect.position.x + 2.0
-		var tx1: float = inner_rect.end.x - 2.0
-		while tex_y < inner_rect.end.y - 4.0:
-			var is_lit: bool = tex_y < split_y
-			var dark_rib: Color = Color(0.45, 0.04, 0.05, 0.42) if is_lit else Color(0.08, 0.01, 0.02, 0.68)
-			var sheen_rib: Color = Color(1.0, 0.68, 0.62, 0.34) if is_lit else Color(0.46, 0.10, 0.12, 0.30)
-			draw_line(Vector2(tx0, tex_y), Vector2(tx1, tex_y), dark_rib, 2.2)
-			draw_line(Vector2(tx0, tex_y + 2.5), Vector2(tx1, tex_y + 2.5), sheen_rib, 1.4)
-			tex_y += 10.0
+	# Shared diffuser / ribbed light texture across both inactive & active halves
+	var tex_y: float = inner_rect.position.y + 6.0
+	var tx0: float = inner_rect.position.x + 2.0
+	var tx1: float = inner_rect.end.x - 2.0
+	while tex_y < inner_rect.end.y - 4.0:
+		var is_lit: bool = tex_y < split_y
+		var dark_rib: Color = Color(0.45, 0.04, 0.05, 0.42) if is_lit else Color(0.08, 0.01, 0.02, 0.68)
+		var sheen_rib: Color = Color(1.0, 0.68, 0.62, 0.34) if is_lit else Color(0.46, 0.10, 0.12, 0.30)
+		draw_line(Vector2(tx0, tex_y), Vector2(tx1, tex_y), dark_rib, 2.2)
+		draw_line(Vector2(tx0, tex_y + 2.5), Vector2(tx1, tex_y + 2.5), sheen_rib, 1.4)
+		tex_y += 10.0
 
 	# Power graduation ticks along the track (25%, 50%, 75%)
 	for frac in [0.25, 0.5, 0.75]:
@@ -244,13 +235,7 @@ func _draw() -> void:
 		y_line += 9.0
 
 	# Bottom velocity readout
-	var readout: String
-	if _is_dragging and is_cancelled:
-		readout = "CANCEL"
-	elif _is_dragging:
-		readout = "%.1f m/s" % get_current_power_mps()
-	else:
-		readout = "PULL"
+	var readout: String = ("%.1f m/s" % get_current_power_mps()) if _is_dragging else "PULL"
 	draw_string(
 		font,
 		Vector2(0.0, size.y - 10.0),
@@ -258,5 +243,5 @@ func _draw() -> void:
 		HORIZONTAL_ALIGNMENT_CENTER,
 		size.x,
 		28,
-		Color(0.58, 0.82, 1.0) if (_is_dragging and is_cancelled) else Color(0.92, 0.96, 0.92)
+		Color(0.92, 0.96, 0.92)
 	)

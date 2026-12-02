@@ -36,11 +36,13 @@ var foresight_show_post_contact_cue: bool = false
 var foresight_object_length_m: float = 0.28
 var foresight_allow_object_bounces: bool = false
 
+const DEFAULT_PREVIEW_POWER_MPS: float = 5.5
+
 # Current aiming state
 var aim_angle: float = -PI * 0.5 # Straight up the portrait table
 var spin_offset: Vector2 = Vector2.ZERO
 var cue_elevation_rad: float = 0.0
-var preview_power_mps: float = 5.5
+var preview_power_mps: float = DEFAULT_PREVIEW_POWER_MPS
 
 # Simulation & match state
 var table_bounds: Rect2 = BilliardsPhysics.get_default_table_bounds()
@@ -429,6 +431,11 @@ func set_preview_power(power_mps: float) -> void:
 	refresh_foresight()
 
 
+func reset_preview_power() -> void:
+	preview_power_mps = DEFAULT_PREVIEW_POWER_MPS
+	refresh_foresight()
+
+
 func set_cue_pull_ratio(ratio: float) -> void:
 	if _cue_stick != null:
 		_cue_stick.set_pull_ratio(ratio)
@@ -619,6 +626,7 @@ func _physics_process(delta: float) -> void:
 			respot_ball(0)
 		shot_completed.emit(summary)
 		_auto_save_game()
+		preview_power_mps = DEFAULT_PREVIEW_POWER_MPS
 		refresh_foresight()
 		queue_redraw()
 		if is_ai_turn():
@@ -930,13 +938,27 @@ func _draw() -> void:
 		_draw_rounded_rect(r_px, 8.0, Color(0.14, 0.17, 0.22, 0.96))
 		draw_rect(r_px, Color(0.98, 0.72, 0.22, 0.92), false, 3.0)
 
-	# 9. Ball-in-Hand boundary ring around cue ball
+	# 9. Ball-in-Hand corner triangles around cue ball (4 corners of a box, tips pointing inward)
 	if is_ball_in_hand:
 		var cue: BallState = _get_cue_ball()
 		if cue != null and not cue.is_pocketed:
 			var cue_px: Vector2 = meters_to_local(cue.position)
-			var ring_col := Color(0.22, 0.92, 0.52, 0.9) if _bih_position_valid else Color(0.96, 0.22, 0.22, 0.95)
-			draw_arc(cue_px, get_ball_radius_px() + 10.0, 0.0, TAU, 32, ring_col, 3.0, true)
+			var r_px: float = get_ball_radius_px()
+			var tri_col := Color(0.22, 0.92, 0.52, 0.92) if _bih_position_valid else Color(0.96, 0.22, 0.22, 0.95)
+			var tip_dist: float = r_px + 3.0
+			var base_dist: float = r_px + 18.0
+			var half_w: float = maxf(6.5, r_px * 0.28)
+			for corner_dir in [Vector2(-1.0, -1.0), Vector2(1.0, -1.0), Vector2(1.0, 1.0), Vector2(-1.0, 1.0)]:
+				var dir_n: Vector2 = (corner_dir as Vector2).normalized()
+				var perp := Vector2(-dir_n.y, dir_n.x)
+				var tip: Vector2 = cue_px + dir_n * tip_dist
+				var base_center: Vector2 = cue_px + dir_n * base_dist
+				var pts := PackedVector2Array([
+					tip,
+					base_center + perp * half_w,
+					base_center - perp * half_w,
+				])
+				draw_colored_polygon(pts, tri_col)
 
 
 func _draw_rounded_rect(rect: Rect2, radius: float, color: Color) -> void:

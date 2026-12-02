@@ -203,11 +203,12 @@ func _test_relative_drag_aiming(failures: Array[String]) -> void:
 	# 4. PowerPlunger direct-touch jump + relative drag
 	var hud = table.get_node("HUDLayer/HUD")
 	var plunger = hud.power_plunger
-	plunger.size = Vector2(114.0, 596.0) # track height = 596 - 96 = 500px
-	plunger._begin_pull(54.0 + 250.0) # midpoint -> 0.50 immediately
+	plunger.size = Vector2(114.0, 596.0)
+	var th: float = plunger._get_track_height()
+	plunger._begin_pull(plunger.BAR_TOP_PX + th * 0.50) # midpoint -> 0.50 immediately
 	if absf(plunger.pull_ratio - 0.50) > 0.01:
 		failures.append("PowerPlunger direct touch: expected pull_ratio 0.50, got %.3f." % plunger.pull_ratio)
-	plunger._update_pull(54.0 + 350.0) # +100px relative drag -> +0.20 => 0.70
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.70) # +0.20 relative drag => 0.70
 	if absf(plunger.pull_ratio - 0.70) > 0.01:
 		failures.append("PowerPlunger relative drag: expected pull_ratio 0.70, got %.3f." % plunger.pull_ratio)
 
@@ -337,14 +338,17 @@ func _test_header_footer_isolation_and_button_states(failures: Array[String]) ->
 	if hud.spin_widget.spin_offset != Vector2.ZERO or table.spin_offset != Vector2.ZERO:
 		failures.append("Spin reset: spin_offset must reset to Vector2.ZERO after shot_completed.")
 
-	# CueStick mirrors PowerPlunger pull_ratio
+	# CueStick mirrors PowerPlunger pull_ratio and returning to zero restores default prediction power
 	hud.power_plunger.size = Vector2(114.0, 596.0)
-	hud.power_plunger._begin_pull(54.0 + 375.0) # 0.75 pull
+	var track_h: float = hud.power_plunger._get_track_height()
+	hud.power_plunger._begin_pull(hud.power_plunger.BAR_TOP_PX + track_h * 0.75) # 0.75 pull
 	if absf(table._cue_stick.pull_ratio - 0.75) > 0.02:
 		failures.append("CueStick sync: expected pull_ratio ~0.75, got %.3f." % table._cue_stick.pull_ratio)
-	hud.power_plunger._update_pull(10.0) # Cancel zone -> resets cue stick
+	hud.power_plunger._update_pull(10.0) # Return to top (zero) -> resets cue stick & prediction power
 	if table._cue_stick.pull_ratio != 0.0:
-		failures.append("CueStick sync: expected pull_ratio 0.0 after plunger cancel.")
+		failures.append("CueStick sync: expected pull_ratio 0.0 after returning plunger to zero.")
+	if not is_equal_approx(table.preview_power_mps, Table.DEFAULT_PREVIEW_POWER_MPS):
+		failures.append("PowerPlunger zero: expected preview_power_mps %.2f after returning to zero, got %.2f." % [Table.DEFAULT_PREVIEW_POWER_MPS, table.preview_power_mps])
 
 	# Pocketed ball bounce animation scales duration with entry speed
 	var ball_node = table._ball_nodes[1]

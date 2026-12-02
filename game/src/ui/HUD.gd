@@ -297,6 +297,7 @@ func _on_strike_released(power_mps: float) -> void:
 func _on_strike_cancelled() -> void:
 	if _table != null:
 		_table.set_cue_pull_ratio(0.0)
+		_table.reset_preview_power()
 
 
 func _on_table_shot_started(_strike_vec: Vector2, _spin: Vector2) -> void:
