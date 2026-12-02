@@ -23,7 +23,7 @@ enum GameMode {
 	ARCADE_CAMPAIGN,
 }
 
-const RAIL_FRAME_WIDTH_M: float = 0.268
+const RAIL_FRAME_WIDTH_M: float = 0.228
 const POCKET_WELL_RADIUS_M: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 const CORNER_WELL_RECESS_M: float = BilliardsPhysics.CORNER_POCKET_RECESS
 const SIDE_WELL_RECESS_M: float = BilliardsPhysics.SIDE_POCKET_RECESS
