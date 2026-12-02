@@ -708,15 +708,32 @@ func _draw() -> void:
 	# 3. Uniform tournament teal-emerald felt bed (extending cleanly to cushion back perimeter)
 	draw_rect(cushion_rect, Color(0.07, 0.54, 0.42), true)
 
-	# 4. Recessed black pocket cutout wells aligned with the rail cutouts
+	# 4. Recessed black pocket cutout wells & leather pocket liners aligned with facing backs
 	var leather_rim := Color(0.10, 0.10, 0.11)
 	var well_black := Color(0.02, 0.025, 0.03)
+	var facings: PackedVector2Array = BilliardsPhysics.get_pocket_facings(table_bounds)
+	# Facing back-vertex index pairs per pocket (0=TL, 1=TR, 2=ML, 3=MR, 4=BL, 5=BR)
+	var pocket_back_pairs: Array = [
+		[1, 3], [5, 7], [9, 11], [13, 15], [17, 19], [21, 23]
+	]
 	for i in range(pockets.size()):
 		var p_px: Vector2 = meters_to_local(pockets[i])
 		var is_side: bool = (i == 2 or i == 3)
 		var well_r: float = pocket_r_px * (0.80 if is_side else 0.90)
 		if is_side:
 			well_r = minf(well_r, rail_frame_width_px * 0.52)
+		var b_pair: Array = pocket_back_pairs[i]
+		var back_a: Vector2 = meters_to_local(facings[b_pair[0]])
+		var back_b: Vector2 = meters_to_local(facings[b_pair[1]])
+		var back_mid: Vector2 = (back_a + back_b) * 0.5
+		var to_pocket: Vector2 = (p_px - back_mid).normalized()
+		var liner_poly := PackedVector2Array([
+			back_a,
+			back_b,
+			back_b + to_pocket * (well_r * 0.85),
+			back_a + to_pocket * (well_r * 0.85),
+		])
+		draw_colored_polygon(liner_poly, leather_rim)
 		draw_circle(p_px, well_r + 5.0, leather_rim)
 		draw_circle(p_px, well_r, well_black)
 
@@ -725,7 +742,6 @@ func _draw() -> void:
 	var cushion_top := Color(0.05, 0.44, 0.34)
 	var cushion_shadow := Color(0.02, 0.26, 0.20)
 	var cushion_highlight := Color(0.14, 0.62, 0.50, 0.85)
-	var facings: PackedVector2Array = BilliardsPhysics.get_pocket_facings(table_bounds)
 
 	# Facing index pairs from BilliardsPhysics.get_pocket_facings():
 	# 0: TL_top (nose=0, back=1)    1: TL_left (nose=2, back=3)

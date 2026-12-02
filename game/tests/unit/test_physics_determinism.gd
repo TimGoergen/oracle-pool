@@ -129,3 +129,14 @@ func _test_pocket_cutout_jaw_impacts(failures: Array[String]) -> void:
 			break
 	if events.rail_collisions.is_empty():
 		failures.append("Pocket cutout test: ball striking inside jaw knuckle did not register a jaw/rail impact.")
+
+	# 3. Regulation pocket facing angles: 142 deg (±1 deg) corner, 104 deg (±1 deg) side
+	var facings: PackedVector2Array = BilliardsPhysicsScript.get_pocket_facings(bounds)
+	var tl_top_facing: Vector2 = (facings[1] - facings[0]).normalized()
+	var corner_angle_deg: float = rad_to_deg(acos(clampf(tl_top_facing.dot(Vector2(1.0, 0.0)), -1.0, 1.0)))
+	if absf(corner_angle_deg - 142.0) > 1.0:
+		failures.append("Corner pocket cut angle expected 142 deg (±1), got %.2f deg." % corner_angle_deg)
+	var ml_top_facing: Vector2 = (facings[9] - facings[8]).normalized()
+	var side_angle_deg: float = rad_to_deg(acos(clampf(ml_top_facing.dot(Vector2(0.0, -1.0)), -1.0, 1.0)))
+	if absf(side_angle_deg - 104.0) > 1.0:
+		failures.append("Side pocket cut angle expected 104 deg (±1), got %.2f deg." % side_angle_deg)
