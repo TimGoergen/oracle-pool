@@ -6,8 +6,8 @@ extends RefCounted
 ##   +X = right, +Y = down, +Z = into the table plane (right-handed).
 ##   Ball-to-felt contact point relative to ball center is r = (0, 0, +BALL_RADIUS).
 
-# --- Core Physical Constants (SI Units) ---
-const BALL_RADIUS: float = 0.028575 # Standard pool ball radius (m) ~57.15mm diameter
+# --- Core Physical Constants (SI Units, 2x arcade-scaled ball radius for mobile readability) ---
+const BALL_RADIUS: float = 0.061 # Arcade-scaled ball radius (m) ~122mm dia for mobile visibility
 const BALL_DIAMETER: float = BALL_RADIUS * 2.0
 const BALL_MASS: float = 0.170 # Standard pool ball mass (kg)
 const GRAVITY: float = 9.80665 # Gravitational acceleration (m/s^2)
@@ -25,10 +25,17 @@ const SUB_STEPS: int = 8
 const FRAME_DELTA: float = 1.0 / 60.0
 const DELTA_TIME: float = FRAME_DELTA / float(SUB_STEPS) # 1/480s ~= 0.00208333s
 
-# --- Standard 9-Foot Portrait Table Dimensions (Meters) ---
+# --- Standard 9-Foot Portrait Table Dimensions & Pocket Cutout Geometry (Meters) ---
 const DEFAULT_TABLE_WIDTH: float = 1.27
 const DEFAULT_TABLE_HEIGHT: float = 2.54
-const DEFAULT_POCKET_RADIUS: float = 0.058
+const DEFAULT_POCKET_RADIUS: float = 0.097 # Uniform circular pocket well radius (~1.59x ball diam across)
+const CORNER_JAW_OFFSET: float = 0.146   # Point-to-point corner mouth = 0.146*sqrt(2) = 0.206m (~1.69x ball diam)
+const SIDE_JAW_OFFSET: float = 0.113     # Point-to-point side mouth = 2*0.113 = 0.226m (~1.85x ball diam)
+const POCKET_FACING_DEPTH: float = 0.078 # Straight angled cushion depth back to pocket well rim (~0.64x ball diam)
+const CORNER_POCKET_RECESS: float = 0.045
+const SIDE_POCKET_RECESS: float = 0.104
+const CORNER_FACING_ANGLE_DEG: float = 142.0 # Standard regulation corner pocket cut angle
+const SIDE_FACING_ANGLE_DEG: float = 104.0   # Standard regulation side pocket cut angle
 
 const VELOCITY_EPSILON: float = 0.0005
 const SPIN_EPSILON: float = 0.001
@@ -42,6 +49,8 @@ const _ALPHA_Z_MAG: float = 2.5 * (MU_SPINNER * GRAVITY / BALL_RADIUS)
 const _INV_BALL_RADIUS: float = 1.0 / BALL_RADIUS
 const _VEL_EPS_SQ: float = VELOCITY_EPSILON * VELOCITY_EPSILON
 const _MIN_DIST_SQ: float = BALL_DIAMETER * BALL_DIAMETER
+# Broad-phase swept collision reject radius: diam + max travel per 480Hz sub-step (~12.5 m/s * dt = 0.026m)
+const _SWEPT_BROAD_SQ: float = (BALL_DIAMETER + 0.035) * (BALL_DIAMETER + 0.035)
 
 
 class StepEvents extends RefCounted:
@@ -61,13 +70,57 @@ static func get_default_pockets(bounds: Rect2) -> PackedVector2Array:
 	var y1: float = bounds.end.y
 	var ym: float = (y0 + y1) * 0.5
 	return PackedVector2Array([
-		Vector2(x0, y0), # 0: Top-Left
-		Vector2(x1, y0), # 1: Top-Right
-		Vector2(x0, ym), # 2: Mid-Left
-		Vector2(x1, ym), # 3: Mid-Right
-		Vector2(x0, y1), # 4: Bottom-Left
-		Vector2(x1, y1), # 5: Bottom-Right
+		Vector2(x0 - CORNER_POCKET_RECESS, y0 - CORNER_POCKET_RECESS), # 0: Top-Left
+		Vector2(x1 + CORNER_POCKET_RECESS, y0 - CORNER_POCKET_RECESS), # 1: Top-Right
+		Vector2(x0 - SIDE_POCKET_RECESS, ym),                          # 2: Mid-Left
+		Vector2(x1 + SIDE_POCKET_RECESS, ym),                          # 3: Mid-Right
+		Vector2(x0 - CORNER_POCKET_RECESS, y1 + CORNER_POCKET_RECESS), # 4: Bottom-Left
+		Vector2(x1 + CORNER_POCKET_RECESS, y1 + CORNER_POCKET_RECESS), # 5: Bottom-Right
 	])
+
+
+static var _cached_facing_bounds: Rect2 = Rect2()
+static var _cached_facings: PackedVector2Array = PackedVector2Array() # Pairs (a0, b0, a1, b1, ...)
+
+
+## Returns 12 straight angled pocket-facing wall segments (24 Vector2 endpoints: 2 per pocket)
+## running directly from the main rail edge back along the sides of each pocket cutout.
+static func get_pocket_facings(bounds: Rect2) -> PackedVector2Array:
+	if bounds == _cached_facing_bounds and not _cached_facings.is_empty():
+		return _cached_facings
+	var x0: float = bounds.position.x
+	var x1: float = bounds.end.x
+	var y0: float = bounds.position.y
+	var y1: float = bounds.end.y
+	var ym: float = (y0 + y1) * 0.5
+	var cj: float = CORNER_JAW_OFFSET
+	var sj: float = SIDE_JAW_OFFSET
+	var d: float = POCKET_FACING_DEPTH
+	var corner_back: float = cj - d / tan(deg_to_rad(180.0 - CORNER_FACING_ANGLE_DEG))
+	var side_back: float = sj - d * tan(deg_to_rad(SIDE_FACING_ANGLE_DEG - 90.0))
+
+	_cached_facing_bounds = bounds
+	_cached_facings = PackedVector2Array([
+		# Top-Left corner pocket angled facings
+		Vector2(x0 + cj, y0), Vector2(x0 + corner_back, y0 - d),
+		Vector2(x0, y0 + cj), Vector2(x0 - d, y0 + corner_back),
+		# Top-Right corner pocket angled facings
+		Vector2(x1 - cj, y0), Vector2(x1 - corner_back, y0 - d),
+		Vector2(x1, y0 + cj), Vector2(x1 + d, y0 + corner_back),
+		# Mid-Left side pocket angled facings
+		Vector2(x0, ym - sj), Vector2(x0 - d, ym - side_back),
+		Vector2(x0, ym + sj), Vector2(x0 - d, ym + side_back),
+		# Mid-Right side pocket angled facings
+		Vector2(x1, ym - sj), Vector2(x1 + d, ym - side_back),
+		Vector2(x1, ym + sj), Vector2(x1 + d, ym + side_back),
+		# Bottom-Left corner pocket angled facings
+		Vector2(x0 + cj, y1), Vector2(x0 + corner_back, y1 + d),
+		Vector2(x0, y1 - cj), Vector2(x0 - d, y1 - corner_back),
+		# Bottom-Right corner pocket angled facings
+		Vector2(x1 - cj, y1), Vector2(x1 - corner_back, y1 + d),
+		Vector2(x1, y1 - cj), Vector2(x1 + d, y1 - corner_back),
+	])
+	return _cached_facings
 
 
 ## Applies a cue strike impulse and 3D spin (Vibrio) to the cue ball.
@@ -122,10 +175,11 @@ static func step_simulation(
 	table_bounds: Rect2,
 	pockets: PackedVector2Array = PackedVector2Array(),
 	pocket_radius: float = DEFAULT_POCKET_RADIUS,
-	events: StepEvents = null
+	events: StepEvents = null,
+	obstacles: Array[Rect2] = []
 ) -> void:
 	for _step in range(SUB_STEPS):
-		step_substep(balls, table_bounds, DELTA_TIME, pockets, pocket_radius, events)
+		step_substep(balls, table_bounds, DELTA_TIME, pockets, pocket_radius, events, true, obstacles)
 
 
 ## Advances the simulation by a single fixed sub-step `dt`.
@@ -138,21 +192,27 @@ static func step_substep(
 	pockets: PackedVector2Array = PackedVector2Array(),
 	pocket_radius: float = DEFAULT_POCKET_RADIUS,
 	events: StepEvents = null,
-	integrate_orientation: bool = true
+	integrate_orientation: bool = true,
+	obstacles: Array[Rect2] = []
 ) -> void:
 	var ball_count: int = balls.size()
 	var has_pockets: bool = pockets.size() > 0
+	var has_obstacles: bool = not obstacles.is_empty()
 	var min_x: float = table_bounds.position.x + BALL_RADIUS
 	var max_x: float = table_bounds.end.x - BALL_RADIUS
 	var min_y: float = table_bounds.position.y + BALL_RADIUS
 	var max_y: float = table_bounds.end.y - BALL_RADIUS
 	var min_dist_sq: float = BALL_DIAMETER * BALL_DIAMETER
 
-	var pocket_margin: float = pocket_radius + BALL_RADIUS
+	var pocket_margin: float = maxf(BALL_RADIUS + 0.022, pocket_radius - CORNER_POCKET_RECESS + 0.005)
 	var p_min_x: float = table_bounds.position.x + pocket_margin
 	var p_max_x: float = table_bounds.end.x - pocket_margin
 	var p_min_y: float = table_bounds.position.y + pocket_margin
 	var p_max_y: float = table_bounds.end.y - pocket_margin
+	var mid_y: float = (table_bounds.position.y + table_bounds.end.y) * 0.5
+	var facings: PackedVector2Array = get_pocket_facings(table_bounds) if has_pockets else PackedVector2Array()
+	var facing_pair_count: int = facings.size() >> 1
+	var ball_r_sq: float = BALL_RADIUS * BALL_RADIUS
 
 	# 1. Surface friction dynamics (inlined hot path)
 	for i in range(ball_count):
@@ -218,7 +278,7 @@ static func step_substep(
 		ball.velocity = vel
 		ball.angular_velocity = ang
 
-	# 2. Ball-to-Ball collisions (skip stationary-stationary pairs)
+	# 2. Continuous Swept Ball-to-Ball collisions (exact TOI prevents thin-cut angle jumps)
 	for i in range(ball_count):
 		var b1: BallState = balls[i]
 		if not b1.is_active or b1.is_pocketed:
@@ -232,9 +292,11 @@ static func step_substep(
 			if not b1_moving and b2.velocity == Vector2.ZERO:
 				continue
 			var delta: Vector2 = b2.position - p1
-			if delta.x * delta.x + delta.y * delta.y < _MIN_DIST_SQ:
-				_resolve_ball_collision_pair(b1, b2, delta, events)
-				p1 = b1.position
+			var dsq: float = delta.x * delta.x + delta.y * delta.y
+			if dsq < _SWEPT_BROAD_SQ:
+				if _resolve_ball_collision_swept(b1, b2, delta, dsq, dt, events):
+					p1 = b1.position
+					b1_moving = b1.velocity != Vector2.ZERO
 
 	# 3. Pocket checks & Cushion / Rail collisions + 4. Position & Orientation integration
 	for i in range(ball_count):
@@ -244,21 +306,72 @@ static func step_substep(
 		var vel: Vector2 = ball.velocity
 		if vel != Vector2.ZERO:
 			var p: Vector2 = ball.position
-			if has_pockets and (p.x < p_min_x or p.x > p_max_x or p.y < p_min_y or p.y > p_max_y):
-				if _check_pockets(ball, pockets, pocket_radius, events):
+			if p.x < p_min_x or p.x > p_max_x or p.y < p_min_y or p.y > p_max_y:
+				if has_pockets and _check_pockets(ball, pockets, pocket_radius, events):
 					continue
-			if p.x < min_x:
-				ball.position.x = min_x
-				_apply_rail_impulse(ball, Vector2.RIGHT, events)
-			elif p.x > max_x:
-				ball.position.x = max_x
-				_apply_rail_impulse(ball, Vector2.LEFT, events)
-			if p.y < min_y:
-				ball.position.y = min_y
-				_apply_rail_impulse(ball, Vector2.DOWN, events)
-			elif p.y > max_y:
-				ball.position.y = max_y
-				_apply_rail_impulse(ball, Vector2.UP, events)
+
+				if has_pockets:
+					# Solid cushion rails with real pocket cutout openings + rounded jaw knuckles
+					var in_side_rail: bool = (
+						(p.y >= table_bounds.position.y + CORNER_JAW_OFFSET and p.y <= mid_y - SIDE_JAW_OFFSET)
+						or (p.y >= mid_y + SIDE_JAW_OFFSET and p.y <= table_bounds.end.y - CORNER_JAW_OFFSET)
+					)
+					var in_end_rail: bool = (
+						p.x >= table_bounds.position.x + CORNER_JAW_OFFSET
+						and p.x <= table_bounds.end.x - CORNER_JAW_OFFSET
+					)
+
+					if in_side_rail:
+						if p.x < min_x:
+							ball.position.x = min_x
+							_apply_rail_impulse(ball, Vector2.RIGHT, events)
+						elif p.x > max_x:
+							ball.position.x = max_x
+							_apply_rail_impulse(ball, Vector2.LEFT, events)
+
+					if in_end_rail:
+						if p.y < min_y:
+							ball.position.y = min_y
+							_apply_rail_impulse(ball, Vector2.DOWN, events)
+						elif p.y > max_y:
+							ball.position.y = max_y
+							_apply_rail_impulse(ball, Vector2.UP, events)
+
+					# Collide with straight angled pocket-facing walls when inside a pocket mouth zone
+					if not in_side_rail or not in_end_rail:
+						for f_idx in range(facing_pair_count):
+							var a: Vector2 = facings[f_idx * 2]
+							var b: Vector2 = facings[f_idx * 2 + 1]
+							var ab: Vector2 = b - a
+							var ab_sq: float = ab.x * ab.x + ab.y * ab.y
+							var t: float = clampf(((ball.position.x - a.x) * ab.x + (ball.position.y - a.y) * ab.y) / ab_sq, 0.0, 1.0)
+							var cx: float = a.x + ab.x * t
+							var cy: float = a.y + ab.y * t
+							var fdx: float = ball.position.x - cx
+							var fdy: float = ball.position.y - cy
+							var fdsq: float = fdx * fdx + fdy * fdy
+							if fdsq < ball_r_sq:
+								var fdist: float = sqrt(fdsq)
+								var fn: Vector2 = Vector2(fdx / fdist, fdy / fdist) if fdist > 1e-8 else Vector2.RIGHT
+								ball.position = Vector2(cx + fn.x * BALL_RADIUS, cy + fn.y * BALL_RADIUS)
+								_apply_rail_impulse(ball, fn, events)
+				else:
+					# No pockets (bare rectangular physics test table)
+					if p.x < min_x:
+						ball.position.x = min_x
+						_apply_rail_impulse(ball, Vector2.RIGHT, events)
+					elif p.x > max_x:
+						ball.position.x = max_x
+						_apply_rail_impulse(ball, Vector2.LEFT, events)
+					if p.y < min_y:
+						ball.position.y = min_y
+						_apply_rail_impulse(ball, Vector2.DOWN, events)
+					elif p.y > max_y:
+						ball.position.y = max_y
+						_apply_rail_impulse(ball, Vector2.UP, events)
+
+			if has_obstacles:
+				_resolve_obstacle_collisions(ball, obstacles, events)
 
 			ball.position += ball.velocity * dt
 
@@ -345,39 +458,98 @@ static func _integrate_ball_friction(ball: BallState, dt: float) -> void:
 	ball.angular_velocity = ang
 
 
-static func _resolve_ball_collision_pair(
+static func _resolve_ball_collision_swept(
 	b1: BallState,
 	b2: BallState,
 	delta: Vector2,
+	dsq: float,
+	dt: float,
 	events: StepEvents
-) -> void:
-	var dist: float = delta.length()
-	var normal: Vector2 = delta / dist if dist > 1e-8 else Vector2.RIGHT
+) -> bool:
+	var v1: Vector2 = b1.velocity
+	var v2: Vector2 = b2.velocity
+	var rv: Vector2 = v2 - v1
 
-	# Separate positional overlap symmetrically
-	var overlap: float = BALL_DIAMETER - dist
-	var correction: Vector2 = normal * (overlap * 0.5)
-	b1.position -= correction
-	b2.position += correction
+	# Case A: Already overlapping at start of sub-step
+	if dsq < _MIN_DIST_SQ:
+		var dist: float = sqrt(dsq)
+		var normal: Vector2 = delta / dist if dist > 1e-8 else Vector2.RIGHT
+		var overlap: float = BALL_DIAMETER - dist
+		var correction: Vector2 = normal * (overlap * 0.5)
+		b1.position -= correction
+		b2.position += correction
 
-	# Relative velocity along collision normal
-	var vel_along_normal: float = (b2.velocity - b1.velocity).dot(normal)
-	if vel_along_normal >= 0.0:
-		return
+		var vel_n: float = rv.dot(normal)
+		if vel_n >= 0.0:
+			return false
 
-	# Equal-mass normal impulse (per unit mass)
-	var j_n: float = -(1.0 + BALL_RESTITUTION) * 0.5 * vel_along_normal
+		var j_n: float = -(1.0 + BALL_RESTITUTION) * 0.5 * vel_n
+		var impulse: Vector2 = normal * j_n
+		b1.velocity -= impulse
+		b2.velocity += impulse
+		if events != null:
+			events.ball_collisions.append({
+				"a": b1.id,
+				"b": b2.id,
+				"pos": (b1.position + b2.position) * 0.5,
+				"contact_a": b1.position,
+				"contact_b": b2.position,
+				"speed": -vel_n,
+			})
+		return true
+
+	# Case B: Swept continuous time-of-impact t_hit in [0, dt]
+	# Solve |delta + rv * t|^2 = BALL_DIAMETER^2
+	var b_dot: float = delta.x * rv.x + delta.y * rv.y
+	if b_dot >= 0.0:
+		return false # Separating
+
+	var a_dot: float = rv.x * rv.x + rv.y * rv.y
+	if a_dot < 1e-12:
+		return false
+
+	var c_val: float = dsq - _MIN_DIST_SQ
+	var disc: float = b_dot * b_dot - a_dot * c_val
+	if disc < 0.0:
+		return false
+
+	var t_hit: float = (-b_dot - sqrt(disc)) / a_dot
+	if t_hit < 0.0 or t_hit > dt:
+		return false
+
+	# Exact contact positions at t_hit
+	var p1_hit: Vector2 = b1.position + v1 * t_hit
+	var p2_hit: Vector2 = b2.position + v2 * t_hit
+	var hit_delta: Vector2 = p2_hit - p1_hit
+	var hit_dist: float = hit_delta.length()
+	var normal: Vector2 = hit_delta / hit_dist if hit_dist > 1e-8 else Vector2.RIGHT
+
+	var vel_n: float = rv.dot(normal)
+	if vel_n >= 0.0:
+		return false
+
+	var j_n: float = -(1.0 + BALL_RESTITUTION) * 0.5 * vel_n
 	var impulse: Vector2 = normal * j_n
-	b1.velocity -= impulse
-	b2.velocity += impulse
+	var new_v1: Vector2 = v1 - impulse
+	var new_v2: Vector2 = v2 + impulse
+	b1.velocity = new_v1
+	b2.velocity = new_v2
+
+	# Rewind base position by new_v * t_hit so end-of-substep (pos += new_v * dt)
+	# lands at the exact continuous position p_hit + new_v * (dt - t_hit)
+	b1.position = p1_hit - new_v1 * t_hit
+	b2.position = p2_hit - new_v2 * t_hit
 
 	if events != null:
 		events.ball_collisions.append({
 			"a": b1.id,
 			"b": b2.id,
-			"pos": (b1.position + b2.position) * 0.5,
-			"speed": -vel_along_normal,
+			"pos": (p1_hit + p2_hit) * 0.5,
+			"contact_a": p1_hit,
+			"contact_b": p2_hit,
+			"speed": -vel_n,
 		})
+	return true
 
 
 static func _resolve_rail_collisions(ball: BallState, bounds: Rect2, events: StepEvents) -> void:
@@ -399,6 +571,27 @@ static func _resolve_rail_collisions(ball: BallState, bounds: Rect2, events: Ste
 	elif ball.position.y > max_y:
 		ball.position.y = max_y
 		_apply_rail_impulse(ball, Vector2.UP, events)
+
+
+static func _resolve_obstacle_collisions(ball: BallState, obstacles: Array[Rect2], events: StepEvents) -> void:
+	for rect in obstacles:
+		var closest_x: float = clampf(ball.position.x, rect.position.x, rect.end.x)
+		var closest_y: float = clampf(ball.position.y, rect.position.y, rect.end.y)
+		var dx: float = ball.position.x - closest_x
+		var dy: float = ball.position.y - closest_y
+		var dist_sq: float = dx * dx + dy * dy
+		if dist_sq < BALL_RADIUS * BALL_RADIUS:
+			var normal: Vector2
+			var overlap: float
+			if dist_sq > 1e-10:
+				var dist: float = sqrt(dist_sq)
+				normal = Vector2(dx / dist, dy / dist)
+				overlap = BALL_RADIUS - dist
+			else:
+				normal = Vector2.UP
+				overlap = BALL_RADIUS
+			ball.position += normal * overlap
+			_apply_rail_impulse(ball, normal, events)
 
 
 static func _apply_rail_impulse(ball: BallState, normal: Vector2, events: StepEvents) -> void:
@@ -443,6 +636,7 @@ static func _check_pockets(
 	var r_sq: float = pocket_radius * pocket_radius
 	for i in range(pockets.size()):
 		if ball.position.distance_squared_to(pockets[i]) <= r_sq:
+			var entry_vel: Vector2 = ball.velocity
 			ball.is_pocketed = true
 			ball.pocketed_in_id = i
 			ball.reset_motion()
@@ -450,6 +644,7 @@ static func _check_pockets(
 				events.pocketed_balls.append({
 					"ball": ball.id,
 					"pocket_id": i,
+					"velocity": entry_vel,
 				})
 			return true
 	return false

@@ -1,0 +1,129 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/ui/StartScreen.gd" id="1_start"]
+[ext_resource type="Texture2D" path="res://art references/Neon Oracle Pool in Deep Space.png" id="2_bg"]
+[ext_resource type="Texture2D" path="res://src/ui/settings_rack_cues.svg" id="3_settings_icon"]
+[ext_resource type="Script" path="res://src/ui/SettingsPanel.gd" id="4_settings"]
+
+[node name="StartScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_start")
+
+[node name="BackgroundRect" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_bg")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="BottomThird" type="Control" parent="."]
+layout_mode = 1
+anchor_top = 0.66
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="BottomScrim" type="ColorRect" parent="BottomThird"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.02, 0.04, 0.08, 0.45)
+
+[node name="BottomMargin" type="MarginContainer" parent="BottomThird"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 72
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 72
+theme_override_constants/margin_bottom = 64
+
+[node name="ButtonStack" type="VBoxContainer" parent="BottomThird/BottomMargin"]
+layout_mode = 2
+theme_override_constants/separation = 22
+alignment = 1
+
+[node name="ContinueButton" type="Button" parent="BottomThird/BottomMargin/ButtonStack"]
+custom_minimum_size = Vector2(0, 112)
+layout_mode = 2
+focus_mode = 0
+text = "CONTINUE"
+
+[node name="ActionRow" type="HBoxContainer" parent="BottomThird/BottomMargin/ButtonStack"]
+layout_mode = 2
+theme_override_constants/separation = 20
+
+[node name="StartButton" type="Button" parent="BottomThird/BottomMargin/ButtonStack/ActionRow"]
+custom_minimum_size = Vector2(0, 116)
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "START"
+
+[node name="SettingsButton" type="Button" parent="BottomThird/BottomMargin/ButtonStack/ActionRow"]
+custom_minimum_size = Vector2(140, 116)
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+icon = ExtResource("3_settings_icon")
+icon_alignment = 1
+expand_icon = true
+
+[node name="ModalBackdrop" type="ColorRect" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.02, 0.04, 0.07, 0.68)
+
+[node name="ModeDialog" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -480.0
+offset_top = -360.0
+offset_right = 480.0
+offset_bottom = 360.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="SettingsPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -480.0
+offset_top = -240.0
+offset_right = 480.0
+offset_bottom = 240.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("4_settings")

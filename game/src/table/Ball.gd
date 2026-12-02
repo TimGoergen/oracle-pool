@@ -35,6 +35,18 @@ static var _quad_texture: ImageTexture = null
 @onready var _sprite: Sprite2D = $Sprite
 var _shader_mat: ShaderMaterial = null
 
+# Pocket bounce & roll-under animation state
+var _pocket_anim_active: bool = false
+var _pocket_anim_elapsed: float = 0.0
+var _pocket_bounce_dur: float = 0.30
+var _pocket_roll_dur: float = 0.24
+var _pocket_bounce_count: float = 3.0
+var _pocket_entry_px: Vector2 = Vector2.ZERO
+var _pocket_center_px: Vector2 = Vector2.ZERO
+var _pocket_dir: Vector2 = Vector2.UP
+var _roll_under_dir: Vector2 = Vector2.DOWN
+var _pocket_amp_px: float = 12.0
+
 
 func _ready() -> void:
 	_setup_visuals()
@@ -45,6 +57,74 @@ func setup(p_ball_id: int, p_radius_px: float) -> void:
 	ball_radius_px = p_radius_px
 	if is_node_ready():
 		_setup_visuals()
+
+
+func cancel_pocket_animation() -> void:
+	_pocket_anim_active = false
+	_pocket_anim_elapsed = 0.0
+	scale = Vector2.ONE
+	modulate = Color.WHITE
+
+
+func play_pocket_animation(
+	entry_pos_px: Vector2,
+	pocket_center_px: Vector2,
+	entry_vel_m: Vector2,
+	pocket_radius_px: float,
+	table_center_px: Vector2 = Vector2.ZERO
+) -> void:
+	_pocket_anim_active = true
+	_pocket_anim_elapsed = 0.0
+	_pocket_entry_px = entry_pos_px
+	_pocket_center_px = pocket_center_px
+	position = entry_pos_px
+
+	var speed: float = entry_vel_m.length()
+	var speed_norm: float = clampf(speed / 7.5, 0.15, 1.0)
+	_pocket_dir = entry_vel_m / speed if speed > 0.05 else (pocket_center_px - entry_pos_px).normalized()
+	if _pocket_dir == Vector2.ZERO:
+		_pocket_dir = Vector2.UP
+
+	var to_center: Vector2 = table_center_px - pocket_center_px
+	_roll_under_dir = to_center.normalized() if to_center.length_squared() > 1.0 else -_pocket_dir
+
+	_pocket_bounce_dur = lerpf(0.18, 0.44, speed_norm)
+	_pocket_roll_dur = 0.26
+	_pocket_bounce_count = lerpf(1.5, 4.0, speed_norm)
+	_pocket_amp_px = maxf(4.0, (pocket_radius_px - ball_radius_px * 0.35) * lerpf(0.45, 1.05, speed_norm))
+
+	visible = true
+	scale = Vector2.ONE
+	modulate = Color.WHITE
+
+
+func _process(delta: float) -> void:
+	if not _pocket_anim_active:
+		return
+
+	_pocket_anim_elapsed += delta
+	if _pocket_anim_elapsed < _pocket_bounce_dur:
+		# Phase 1: Fall smoothly from entry_pos_px into the pocket well without jumping
+		var t: float = _pocket_anim_elapsed / _pocket_bounce_dur
+		var ease_in: float = 1.0 - (1.0 - t) * (1.0 - t)
+		var decay: float = exp(-3.4 * t)
+		var cup_bounce: float = sin(t * PI * _pocket_bounce_count) * _pocket_amp_px * 0.45 * decay
+		var perp := Vector2(-_pocket_dir.y, _pocket_dir.x)
+		var rattle: float = sin(t * TAU * _pocket_bounce_count * 0.65) * _pocket_amp_px * 0.14 * decay
+		position = _pocket_entry_px.lerp(_pocket_center_px, ease_in) + _pocket_dir * cup_bounce + perp * rattle
+		scale = Vector2.ONE
+		modulate = Color.WHITE.lerp(Color(0.58, 0.58, 0.58, 1.0), ease_in)
+	else:
+		# Phase 2: Roll under the table top toward the center of the table
+		var rt: float = (_pocket_anim_elapsed - _pocket_bounce_dur) / _pocket_roll_dur
+		if rt >= 1.0:
+			cancel_pocket_animation()
+			visible = false
+			return
+		var ease_t: float = rt * rt
+		position = _pocket_center_px + _roll_under_dir * (_pocket_amp_px * 1.8 * ease_t)
+		scale = Vector2.ONE
+		modulate = Color(0.58, 0.58, 0.58, 1.0).lerp(Color(0.08, 0.08, 0.08, 0.0), ease_t)
 
 
 func _setup_visuals() -> void:
@@ -66,11 +146,14 @@ func _setup_visuals() -> void:
 
 
 func _draw() -> void:
-	# Soft offset contact shadow beneath the ball
-	draw_circle(Vector2(2.5, 4.0), ball_radius_px * 0.96, Color(0.0, 0.0, 0.0, 0.34))
+	# Soft, faint grounded table shadow beneath the ball
+	draw_circle(Vector2(3.5, 5.5), ball_radius_px * 1.05, Color(0.0, 0.0, 0.0, 0.13))
+	draw_circle(Vector2(2.5, 4.0), ball_radius_px * 0.94, Color(0.0, 0.0, 0.0, 0.22))
 
 
 func sync_from_state(state: BallState, meters_to_local: Callable) -> void:
+	if _pocket_anim_active:
+		return
 	var is_shown: bool = state.is_active and not state.is_pocketed
 	visible = is_shown
 	if not is_shown:

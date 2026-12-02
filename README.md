@@ -20,4 +20,4 @@ Exit code `0` indicates all headless unit tests and the project boot check passe
 - [x] **Milestone 2:** Synchronous Lookahead Predictor & 2.5D Table Rendering
 - [x] **Milestone 3:** Portrait Touch Control HUD & Upgrade System
 - [x] **Milestone 4:** Rule Engine State Machines (8-Ball / 9-Ball) & AI System
-- [ ] **Milestone 5:** Arcade Stage Progression & Mobile Polish
+- [x] **Milestone 5:** Arcade Stage Progression & Mobile Polish

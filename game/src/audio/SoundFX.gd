@@ -1,0 +1,184 @@
+class_name SoundFX
+extends Node
+
+## Procedural billiards sound effects & proportional haptic feedback manager (Milestone 5).
+## Synthesizes lightweight 16-bit PCM AudioStreamWAV samples at startup so the app ships
+## with crisp ceramic clacks, cushion thuds, cue strikes, pocket drops, and victory chimes
+## with zero external audio asset dependencies.
+
+const SAMPLE_RATE: int = 22050
+const POOL_SIZE: int = 6
+
+static var _sample_cache: Dictionary = {} # String -> AudioStreamWAV
+
+var muted: bool = false
+var volume_linear: float = 1.0
+var trigger_log: Array[Dictionary] = [] # Audit log for automated verification
+
+var _players: Array[AudioStreamPlayer] = []
+var _next_player_idx: int = 0
+
+
+func _ready() -> void:
+	_ensure_samples_built()
+	for _i in range(POOL_SIZE):
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		_players.append(p)
+
+
+func play_cue_strike(speed_mps: float) -> void:
+	var intensity: float = clampf(speed_mps / 10.0, 0.15, 1.0)
+	var haptic_ms: int = int(roundf(lerpf(8.0, 26.0, intensity)))
+	_trigger("cue_strike", lerpf(-16.0, -2.0, intensity), lerpf(0.92, 1.12, intensity), haptic_ms)
+
+
+func play_ball_collision(speed_mps: float) -> void:
+	var intensity: float = clampf(speed_mps / 8.0, 0.1, 1.0)
+	var haptic_ms: int = int(roundf(lerpf(4.0, 18.0, intensity)))
+	_trigger("ball_clack", lerpf(-20.0, -1.0, intensity), lerpf(0.94, 1.08, intensity), haptic_ms)
+
+
+func play_rail_impact(speed_mps: float) -> void:
+	var intensity: float = clampf(speed_mps / 8.0, 0.1, 1.0)
+	var haptic_ms: int = int(roundf(lerpf(4.0, 14.0, intensity)))
+	_trigger("rail_thud", lerpf(-22.0, -4.0, intensity), lerpf(0.88, 1.06, intensity), haptic_ms)
+
+
+func play_pocket_drop() -> void:
+	_trigger("pocket_drop", -3.0, 1.0, 22)
+
+
+func play_win_chime() -> void:
+	_trigger("win_chime", -4.0, 1.0, 35)
+
+
+func set_volume_linear(val: float) -> void:
+	volume_linear = clampf(val, 0.0, 1.0)
+
+
+func _trigger(cue_name: String, volume_db: float, pitch_scale: float, haptic_ms: int) -> void:
+	_ensure_samples_built()
+	var effective_db: float = volume_db + linear_to_db(maxf(volume_linear, 0.001))
+	trigger_log.append({
+		"cue": cue_name,
+		"volume_db": effective_db,
+		"pitch_scale": pitch_scale,
+		"haptic_ms": haptic_ms,
+	})
+	if trigger_log.size() > 64:
+		trigger_log.remove_at(0)
+
+	if muted or volume_linear <= 0.005:
+		return
+
+	if DisplayServer.get_name() != "headless":
+		if haptic_ms > 0:
+			Input.vibrate_handheld(haptic_ms)
+		if not _players.is_empty() and _sample_cache.has(cue_name):
+			var player: AudioStreamPlayer = _players[_next_player_idx]
+			_next_player_idx = (_next_player_idx + 1) % _players.size()
+			player.stream = _sample_cache[cue_name]
+			player.volume_db = effective_db
+			player.pitch_scale = pitch_scale
+			player.play()
+
+
+static func get_sample(cue_name: String) -> AudioStreamWAV:
+	_ensure_samples_built()
+	return _sample_cache.get(cue_name, null)
+
+
+static func _ensure_samples_built() -> void:
+	if not _sample_cache.is_empty():
+		return
+	_sample_cache["cue_strike"] = _synth_cue_strike()
+	_sample_cache["ball_clack"] = _synth_ball_clack()
+	_sample_cache["rail_thud"] = _synth_rail_thud()
+	_sample_cache["pocket_drop"] = _synth_pocket_drop()
+	_sample_cache["win_chime"] = _synth_win_chime()
+
+
+static func _make_wav(pcm: PackedByteArray) -> AudioStreamWAV:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.stereo = false
+	wav.data = pcm
+	return wav
+
+
+static func _write_i16(buf: PackedByteArray, idx: int, sample: float) -> void:
+	var clamped: int = clampi(int(roundf(sample * 32767.0)), -32768, 32767)
+	buf[idx * 2] = clamped & 0xFF
+	buf[idx * 2 + 1] = (clamped >> 8) & 0xFF
+
+
+static func _synth_cue_strike() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.08)
+	var pcm := PackedByteArray()
+	pcm.resize(count * 2)
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var env: float = exp(-t * 58.0)
+		var body: float = sin(TAU * 220.0 * t) * 0.65 + sin(TAU * 980.0 * t) * 0.35 * exp(-t * 95.0)
+		_write_i16(pcm, i, body * env)
+	return _make_wav(pcm)
+
+
+static func _synth_ball_clack() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.045)
+	var pcm := PackedByteArray()
+	pcm.resize(count * 2)
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var env: float = exp(-t * 145.0)
+		var s: float = (
+			sin(TAU * 2850.0 * t) * 0.55
+			+ sin(TAU * 5420.0 * t) * 0.35
+			+ sin(TAU * 1350.0 * t) * 0.25
+		)
+		_write_i16(pcm, i, s * env)
+	return _make_wav(pcm)
+
+
+static func _synth_rail_thud() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.09)
+	var pcm := PackedByteArray()
+	pcm.resize(count * 2)
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var env: float = exp(-t * 42.0)
+		var s: float = sin(TAU * 125.0 * t) * 0.8 + sin(TAU * 260.0 * t) * 0.25 * exp(-t * 80.0)
+		_write_i16(pcm, i, s * env)
+	return _make_wav(pcm)
+
+
+static func _synth_pocket_drop() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.22)
+	var pcm := PackedByteArray()
+	pcm.resize(count * 2)
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var tap1: float = sin(TAU * 190.0 * t) * exp(-t * 36.0) * 0.65
+		var t2: float = maxf(0.0, t - 0.075)
+		var tap2: float = (sin(TAU * 150.0 * t2) * exp(-t2 * 32.0) * 0.75) if t >= 0.075 else 0.0
+		_write_i16(pcm, i, tap1 + tap2)
+	return _make_wav(pcm)
+
+
+static func _synth_win_chime() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.42)
+	var pcm := PackedByteArray()
+	pcm.resize(count * 2)
+	var notes: Array[float] = [523.25, 659.25, 783.99] # C5, E5, G5
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var s: float = 0.0
+		for n_idx in range(notes.size()):
+			var onset: float = float(n_idx) * 0.08
+			if t >= onset:
+				var nt: float = t - onset
+				s += sin(TAU * notes[n_idx] * nt) * exp(-nt * 9.0) * 0.34
+		_write_i16(pcm, i, s)
+	return _make_wav(pcm)

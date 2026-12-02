@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="StageCampaign" load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://src/data/stages/StageCampaign.gd" id="1_campaign"]
+[ext_resource type="Script" path="res://src/data/stages/StageData.gd" id="2_stage"]
+
+[sub_resource type="Resource" id="Stage_1"]
+script = ExtResource("2_stage")
+stage_id = 1
+title = "1. Foresight Warmup"
+description = "Clear both balls in 2 shots."
+stage_type = 0
+shot_budget = 2
+ai_difficulty = 0
+ball_ids = PackedInt32Array(0, 1, 2)
+ball_positions = PackedVector2Array(0.635, 1.9, 0.34, 0.72, 0.94, 0.56)
+obstacles = Array[Rect2]([])
+
+[sub_resource type="Resource" id="Stage_2"]
+script = ExtResource("2_stage")
+stage_id = 2
+title = "2. Screwback Draw Lab"
+description = "Use bottom Vibrio spin to pull back for the second ball."
+stage_type = 0
+shot_budget = 2
+ai_difficulty = 0
+ball_ids = PackedInt32Array(0, 3, 4)
+ball_positions = PackedVector2Array(0.635, 1.55, 0.635, 0.65, 0.25, 1.85)
+obstacles = Array[Rect2]([])
+
+[sub_resource type="Resource" id="Stage_3"]
+script = ExtResource("2_stage")
+stage_id = 3
+title = "3. Bumper Bank Corridor"
+description = "Bank around the central hazard bumper to clear in 3 shots."
+stage_type = 1
+shot_budget = 3
+ai_difficulty = 0
+ball_ids = PackedInt32Array(0, 5, 6, 7)
+ball_positions = PackedVector2Array(0.635, 2.05, 0.24, 0.45, 1.03, 0.45, 0.635, 0.3)
+obstacles = Array[Rect2]([Rect2(0.41, 1.12, 0.45, 0.22)])
+
+[sub_resource type="Resource" id="Stage_4"]
+script = ExtResource("2_stage")
+stage_id = 4
+title = "4. Twin Bumper Gauntlet"
+description = "Thread the twin hazard bumpers and clear in 4 shots."
+stage_type = 1
+shot_budget = 4
+ai_difficulty = 0
+ball_ids = PackedInt32Array(0, 1, 9, 8)
+ball_positions = PackedVector2Array(0.635, 2.1, 0.22, 0.36, 1.05, 0.36, 0.635, 0.85)
+obstacles = Array[Rect2]([Rect2(0.14, 1.32, 0.34, 0.16), Rect2(0.79, 1.32, 0.34, 0.16)])
+
+[sub_resource type="Resource" id="Stage_5"]
+script = ExtResource("2_stage")
+stage_id = 5
+title = "5. Oracle Rival Duel"
+description = "Out-pot the Rival AI in a fast 5-ball showdown."
+stage_type = 2
+shot_budget = 20
+ai_difficulty = 1
+ball_ids = PackedInt32Array(0, 1, 2, 3, 4, 8)
+ball_positions = PackedVector2Array(0.635, 1.95, 0.635, 0.72, 0.48, 0.56, 0.79, 0.56, 0.35, 0.38, 0.92, 0.38)
+obstacles = Array[Rect2]([])
+
+[resource]
+script = ExtResource("1_campaign")
+stages = Array[ExtResource("2_stage")]([SubResource("Stage_1"), SubResource("Stage_2"), SubResource("Stage_3"), SubResource("Stage_4"), SubResource("Stage_5")])

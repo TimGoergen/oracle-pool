@@ -9,10 +9,22 @@ const TEST_SUITES: Array[String] = [
 	"res://tests/unit/test_trajectory_predictor.gd",
 	"res://tests/unit/test_hud_and_upgrades.gd",
 	"res://tests/unit/test_rules_8ball.gd",
+	"res://tests/unit/test_arcade_and_polish.gd",
 ]
 
 
-func _init() -> void:
+var _ran: bool = false
+
+
+func _process(_delta: float) -> bool:
+	if _ran:
+		return false
+	_ran = true
+	_run_all()
+	return false
+
+
+func _run_all() -> void:
 	var total_suites: int = TEST_SUITES.size()
 	var failed_suites: int = 0
 	var total_failures: int = 0

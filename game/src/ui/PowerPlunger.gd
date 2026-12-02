@@ -9,29 +9,37 @@ signal power_preview_changed(power_mps: float)
 signal strike_released(power_mps: float)
 signal strike_cancelled
 
-const CANCEL_DEADZONE_PX: float = 10.0
+const CANCEL_THRESHOLD_RATIO: float = 0.04
+const BAR_TOP_PX: float = 16.0
+const BAR_BOTTOM_PADDING_PX: float = 42.0
 const MIN_STRIKE_POWER_MPS: float = 0.6
 
 @export var max_power_mps: float = 9.5
 
 var pull_ratio: float = 0.0
 var is_cancelled: bool = false
+var ball_radius_px: float = 34.0
 
 var _is_dragging: bool = false
 var _active_touch_idx: int = -1
-var _drag_origin_y: float = 0.0
+var _last_y: float = 0.0
 var _last_haptic_bucket: int = -1
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	custom_minimum_size = Vector2(200.0, 220.0)
+	custom_minimum_size = Vector2(108.0, 480.0)
 
 
 func set_max_power(new_max_mps: float) -> void:
 	max_power_mps = clampf(new_max_mps, 6.5, 12.5)
 	if _is_dragging and not is_cancelled:
 		power_preview_changed.emit(get_current_power_mps())
+	queue_redraw()
+
+
+func set_ball_radius_px(r_px: float) -> void:
+	ball_radius_px = maxf(14.0, r_px)
 	queue_redraw()
 
 
@@ -73,35 +81,58 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 
 
+func _get_track_height() -> float:
+	return maxf(size.y - (BAR_TOP_PX + BAR_BOTTOM_PADDING_PX), 120.0)
+
+
 func _begin_pull(y_pos: float) -> void:
 	_is_dragging = true
-	_drag_origin_y = y_pos
-	pull_ratio = 0.0
-	is_cancelled = true
+	_last_y = y_pos
 	_last_haptic_bucket = -1
+
+	# Jump immediately to the finger's position along the bar, then adjust relatively on drag
+	var bar_h: float = _get_track_height()
+	if y_pos < BAR_TOP_PX:
+		is_cancelled = true
+		pull_ratio = 0.0
+	else:
+		pull_ratio = clampf((y_pos - BAR_TOP_PX) / bar_h, 0.0, 1.0)
+		is_cancelled = (pull_ratio < CANCEL_THRESHOLD_RATIO)
+		if not is_cancelled:
+			_last_haptic_bucket = int(pull_ratio * 10.0)
+			_vibrate(6)
+			power_preview_changed.emit(get_current_power_mps())
 	queue_redraw()
 
 
 func _update_pull(y_pos: float) -> void:
-	var travel_px: float = maxf(size.y - 76.0, 100.0)
-	var delta_y: float = y_pos - _drag_origin_y
+	var bar_h: float = _get_track_height()
+	var dy: float = y_pos - _last_y
+	_last_y = y_pos
 
-	if delta_y < CANCEL_DEADZONE_PX or y_pos < 32.0:
+	if y_pos < BAR_TOP_PX:
 		if not is_cancelled:
 			is_cancelled = true
 			pull_ratio = 0.0
 			_vibrate(25)
 			strike_cancelled.emit()
 	else:
-		is_cancelled = false
-		pull_ratio = clampf((delta_y - CANCEL_DEADZONE_PX) / travel_px, 0.0, 1.0)
-		var power: float = get_current_power_mps()
-		power_preview_changed.emit(power)
+		var next_ratio: float = clampf(pull_ratio + (dy / bar_h), 0.0, 1.0)
+		if next_ratio < CANCEL_THRESHOLD_RATIO:
+			if not is_cancelled:
+				is_cancelled = true
+				pull_ratio = 0.0
+				_vibrate(25)
+				strike_cancelled.emit()
+		else:
+			is_cancelled = false
+			pull_ratio = next_ratio
+			power_preview_changed.emit(get_current_power_mps())
 
-		var bucket: int = int(pull_ratio * 10.0)
-		if bucket != _last_haptic_bucket:
-			_last_haptic_bucket = bucket
-			_vibrate(4 + bucket)
+			var bucket: int = int(pull_ratio * 10.0)
+			if bucket != _last_haptic_bucket:
+				_last_haptic_bucket = bucket
+				_vibrate(4 + bucket)
 
 	queue_redraw()
 
@@ -130,57 +161,87 @@ func _vibrate(duration_ms: int) -> void:
 
 
 func _draw() -> void:
-	var bar_w: float = minf(size.x * 0.54, 92.0)
+	var bar_w: float = minf(size.x - 16.0, 82.0)
 	var bar_x: float = (size.x - bar_w) * 0.5
-	var bar_top: float = 34.0
-	var bar_h: float = size.y - 68.0
+	var bar_top: float = BAR_TOP_PX
+	var bar_h: float = _get_track_height()
 	var bar_rect := Rect2(Vector2(bar_x, bar_top), Vector2(bar_w, bar_h))
 
-	# Top Cancel zone banner
-	var cancel_rect := Rect2(Vector2(bar_x, 6.0), Vector2(bar_w, 24.0))
-	var cancel_bg := Color(0.18, 0.36, 0.62, 0.9) if (_is_dragging and is_cancelled) else Color(0.12, 0.16, 0.22, 0.85)
-	draw_rect(cancel_rect, cancel_bg, true)
-	draw_rect(cancel_rect, Color(0.35, 0.55, 0.78, 0.7), false, 1.5)
+	# Outer backing container for clear visibility over the playfield
+	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(0.05, 0.08, 0.11, 0.84), true)
+	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(0.24, 0.42, 0.38, 0.65), false, 1.8)
+
 	var font: Font = ThemeDB.fallback_font
-	draw_string(font, Vector2(bar_x, 23.0), "CANCEL", HORIZONTAL_ALIGNMENT_CENTER, bar_w, 13, Color(0.85, 0.92, 1.0))
 
 	# Plunger housing
-	draw_rect(bar_rect, Color(0.08, 0.11, 0.14, 0.94), true)
-	draw_rect(bar_rect, Color(0.28, 0.38, 0.44, 0.85), false, 2.0)
+	draw_rect(bar_rect, Color(0.10, 0.03, 0.04, 0.96), true)
+	draw_rect(bar_rect, Color(0.38, 0.22, 0.24, 0.88), false, 2.2)
 
-	# Tension gradient fill (green -> yellow -> red; neutral blue when cancelled)
-	if _is_dragging and is_cancelled:
-		draw_rect(bar_rect.grow(-3.0), Color(0.20, 0.42, 0.75, 0.35), true)
-	elif pull_ratio > 0.0:
-		var fill_h: float = (bar_h - 6.0) * pull_ratio
-		var fill_rect := Rect2(Vector2(bar_x + 3.0, bar_top + 3.0), Vector2(bar_w - 6.0, fill_h))
-		var tension_col: Color
-		if pull_ratio < 0.5:
-			tension_col = Color(0.18, 0.86, 0.48).lerp(Color(0.98, 0.82, 0.16), pull_ratio * 2.0)
-		else:
-			tension_col = Color(0.98, 0.82, 0.16).lerp(Color(0.95, 0.20, 0.22), (pull_ratio - 0.5) * 2.0)
-		draw_rect(fill_rect, tension_col, true)
+	# Plunger handle geometry
+	var handle_h: float = clampf(ball_radius_px * 4.0, 88.0, minf(160.0, bar_h * 0.42))
+	var half_h: float = handle_h * 0.5
+	var handle_y: float = bar_top + half_h + (bar_h - handle_h) * pull_ratio
 
-	# Plunger handle bar
-	var handle_y: float = bar_top + 10.0 + (bar_h - 20.0) * pull_ratio
-	var handle_rect := Rect2(Vector2(bar_x - 8.0, handle_y - 8.0), Vector2(bar_w + 16.0, 16.0))
-	draw_rect(handle_rect, Color(0.84, 0.72, 0.46), true)
-	draw_rect(handle_rect, Color(0.32, 0.22, 0.10), false, 2.0)
+	# Textured red light-bar background:
+	# - Below handle: dark red (inactive light)
+	# - Above handle: bright red (lit / active light)
+	var inner_rect := bar_rect.grow(-3.0)
+	var split_y: float = clampf(handle_y, inner_rect.position.y, inner_rect.end.y)
+	var below_h: float = inner_rect.end.y - split_y
+	if below_h > 0.0:
+		var below_rect := Rect2(Vector2(inner_rect.position.x, split_y), Vector2(inner_rect.size.x, below_h))
+		draw_rect(below_rect, Color(0.24, 0.04, 0.05, 0.96), true)
+	var above_h: float = split_y - inner_rect.position.y
+	if above_h > 0.0:
+		var above_rect := Rect2(inner_rect.position, Vector2(inner_rect.size.x, above_h))
+		draw_rect(above_rect, Color(0.95, 0.14, 0.16, 0.98), true)
+		# Subtle bright core glow down the center of the lit section
+		var core_rect := Rect2(
+			Vector2(inner_rect.position.x + inner_rect.size.x * 0.22, inner_rect.position.y),
+			Vector2(inner_rect.size.x * 0.56, above_h)
+		)
+		draw_rect(core_rect, Color(1.0, 0.42, 0.36, 0.36), true)
+
+	# Shared diffuser / ribbed light texture across both inactive & active halves
+	var tex_y: float = inner_rect.position.y + 6.0
+	var tx0: float = inner_rect.position.x + 2.0
+	var tx1: float = inner_rect.end.x - 2.0
+	while tex_y < inner_rect.end.y - 4.0:
+		var is_lit: bool = tex_y < split_y
+		var dark_rib: Color = Color(0.45, 0.04, 0.05, 0.42) if is_lit else Color(0.08, 0.01, 0.02, 0.68)
+		var sheen_rib: Color = Color(1.0, 0.68, 0.62, 0.34) if is_lit else Color(0.46, 0.10, 0.12, 0.30)
+		draw_line(Vector2(tx0, tex_y), Vector2(tx1, tex_y), dark_rib, 2.2)
+		draw_line(Vector2(tx0, tex_y + 2.5), Vector2(tx1, tex_y + 2.5), sheen_rib, 1.4)
+		tex_y += 10.0
+
+	# Power graduation ticks along the track (25%, 50%, 75%)
+	for frac in [0.25, 0.5, 0.75]:
+		var ty: float = bar_top + bar_h * frac
+		draw_line(Vector2(bar_x + 4.0, ty), Vector2(bar_x + bar_w * 0.30, ty), Color(1.0, 1.0, 1.0, 0.40), 1.8)
+		draw_line(Vector2(bar_x + bar_w * 0.70, ty), Vector2(bar_x + bar_w - 4.0, ty), Color(1.0, 1.0, 1.0, 0.40), 1.8)
+
+	# Plunger handle button (height of two balls, with horizontal grip texture lines)
+	var handle_rect := Rect2(Vector2(bar_x - 6.0, handle_y - half_h), Vector2(bar_w + 12.0, handle_h))
+	draw_rect(handle_rect, Color(0.86, 0.73, 0.46), true)
+	draw_rect(handle_rect, Color(0.32, 0.22, 0.10), false, 2.5)
+
+	# Horizontal texture grip lines across the handle face
+	var line_x0: float = handle_rect.position.x + 8.0
+	var line_x1: float = handle_rect.end.x - 8.0
+	var y_line: float = handle_rect.position.y + 10.0
+	while y_line < handle_rect.end.y - 8.0:
+		draw_line(Vector2(line_x0, y_line), Vector2(line_x1, y_line), Color(0.28, 0.18, 0.08, 0.58), 2.0)
+		draw_line(Vector2(line_x0, y_line + 2.0), Vector2(line_x1, y_line + 2.0), Color(0.98, 0.90, 0.72, 0.38), 1.2)
+		y_line += 9.0
 
 	# Bottom velocity readout
-	var readout: String
-	if _is_dragging and is_cancelled:
-		readout = "CANCELLED"
-	elif _is_dragging:
-		readout = "%.1f m/s" % get_current_power_mps()
-	else:
-		readout = "PULL (%.1f)" % max_power_mps
+	var readout: String = ("%.1f m/s" % get_current_power_mps()) if _is_dragging else "PULL"
 	draw_string(
 		font,
-		Vector2(0.0, size.y - 6.0),
+		Vector2(0.0, size.y - 10.0),
 		readout,
 		HORIZONTAL_ALIGNMENT_CENTER,
 		size.x,
-		15,
-		Color(0.58, 0.82, 1.0) if (_is_dragging and is_cancelled) else Color(0.92, 0.94, 0.90)
+		28,
+		Color(0.92, 0.96, 0.92)
 	)

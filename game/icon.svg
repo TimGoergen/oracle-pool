@@ -1,7 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <rect width="128" height="128" rx="24" fill="#0d2b1d"/>
   <rect x="8" y="8" width="112" height="112" rx="18" fill="none" stroke="#c89d54" stroke-width="4"/>
-  <path d="M 28 96 Q 64 76 64 56 T 98 28" fill="none" stroke="#4ff0c8" stroke-width="4" stroke-dasharray="6 5" stroke-linecap="round"/>
+
+  <!-- Two primary long, strongly curved swirling arms (180 deg apart) -->
+  <path d="M 56 41 C 80 31, 104 37, 111 60" fill="none" stroke="#4ff0c8" stroke-width="4.2" stroke-dasharray="7 5" stroke-linecap="round"/>
+  <path d="M 56 41 C 80 31, 104 37, 111 60" fill="none" stroke="#4ff0c8" stroke-width="4.2" stroke-dasharray="7 5" stroke-linecap="round" transform="rotate(180 64 64)"/>
+
+  <!-- Two smaller swirling arms evenly spaced at 90 deg between the primary arms -->
+  <path d="M 58 41 C 76 35, 93 40, 100 54" fill="none" stroke="#4ff0c8" stroke-width="2.8" stroke-dasharray="5 4.5" stroke-linecap="round" opacity="0.82" transform="rotate(90 64 64)"/>
+  <path d="M 58 41 C 76 35, 93 40, 100 54" fill="none" stroke="#4ff0c8" stroke-width="2.8" stroke-dasharray="5 4.5" stroke-linecap="round" opacity="0.82" transform="rotate(270 64 64)"/>
+
+  <!-- Center billiard ball -->
   <circle cx="64" cy="64" r="24" fill="#f5f5f0"/>
   <circle cx="64" cy="64" r="10" fill="#14181f"/>
   <circle cx="57" cy="55" r="4" fill="#ffffff" opacity="0.65"/>

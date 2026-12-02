@@ -14,57 +14,296 @@ signal aim_changed(aim_angle_rad: float)
 signal rules_updated(outcome: BaseRuleset.ShotOutcome)
 
 const BALL_SCENE := preload("res://src/table/Ball.tscn")
+const CAMPAIGN_RESOURCE := preload("res://src/data/stages/campaign_stages.tres")
+
+enum GameMode {
+	SOLO_CLEAR,
+	EIGHT_BALL,
+	NINE_BALL,
+	ARCADE_CAMPAIGN,
+}
+
+const RAIL_FRAME_WIDTH_M: float = 0.228
+const POCKET_WELL_RADIUS_M: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS
+const CORNER_WELL_RECESS_M: float = BilliardsPhysics.CORNER_POCKET_RECESS
+const SIDE_WELL_RECESS_M: float = BilliardsPhysics.SIDE_POCKET_RECESS
 
 # Layout inside 1080x1920 portrait viewport (Center Playfield Zone: y = 230..1574)
 @export var pixels_per_meter: float = 480.0
 @export var table_center_px: Vector2 = Vector2(540.0, 902.0)
-@export var rail_frame_width_px: float = 52.0
+@export var rail_frame_width_px: float = 88.0
 
 # Foresight parameters (dynamically updated by Upgrade System / Sandbox Panel)
-var foresight_max_distance: float = 2.2
-var foresight_max_bounces: int = 2
+var foresight_max_distance: float = 2.6
+var foresight_max_bounces: int = 0
 var foresight_show_object_path: bool = true
+var foresight_show_post_contact_cue: bool = false
+var foresight_object_length_m: float = 0.28
+var foresight_allow_object_bounces: bool = false
+
+const DEFAULT_PREVIEW_POWER_MPS: float = 5.5
 
 # Current aiming state
 var aim_angle: float = -PI * 0.5 # Straight up the portrait table
 var spin_offset: Vector2 = Vector2.ZERO
 var cue_elevation_rad: float = 0.0
-var preview_power_mps: float = 5.5
+var preview_power_mps: float = DEFAULT_PREVIEW_POWER_MPS
 
 # Simulation & match state
 var table_bounds: Rect2 = BilliardsPhysics.get_default_table_bounds()
 var pockets: PackedVector2Array = PackedVector2Array()
+var obstacles: Array[Rect2] = []
 var balls: Array[BallState] = []
 var is_simulating: bool = false
-var ruleset: BaseRuleset = EightBallRules.new()
+var game_mode: int = GameMode.SOLO_CLEAR
+var vs_ai: bool = true
+var ai_difficulty: int = BilliardAI.Difficulty.INTERMEDIATE
+var current_stage_index: int = 0
+var campaign: StageCampaign = CAMPAIGN_RESOURCE
+var ruleset: BaseRuleset = SoloClearRules.new()
 var is_ball_in_hand: bool = false
 var _bih_position_valid: bool = true
+var _ai_turn_timer: float = -1.0
+var sound_fx: SoundFX = null
 
 var _ball_nodes: Dictionary = {} # int -> Ball
 var _felt_origin_px: Vector2 = Vector2.ZERO
+var _playfield_rect: Rect2 = Rect2()
 var _step_events := BilliardsPhysics.StepEvents.new()
 var _shot_first_contact_id: int = -1
 var _shot_rail_hit_after_contact: bool = false
 var _shot_pocketed_ids: Array[int] = []
 var _shot_pocketed_map: Dictionary = {}
 var _shot_rail_ball_ids: Array[int] = []
+const TAP_MAX_DURATION_MS: int = 250
+const TAP_MAX_MOVE_PX: float = 12.0
+const AIM_DRAG_DAMPING: float = 0.24 # Weighted drag damping for fluid, steady aiming
+
 var _shot_lowest_ball_before: int = -1
 var _is_dragging_aim: bool = false
+var _is_dragging_cue_ball: bool = false
+var _drag_start_pos: Vector2 = Vector2.ZERO
+var _drag_last_pos: Vector2 = Vector2.ZERO
+var _drag_start_ms: int = 0
+var _drag_has_moved: bool = false
+var _bih_grab_offset_m: Vector2 = Vector2.ZERO
+var _aim_haptic_accum_deg: float = 0.0
 
 @onready var _balls_container: Node2D = $BallsContainer
 @onready var _trajectory_ribbon: TrajectoryRibbon = $TrajectoryRibbon
+@onready var _cue_stick: CueStick = get_node_or_null("CueStick")
 @onready var _hud: HUD = get_node_or_null("HUDLayer/HUD")
 
 
 func _ready() -> void:
+	sound_fx = SoundFX.new()
+	add_child(sound_fx)
+	var audio_cfg: Dictionary = GameStateStore.load_audio_settings()
+	sound_fx.set_volume_linear(float(audio_cfg.get("volume_linear", 1.0)))
+	sound_fx.muted = bool(audio_cfg.get("muted", false))
+
 	pockets = BilliardsPhysics.get_default_pockets(table_bounds)
 	var felt_size_px: Vector2 = table_bounds.size * pixels_per_meter
 	_felt_origin_px = table_center_px - felt_size_px * 0.5
 
-	if balls.is_empty():
-		setup_eight_ball_rack()
+	var action: int = GameStateStore.pending_action
+	if action == GameStateStore.LaunchAction.CONTINUE_GAME:
+		GameStateStore.clear_pending_launch()
+		if not restore_saved_game(GameStateStore.load_game()):
+			start_mode(game_mode, current_stage_index)
+	elif action == GameStateStore.LaunchAction.NEW_GAME:
+		vs_ai = GameStateStore.pending_vs_ai
+		var target_mode: int = GameStateStore.pending_mode
+		var target_stage: int = GameStateStore.pending_stage_index
+		GameStateStore.clear_pending_launch()
+		start_mode(target_mode, target_stage)
+		_auto_save_game()
+	elif balls.is_empty():
+		start_mode(game_mode, current_stage_index)
+
 	if _hud != null:
 		_hud.bind_table(self)
+	queue_redraw()
+
+
+func start_mode(mode: int, stage_idx: int = 0) -> void:
+	game_mode = mode
+	current_stage_index = stage_idx
+	obstacles = []
+	_ai_turn_timer = -1.0
+
+	match game_mode:
+		GameMode.SOLO_CLEAR:
+			ruleset = SoloClearRules.new()
+			setup_eight_ball_rack()
+		GameMode.EIGHT_BALL:
+			ruleset = EightBallRules.new()
+			setup_eight_ball_rack()
+		GameMode.NINE_BALL:
+			ruleset = NineBallRules.new()
+			setup_nine_ball_rack()
+		GameMode.ARCADE_CAMPAIGN:
+			var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
+			load_stage(stage)
+	aim_at_closest_ball()
+	queue_redraw()
+
+
+func restore_saved_game(data: Dictionary) -> bool:
+	if data.is_empty() or not data.has("balls") or not data.has("game_mode"):
+		return false
+	var saved_balls: Variant = data.get("balls", [])
+	if typeof(saved_balls) != TYPE_ARRAY or (saved_balls as Array).is_empty():
+		return false
+
+	game_mode = int(data.get("game_mode", GameMode.SOLO_CLEAR))
+	vs_ai = bool(data.get("vs_ai", true))
+	current_stage_index = int(data.get("current_stage_index", 0))
+	aim_angle = float(data.get("aim_angle", -PI * 0.5))
+	is_ball_in_hand = bool(data.get("is_ball_in_hand", false))
+	_bih_position_valid = true
+	obstacles = []
+	_ai_turn_timer = -1.0
+
+	match game_mode:
+		GameMode.SOLO_CLEAR:
+			ruleset = SoloClearRules.new()
+		GameMode.EIGHT_BALL:
+			ruleset = EightBallRules.new()
+		GameMode.NINE_BALL:
+			ruleset = NineBallRules.new()
+		GameMode.ARCADE_CAMPAIGN:
+			var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
+			var arcade := ArcadeRules.new()
+			arcade.setup_stage(stage)
+			ruleset = arcade
+			if stage != null:
+				obstacles = stage.obstacles.duplicate()
+				ai_difficulty = stage.ai_difficulty
+
+	var rules_dict: Dictionary = data.get("ruleset", {}) as Dictionary
+	if ruleset != null and not rules_dict.is_empty():
+		ruleset.current_player = int(rules_dict.get("current_player", 0))
+		ruleset.turn_state = int(rules_dict.get("turn_state", BaseRuleset.TurnState.PLAY))
+		ruleset.winner = int(rules_dict.get("winner", -1))
+		ruleset.shot_count = int(rules_dict.get("shot_count", 0))
+		if ruleset is SoloClearRules:
+			(ruleset as SoloClearRules).balls_remaining = int(rules_dict.get("balls_remaining", 15))
+		elif ruleset is EightBallRules:
+			var er: EightBallRules = ruleset as EightBallRules
+			var groups: Array = rules_dict.get("player_groups", [0, 0]) as Array
+			if groups.size() >= 2:
+				er.player_groups = [int(groups[0]), int(groups[1])]
+			er.called_pocket_id = int(rules_dict.get("called_pocket_id", -1))
+		elif ruleset is NineBallRules:
+			var nr: NineBallRules = ruleset as NineBallRules
+			var fouls: Array = rules_dict.get("consecutive_fouls", [0, 0]) as Array
+			if fouls.size() >= 2:
+				nr.consecutive_fouls = [int(fouls[0]), int(fouls[1])]
+			nr.push_out_available = bool(rules_dict.get("push_out_available", false))
+			nr.push_out_declared = bool(rules_dict.get("push_out_declared", false))
+		elif ruleset is ArcadeRules:
+			var ar: ArcadeRules = ruleset as ArcadeRules
+			ar.shots_remaining = int(rules_dict.get("shots_remaining", ar.shots_remaining))
+			ar.stage_cleared = bool(rules_dict.get("stage_cleared", false))
+
+	var restored_balls: Array[BallState] = []
+	for item in (saved_balls as Array):
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var bd: Dictionary = item as Dictionary
+		var bs := BallState.new(int(bd.get("id", 0)), Vector2(float(bd.get("px", 0.0)), float(bd.get("py", 0.0))))
+		bs.velocity = Vector2(float(bd.get("vx", 0.0)), float(bd.get("vy", 0.0)))
+		bs.is_active = bool(bd.get("active", true))
+		bs.is_pocketed = bool(bd.get("pocketed", false))
+		bs.pocketed_in_id = int(bd.get("pocket_id", -1))
+		restored_balls.append(bs)
+
+	if restored_balls.is_empty():
+		return false
+
+	GameStateStore.pending_restored_shots = int(data.get("shots_taken", 0))
+	load_balls(restored_balls)
+	queue_redraw()
+	if is_ai_turn():
+		_ai_turn_timer = 0.65
+	return true
+
+
+func _auto_save_game() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var shots: int = _hud.get_shots_taken() if _hud != null else (ruleset.shot_count if ruleset != null else 0)
+	GameStateStore.save_game(self, shots)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		_auto_save_game()
+
+
+func load_stage(stage: StageData) -> void:
+	if stage == null:
+		setup_eight_ball_rack()
+		return
+	var arcade := ArcadeRules.new()
+	arcade.setup_stage(stage)
+	ruleset = arcade
+	obstacles = stage.obstacles.duplicate()
+	ai_difficulty = stage.ai_difficulty
+	_ai_turn_timer = -1.0
+	is_ball_in_hand = false
+	load_balls(stage.build_ball_states())
+	aim_at_closest_ball()
+	queue_redraw()
+
+
+func advance_arcade_stage() -> void:
+	if campaign == null or campaign.get_stage_count() == 0:
+		return
+	current_stage_index = (current_stage_index + 1) % campaign.get_stage_count()
+	start_mode(GameMode.ARCADE_CAMPAIGN, current_stage_index)
+
+
+func is_ai_turn() -> bool:
+	if ruleset == null or ruleset.turn_state == BaseRuleset.TurnState.MATCH_OVER:
+		return false
+	if game_mode == GameMode.SOLO_CLEAR:
+		return false
+	if game_mode == GameMode.ARCADE_CAMPAIGN:
+		var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
+		if stage == null or stage.stage_type != StageData.StageType.RIVAL_DUEL:
+			return false
+		return ruleset.current_player == BaseRuleset.PlayerId.PLAYER_2
+	return vs_ai and ruleset.current_player == BaseRuleset.PlayerId.PLAYER_2
+
+
+func update_playfield_layout(playfield_rect: Rect2) -> void:
+	if playfield_rect.size.x <= 40.0 or playfield_rect.size.y <= 40.0:
+		return
+
+	_playfield_rect = playfield_rect
+
+	# Size table + wood rail frame proportionally in meters so recessed circular pockets always fit cleanly inside the rail
+	var total_w_m: float = table_bounds.size.x + RAIL_FRAME_WIDTH_M * 2.0
+	var total_h_m: float = table_bounds.size.y + RAIL_FRAME_WIDTH_M * 2.0
+	var ppm_x: float = playfield_rect.size.x / total_w_m
+	var ppm_y: float = playfield_rect.size.y / total_h_m
+	pixels_per_meter = minf(ppm_x, ppm_y)
+	rail_frame_width_px = RAIL_FRAME_WIDTH_M * pixels_per_meter
+	table_center_px = playfield_rect.get_center()
+
+	var felt_size_px: Vector2 = table_bounds.size * pixels_per_meter
+	_felt_origin_px = table_center_px - felt_size_px * 0.5
+
+	var radius_px: float = get_ball_radius_px()
+	for id in _ball_nodes.keys():
+		var node: Ball = _ball_nodes[id]
+		if is_instance_valid(node):
+			node.setup(id, radius_px)
+
+	_sync_all_ball_nodes()
+	refresh_foresight()
 	queue_redraw()
 
 
@@ -143,6 +382,9 @@ func respot_ball(ball_id: int) -> void:
 			if ball_id == 0:
 				spot = Vector2(table_bounds.size.x * 0.5, table_bounds.size.y * 0.75)
 			b.position = spot
+			if _ball_nodes.has(ball_id):
+				var node: Ball = _ball_nodes[ball_id]
+				node.cancel_pocket_animation()
 			break
 	_sync_all_ball_nodes()
 
@@ -181,6 +423,22 @@ func set_aim_angle(angle_rad: float) -> void:
 	refresh_foresight()
 
 
+func aim_at_closest_ball() -> void:
+	var cue: BallState = _get_cue_ball()
+	if cue == null or cue.is_pocketed:
+		return
+	var best_dist_sq: float = INF
+	var best_ball: BallState = null
+	for b in balls:
+		if b.id != 0 and b.is_active and not b.is_pocketed:
+			var d_sq: float = cue.position.distance_squared_to(b.position)
+			if d_sq < best_dist_sq:
+				best_dist_sq = d_sq
+				best_ball = b
+	if best_ball != null and best_dist_sq > 0.000001:
+		set_aim_angle((best_ball.position - cue.position).angle())
+
+
 func adjust_aim_angle(delta_rad: float) -> void:
 	set_aim_angle(aim_angle + delta_rad)
 
@@ -195,10 +453,45 @@ func set_preview_power(power_mps: float) -> void:
 	refresh_foresight()
 
 
-func set_foresight_params(max_distance: float, max_bounces: int, show_object_path: bool = true) -> void:
+func reset_preview_power() -> void:
+	preview_power_mps = DEFAULT_PREVIEW_POWER_MPS
+	refresh_foresight()
+
+
+func set_cue_pull_ratio(ratio: float) -> void:
+	if _cue_stick != null:
+		_cue_stick.set_pull_ratio(ratio)
+
+
+func _sync_cue_stick() -> void:
+	if _cue_stick == null:
+		return
+	var cue: BallState = _get_cue_ball()
+	var can_show: bool = (
+		not is_simulating
+		and cue != null
+		and cue.is_active
+		and not cue.is_pocketed
+		and (ruleset == null or ruleset.turn_state != BaseRuleset.TurnState.MATCH_OVER)
+	)
+	var cue_px: Vector2 = meters_to_local(cue.position) if cue != null else Vector2.ZERO
+	_cue_stick.set_aim_state(cue_px, aim_angle, get_ball_radius_px(), spin_offset, can_show)
+
+
+func set_foresight_params(
+	max_distance: float,
+	max_bounces: int,
+	show_object_path: bool = true,
+	show_post_contact_cue: bool = false,
+	object_length_m: float = 0.28,
+	allow_object_bounces: bool = false
+) -> void:
 	foresight_max_distance = max_distance
 	foresight_max_bounces = max_bounces
 	foresight_show_object_path = show_object_path
+	foresight_show_post_contact_cue = show_post_contact_cue
+	foresight_object_length_m = object_length_m
+	foresight_allow_object_bounces = allow_object_bounces
 	refresh_foresight()
 
 
@@ -206,6 +499,7 @@ func refresh_foresight() -> void:
 	if is_simulating or balls.is_empty():
 		if _trajectory_ribbon != null:
 			_trajectory_ribbon.clear_trajectory()
+		_sync_cue_stick()
 		return
 
 	var strike_vec: Vector2 = Vector2.from_angle(aim_angle) * preview_power_mps
@@ -218,7 +512,12 @@ func refresh_foresight() -> void:
 		table_bounds,
 		pockets,
 		BilliardsPhysics.DEFAULT_POCKET_RADIUS,
-		cue_elevation_rad
+		cue_elevation_rad,
+		TrajectoryPredictor.DEFAULT_MAX_SUBSTEPS,
+		obstacles,
+		foresight_show_post_contact_cue,
+		foresight_object_length_m,
+		foresight_allow_object_bounces
 	)
 	_trajectory_ribbon.update_trajectory(
 		result,
@@ -226,6 +525,7 @@ func refresh_foresight() -> void:
 		get_ball_radius_px(),
 		foresight_show_object_path
 	)
+	_sync_cue_stick()
 
 
 func execute_strike(power_mps: float) -> void:
@@ -246,8 +546,14 @@ func execute_strike(power_mps: float) -> void:
 	_shot_rail_ball_ids.clear()
 	_shot_lowest_ball_before = _find_lowest_active_ball_id()
 	is_ball_in_hand = false
+	_ai_turn_timer = -1.0
 	is_simulating = true
 	_trajectory_ribbon.clear_trajectory()
+	queue_redraw()
+	if _cue_stick != null:
+		_cue_stick.play_strike_thrust(maxf(_cue_stick.pull_ratio, power_mps / 12.5))
+	if sound_fx != null:
+		sound_fx.play_cue_strike(power_mps)
 	shot_started.emit(strike_vec, spin_offset)
 
 
@@ -259,8 +565,13 @@ func _find_lowest_active_ball_id() -> int:
 	return -1 if lowest == 999 else lowest
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if not is_simulating:
+		if _ai_turn_timer >= 0.0:
+			_ai_turn_timer -= delta
+			if _ai_turn_timer <= 0.0:
+				_ai_turn_timer = -1.0
+				_execute_ai_turn()
 		return
 
 	_step_events.ball_collisions.clear()
@@ -272,7 +583,8 @@ func _physics_process(_delta: float) -> void:
 		table_bounds,
 		pockets,
 		BilliardsPhysics.DEFAULT_POCKET_RADIUS,
-		_step_events
+		_step_events,
+		obstacles
 	)
 
 	for col in _step_events.ball_collisions:
@@ -280,6 +592,8 @@ func _physics_process(_delta: float) -> void:
 		var b: int = col["b"]
 		if _shot_first_contact_id == -1 and (a == 0 or b == 0):
 			_shot_first_contact_id = b if a == 0 else a
+		if sound_fx != null:
+			sound_fx.play_ball_collision(col["speed"])
 		ball_hit.emit(a, b, col["speed"])
 
 	for rail in _step_events.rail_collisions:
@@ -288,13 +602,23 @@ func _physics_process(_delta: float) -> void:
 			_shot_rail_hit_after_contact = true
 		if rbid != 0 and not _shot_rail_ball_ids.has(rbid):
 			_shot_rail_ball_ids.append(rbid)
+		if sound_fx != null:
+			sound_fx.play_rail_impact(rail["speed"])
 		rail_hit.emit(rbid, rail["speed"])
 
 	for pock in _step_events.pocketed_balls:
 		var bid: int = pock["ball"]
 		var pkid: int = pock["pocket_id"]
+		var entry_vel: Vector2 = pock.get("velocity", Vector2.ZERO)
 		_shot_pocketed_ids.append(bid)
 		_shot_pocketed_map[bid] = pkid
+		if _ball_nodes.has(bid) and pkid >= 0 and pkid < pockets.size():
+			var p_node: Ball = _ball_nodes[bid]
+			var pk_px: Vector2 = meters_to_local(_get_visual_pocket_center_m(pkid))
+			var pk_r_px: float = POCKET_WELL_RADIUS_M * pixels_per_meter
+			p_node.play_pocket_animation(p_node.position, pk_px, entry_vel, pk_r_px, table_center_px)
+		if sound_fx != null:
+			sound_fx.play_pocket_drop()
 		ball_pocketed.emit(bid, pkid)
 
 	_sync_all_ball_nodes()
@@ -316,45 +640,118 @@ func _physics_process(_delta: float) -> void:
 				respot_ball(r_id)
 			if summary["cue_scratched"] or outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND:
 				respot_ball(0)
-				is_ball_in_hand = (outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND)
+				is_ball_in_hand = (outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND) and not is_ai_turn()
 				_bih_position_valid = true
+			if outcome.match_over and outcome.winner == BaseRuleset.PlayerId.PLAYER_1 and sound_fx != null:
+				sound_fx.play_win_chime()
 			rules_updated.emit(outcome)
 		elif summary["cue_scratched"]:
 			respot_ball(0)
 		shot_completed.emit(summary)
+		_auto_save_game()
+		preview_power_mps = DEFAULT_PREVIEW_POWER_MPS
 		refresh_foresight()
 		queue_redraw()
+		if is_ai_turn():
+			_ai_turn_timer = 0.65
+
+
+func _execute_ai_turn() -> void:
+	if is_simulating or not is_ai_turn() or ruleset == null:
+		return
+	var legal_ids: Array[int] = ruleset.get_legal_target_ids(balls)
+	if legal_ids.is_empty():
+		return
+	var plan: BilliardAI.AIShotPlan = BilliardAI.compute_shot(
+		balls,
+		legal_ids,
+		table_bounds,
+		pockets,
+		ai_difficulty
+	)
+	aim_angle = plan.aim_angle
+	spin_offset = plan.spin_offset
+	execute_strike(plan.power_mps)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_simulating:
+	if is_simulating or is_ai_turn():
 		return
 
-	# Coarse single-finger drag aiming on the table felt
+	# Hybrid aiming: quick tap jumps reticle to tapped spot; hold or drag uses relative drag model.
 	if event is InputEventScreenTouch:
-		_is_dragging_aim = event.pressed
 		if event.pressed:
-			_aim_toward_screen_point(event.position)
+			_begin_table_drag(event.position)
+		else:
+			_end_table_drag(event.position)
 	elif event is InputEventScreenDrag and _is_dragging_aim:
-		_aim_toward_screen_point(event.position)
+		_update_table_drag(event.position)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_is_dragging_aim = event.pressed
 		if event.pressed:
-			_aim_toward_screen_point(event.position)
+			_begin_table_drag(event.position)
+		else:
+			_end_table_drag(event.position)
 	elif event is InputEventMouseMotion and _is_dragging_aim:
-		_aim_toward_screen_point(event.position)
+		_update_table_drag(event.position)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_SPACE:
 		execute_strike(preview_power_mps)
 
 
-func _aim_toward_screen_point(screen_pos: Vector2) -> void:
+func _begin_table_drag(screen_pos: Vector2) -> void:
+	# Never allow touches in the header/footer bands or while a modal overlay is open to affect aiming
+	if _playfield_rect.size.y > 0.0 and (screen_pos.y < _playfield_rect.position.y or screen_pos.y > _playfield_rect.end.y):
+		return
+	if _hud != null and (_hud.sandbox_panel.visible or _hud.settings_panel.visible or _hud.spin_dialog.visible or _hud.result_banner.visible):
+		return
+
+	_is_dragging_aim = true
+	_is_dragging_cue_ball = false
+	_drag_start_pos = screen_pos
+	_drag_last_pos = screen_pos
+	_drag_start_ms = Time.get_ticks_msec()
+	_drag_has_moved = false
+	_aim_haptic_accum_deg = 0.0
+	if is_ball_in_hand:
+		var cue: BallState = _get_cue_ball()
+		if cue != null and not cue.is_pocketed:
+			var cue_px: Vector2 = meters_to_local(cue.position)
+			var grab_r_px: float = maxf(get_ball_radius_px() * 2.4, 48.0)
+			if screen_pos.distance_squared_to(cue_px) <= grab_r_px * grab_r_px:
+				_is_dragging_cue_ball = true
+				_bih_grab_offset_m = cue.position - local_to_meters(screen_pos)
+
+
+func _end_table_drag(screen_pos: Vector2) -> void:
+	if not _is_dragging_aim:
+		return
+	var was_dragging_ball: bool = _is_dragging_cue_ball
+	_is_dragging_aim = false
+	_is_dragging_cue_ball = false
+
+	# Quick tap (short press without drag, and not grabbing cue ball) snaps aim reticle directly
+	var held_ms: int = Time.get_ticks_msec() - _drag_start_ms
+	if not was_dragging_ball and not _drag_has_moved and held_ms < TAP_MAX_DURATION_MS:
+		var cue: BallState = _get_cue_ball()
+		if cue != null and not cue.is_pocketed:
+			var cue_px: Vector2 = meters_to_local(cue.position)
+			var to_tap: Vector2 = screen_pos - cue_px
+			if to_tap.length_squared() > 16.0:
+				set_aim_angle(to_tap.angle())
+
+
+func _update_table_drag(screen_pos: Vector2) -> void:
+	if not _is_dragging_aim:
+		return
 	var cue: BallState = _get_cue_ball()
 	if cue == null or cue.is_pocketed:
 		return
 
-	# During BALL_IN_HAND, dragging near the cue ball repositions it inside valid felt bounds
-	if is_ball_in_hand:
-		var target_m: Vector2 = local_to_meters(screen_pos)
+	if not _drag_has_moved and screen_pos.distance_squared_to(_drag_start_pos) >= TAP_MAX_MOVE_PX * TAP_MAX_MOVE_PX:
+		_drag_has_moved = true
+
+	# Only reposition the cue ball when the player placed their finger directly on it
+	if is_ball_in_hand and _is_dragging_cue_ball:
+		var target_m: Vector2 = local_to_meters(screen_pos) + _bih_grab_offset_m
 		var valid: bool = ruleset.is_ball_in_hand_position_valid(target_m, balls, table_bounds)
 		_bih_position_valid = valid
 		if valid:
@@ -363,13 +760,33 @@ func _aim_toward_screen_point(screen_pos: Vector2) -> void:
 			refresh_foresight()
 		elif DisplayServer.get_name() != "headless":
 			Input.vibrate_handheld(15)
+		_drag_last_pos = screen_pos
 		queue_redraw()
 		return
 
+	var delta_px: Vector2 = screen_pos - _drag_last_pos
+	if delta_px == Vector2.ZERO:
+		return
+
 	var cue_px: Vector2 = meters_to_local(cue.position)
-	var delta: Vector2 = screen_pos - cue_px
-	if delta.length_squared() > 16.0:
-		set_aim_angle(delta.angle())
+	var prev_vec: Vector2 = _drag_last_pos - cue_px
+	var curr_vec: Vector2 = screen_pos - cue_px
+	var delta_angle: float
+
+	# Smooth damped relative angular sweep around the cue ball for accurate, weighted aiming;
+	# falls back to smooth linear drag very close to the cue ball.
+	var dist_sq: float = curr_vec.length_squared()
+	if prev_vec.length_squared() >= 2304.0 and dist_sq >= 2304.0:
+		var raw_delta: float = angle_difference(prev_vec.angle(), curr_vec.angle())
+		var dist_norm: float = clampf(sqrt(dist_sq) / 520.0, 0.70, 1.05)
+		delta_angle = clampf(raw_delta * dist_norm * AIM_DRAG_DAMPING, -0.06, 0.06)
+	else:
+		delta_angle = clampf(delta_px.x * 0.0012, -0.04, 0.04)
+
+	_drag_last_pos = screen_pos
+
+	if absf(delta_angle) > 1e-6:
+		set_aim_angle(aim_angle + delta_angle)
 
 
 func _get_cue_ball() -> BallState:
@@ -380,49 +797,340 @@ func _get_cue_ball() -> BallState:
 
 
 func _draw() -> void:
-	# Deep slate room backdrop covering expanded portrait aspect ratios
-	draw_rect(Rect2(Vector2(-600.0, -600.0), Vector2(2280.0, 3120.0)), Color(0.04, 0.06, 0.08), true)
+	# Deep warm-slate backdrop covering expanded portrait aspect ratios
+	draw_rect(Rect2(Vector2(-600.0, -600.0), Vector2(2280.0, 3120.0)), Color(0.05, 0.06, 0.08), true)
 
 	var felt_rect := Rect2(_felt_origin_px, table_bounds.size * pixels_per_meter)
+	var cushion_depth_px: float = BilliardsPhysics.POCKET_FACING_DEPTH * pixels_per_meter
+	var cushion_rect := felt_rect.grow(cushion_depth_px)
 	var outer_rect := felt_rect.grow(rail_frame_width_px)
-	var cushion_rect := felt_rect.grow(16.0)
+	var outer_corner_r: float = rail_frame_width_px * 0.68
 
-	# Outer wood rail frame
-	draw_rect(outer_rect, Color(0.24, 0.14, 0.08), true)
-	draw_rect(outer_rect, Color(0.55, 0.40, 0.22), false, 4.0)
+	var fx0: float = felt_rect.position.x
+	var fx1: float = felt_rect.end.x
+	var fy0: float = felt_rect.position.y
+	var fy1: float = felt_rect.end.y
+	var fym: float = (fy0 + fy1) * 0.5
 
-	# Inner cushion bevel
-	draw_rect(cushion_rect, Color(0.05, 0.26, 0.17), true)
+	var s_jaw_px: float = BilliardsPhysics.SIDE_JAW_OFFSET * pixels_per_meter
+	var c_jaw_px: float = BilliardsPhysics.CORNER_JAW_OFFSET * pixels_per_meter
 
-	# Tournament emerald felt playfield
-	draw_rect(felt_rect, Color(0.07, 0.36, 0.24), true)
-	draw_rect(felt_rect, Color(0.04, 0.22, 0.15), false, 3.0)
+	# 1. Outer table drop shadow & rounded walnut/mahogany wood rail frame
+	_draw_rounded_rect(outer_rect.grow(6.0), outer_corner_r + 4.0, Color(0.0, 0.0, 0.0, 0.45))
+	_draw_rounded_rect(outer_rect, outer_corner_r, Color(0.36, 0.21, 0.12))
+	_draw_rounded_rect(outer_rect.grow(-4.0), maxf(4.0, outer_corner_r - 4.0), Color(0.45, 0.27, 0.15))
+	_draw_rounded_rect(outer_rect.grow(-9.0), maxf(4.0, outer_corner_r - 9.0), Color(0.38, 0.22, 0.12))
 
-	# Head string (baulk line) & foot/head spots
+	# 2. Flush brushed-chrome corner castings & side pocket plates (following outer_rect silhouette cleanly)
+	var chrome_light := Color(0.76, 0.79, 0.82)
+	var chrome_dark := Color(0.40, 0.43, 0.46)
+	var corner_arm: float = rail_frame_width_px + c_jaw_px * 0.62
+	_draw_corner_casting(outer_rect, outer_corner_r, 0, corner_arm, chrome_dark, chrome_light)
+	_draw_corner_casting(outer_rect, outer_corner_r, 1, corner_arm, chrome_dark, chrome_light)
+	_draw_corner_casting(outer_rect, outer_corner_r, 2, corner_arm, chrome_dark, chrome_light)
+	_draw_corner_casting(outer_rect, outer_corner_r, 3, corner_arm, chrome_dark, chrome_light)
+
+	# Side-pocket chrome plates flush inside left & right wood rails
+	var side_plate_h: float = s_jaw_px * 2.15
+	var side_plate_w: float = rail_frame_width_px - cushion_depth_px - 4.0
+	var left_plate := Rect2(Vector2(outer_rect.position.x + 2.0, fym - side_plate_h * 0.5), Vector2(side_plate_w + 6.0, side_plate_h))
+	var right_plate := Rect2(Vector2(outer_rect.end.x - side_plate_w - 8.0, fym - side_plate_h * 0.5), Vector2(side_plate_w + 6.0, side_plate_h))
+	_draw_rounded_rect(left_plate, 6.0, chrome_dark)
+	_draw_rounded_rect(left_plate.grow(-2.5), 4.0, chrome_light)
+	_draw_rounded_rect(right_plate, 6.0, chrome_dark)
+	_draw_rounded_rect(right_plate.grow(-2.5), 4.0, chrome_light)
+
+	# 3. Uniform tournament teal-emerald felt bed (extending cleanly to cushion back perimeter)
+	var felt_color := Color(0.07, 0.54, 0.42)
+	draw_rect(cushion_rect, felt_color, true)
+
+	# 4. Uniform pure-circle recessed pocket wells meeting cushion backs (back_a/back_b) seamlessly,
+	#    with a curved leather liner wrapping the back arc inside the rail frame.
+	var leather_rim := Color(0.11, 0.11, 0.12)
+	var well_black := Color(0.02, 0.025, 0.03)
+	var facings: PackedVector2Array = BilliardsPhysics.get_pocket_facings(table_bounds)
+	var felt_mid_px: Vector2 = felt_rect.get_center()
+	for i in range(pockets.size()):
+		var back_a: Vector2 = meters_to_local(facings[i * 4 + 1])
+		var back_b: Vector2 = meters_to_local(facings[i * 4 + 3])
+		var c_px: Vector2 = meters_to_local(_get_visual_pocket_center_m(i))
+		var is_side: bool = (i == 2 or i == 3)
+		var outward_dir: Vector2 = (Vector2(-1.0, 0.0) if i == 2 else Vector2(1.0, 0.0)) if is_side else (c_px - felt_mid_px).normalized()
+		var r_exact: float = c_px.distance_to(back_a)
+
+		# Curved leather liner along the back arc inside the wood/chrome frame
+		var mid_ang: float = outward_dir.angle()
+		var da: float = wrapf((back_a - c_px).angle() - mid_ang, -PI, PI)
+		var db: float = wrapf((back_b - c_px).angle() - mid_ang, -PI, PI)
+		var rim_pts := PackedVector2Array()
+		var back_segs: int = 28
+		for s in range(back_segs + 1):
+			var t: float = float(s) / float(back_segs)
+			var ang: float = mid_ang + lerpf(da, db, t)
+			rim_pts.append(c_px + Vector2(cos(ang), sin(ang)) * (r_exact + 4.5))
+		draw_colored_polygon(rim_pts, leather_rim)
+
+		# Clean, pure circular pocket hole
+		draw_circle(c_px, r_exact, well_black)
+
+	# 5. Six straight-edged cushion rail segments built directly from BilliardsPhysics.get_pocket_facings()
+	#    so the visible straight pocket side walls match the physical collision walls 1:1.
+	var cushion_top := Color(0.05, 0.44, 0.34)
+	var cushion_shadow := Color(0.02, 0.26, 0.20)
+	var cushion_highlight := Color(0.14, 0.62, 0.50, 0.85)
+
+	# Facing index pairs from BilliardsPhysics.get_pocket_facings():
+	# 0: TL_top (nose=0, back=1)    1: TL_left (nose=2, back=3)
+	# 2: TR_top (nose=4, back=5)    3: TR_right (nose=6, back=7)
+	# 4: ML_top (nose=8, back=9)    5: ML_bot (nose=10, back=11)
+	# 6: MR_top (nose=12, back=13)  7: MR_bot (nose=14, back=15)
+	# 8: BL_bot (nose=16, back=17)  9: BL_left (nose=18, back=19)
+	# 10: BR_bot (nose=20, back=21) 11: BR_right (nose=22, back=23)
+	var rail_quads: Array = [
+		# Ordered consistently as [back_a, back_b, nose_b, nose_a]
+		# Top rail
+		[facings[1], facings[5], facings[4], facings[0]],
+		# Bottom rail
+		[facings[17], facings[21], facings[20], facings[16]],
+		# Top-Left rail
+		[facings[3], facings[9], facings[8], facings[2]],
+		# Bottom-Left rail
+		[facings[11], facings[19], facings[18], facings[10]],
+		# Top-Right rail
+		[facings[7], facings[13], facings[12], facings[6]],
+		# Bottom-Right rail
+		[facings[15], facings[23], facings[22], facings[14]],
+	]
+
+	var felt_mid: Vector2 = felt_rect.get_center()
+	var rail_under_shadow := Color(0.01, 0.13, 0.09, 0.34)
+	for quad in rail_quads:
+		var poly := PackedVector2Array([
+			meters_to_local(quad[0]),
+			meters_to_local(quad[1]),
+			meters_to_local(quad[2]),
+			meters_to_local(quad[3]),
+		])
+		# Slight shadow under the inside (felt-facing) edge of the rail on all sides
+		var nose_dir: Vector2 = (poly[2] - poly[3]).normalized()
+		var inward_n := Vector2(-nose_dir.y, nose_dir.x)
+		if inward_n.dot(felt_mid - poly[3]) < 0.0:
+			inward_n = -inward_n
+		draw_line(poly[3] + inward_n * 3.5, poly[2] + inward_n * 3.5, rail_under_shadow, 7.0, true)
+
+		draw_colored_polygon(poly, cushion_top)
+		# Crisp felt-facing & angled pocket-facing edge highlight
+		draw_polyline(PackedVector2Array([poly[0], poly[3], poly[2], poly[1]]), cushion_highlight, 2.0, true)
+		draw_line(poly[0], poly[1], cushion_shadow, 2.5, true)
+
+	# 6. Pearl rail sight diamonds inlaid along the wood rails
+	var rail_mid_offset: float = (cushion_depth_px + rail_frame_width_px) * 0.5
+	var diamond_col := Color(0.92, 0.90, 0.82, 0.82)
+	for frac in [0.25, 0.5, 0.75]:
+		var dx: float = lerpf(fx0, fx1, frac)
+		draw_circle(Vector2(dx, fy0 - rail_mid_offset), 3.2, diamond_col)
+		draw_circle(Vector2(dx, fy1 + rail_mid_offset), 3.2, diamond_col)
+	for frac in [0.125, 0.25, 0.375, 0.625, 0.75, 0.875]:
+		var dy: float = lerpf(fy0, fy1, frac)
+		draw_circle(Vector2(fx0 - rail_mid_offset, dy), 3.2, diamond_col)
+		draw_circle(Vector2(fx1 + rail_mid_offset, dy), 3.2, diamond_col)
+
+	# 7. Head string (baulk line) & foot/head spots
 	var head_y: float = _felt_origin_px.y + felt_rect.size.y * 0.75
 	draw_line(
 		Vector2(felt_rect.position.x + 8.0, head_y),
 		Vector2(felt_rect.end.x - 8.0, head_y),
-		Color(0.85, 0.92, 0.88, 0.22),
+		Color(0.90, 0.96, 0.94, 0.22),
 		2.0
 	)
 	var foot_spot := meters_to_local(Vector2(table_bounds.size.x * 0.5, table_bounds.size.y * 0.25))
 	var head_spot := meters_to_local(Vector2(table_bounds.size.x * 0.5, table_bounds.size.y * 0.75))
-	draw_circle(foot_spot, 4.0, Color(0.85, 0.92, 0.88, 0.35))
-	draw_circle(head_spot, 4.0, Color(0.85, 0.92, 0.88, 0.35))
+	draw_circle(foot_spot, 4.5, Color(0.92, 0.96, 0.94, 0.42))
+	draw_circle(head_spot, 4.5, Color(0.92, 0.96, 0.94, 0.42))
 
-	# 6 Pockets
-	var pocket_r_px: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS * pixels_per_meter
-	for p_m in pockets:
-		var p_px: Vector2 = meters_to_local(p_m)
-		draw_circle(p_px, pocket_r_px + 4.0, Color(0.18, 0.12, 0.08))
-		draw_circle(p_px, pocket_r_px, Color(0.03, 0.04, 0.05))
-		draw_arc(p_px, pocket_r_px, 0.0, TAU, 28, Color(0.68, 0.54, 0.28, 0.65), 2.0, true)
+	# 8. Hazard Bumper Blocks (Arcade Campaign)
+	for rect_m in obstacles:
+		var tl: Vector2 = meters_to_local(rect_m.position)
+		var br: Vector2 = meters_to_local(rect_m.end)
+		var r_px := Rect2(tl, br - tl)
+		_draw_rounded_rect(r_px, 8.0, Color(0.14, 0.17, 0.22, 0.96))
+		draw_rect(r_px, Color(0.98, 0.72, 0.22, 0.92), false, 3.0)
 
-	# Ball-in-Hand boundary ring around cue ball
-	if is_ball_in_hand:
+	# 9. Ball-in-Hand corner triangles around cue ball (4 corners of a box, tips pointing inward)
+	if is_ball_in_hand and not is_simulating:
 		var cue: BallState = _get_cue_ball()
 		if cue != null and not cue.is_pocketed:
 			var cue_px: Vector2 = meters_to_local(cue.position)
-			var ring_col := Color(0.22, 0.92, 0.52, 0.9) if _bih_position_valid else Color(0.96, 0.22, 0.22, 0.95)
-			draw_arc(cue_px, get_ball_radius_px() + 10.0, 0.0, TAU, 32, ring_col, 3.0, true)
+			var r_px: float = get_ball_radius_px()
+			var tri_col := Color(0.22, 0.92, 0.52, 0.92) if _bih_position_valid else Color(0.96, 0.22, 0.22, 0.95)
+			var tip_dist: float = r_px + 3.0
+			var base_dist: float = r_px + 18.0
+			var half_w: float = maxf(6.5, r_px * 0.28)
+			for corner_dir in [Vector2(-1.0, -1.0), Vector2(1.0, -1.0), Vector2(1.0, 1.0), Vector2(-1.0, 1.0)]:
+				var dir_n: Vector2 = (corner_dir as Vector2).normalized()
+				var perp := Vector2(-dir_n.y, dir_n.x)
+				var tip: Vector2 = cue_px + dir_n * tip_dist
+				var base_center: Vector2 = cue_px + dir_n * base_dist
+				var pts := PackedVector2Array([
+					tip,
+					base_center + perp * half_w,
+					base_center - perp * half_w,
+				])
+				draw_colored_polygon(pts, tri_col)
+
+
+func _get_visual_pocket_center_m(pocket_idx: int) -> Vector2:
+	var x0: float = table_bounds.position.x
+	var x1: float = table_bounds.end.x
+	var y0: float = table_bounds.position.y
+	var y1: float = table_bounds.end.y
+	var ym: float = (y0 + y1) * 0.5
+	match pocket_idx:
+		0:
+			return Vector2(x0 - CORNER_WELL_RECESS_M, y0 - CORNER_WELL_RECESS_M)
+		1:
+			return Vector2(x1 + CORNER_WELL_RECESS_M, y0 - CORNER_WELL_RECESS_M)
+		2:
+			return Vector2(x0 - SIDE_WELL_RECESS_M, ym)
+		3:
+			return Vector2(x1 + SIDE_WELL_RECESS_M, ym)
+		4:
+			return Vector2(x0 - CORNER_WELL_RECESS_M, y1 + CORNER_WELL_RECESS_M)
+		_:
+			return Vector2(x1 + CORNER_WELL_RECESS_M, y1 + CORNER_WELL_RECESS_M)
+
+
+func _draw_corner_casting(
+	outer_rect: Rect2,
+	corner_r: float,
+	corner_idx: int,
+	arm: float,
+	dark_col: Color,
+	light_col: Color
+) -> void:
+	# Draws a flush L-shaped corner metal casting following outer_rect's rounded corner exactly
+	var segs: int = 12
+	for pass_idx in range(2):
+		var inset: float = 0.0 if pass_idx == 0 else 2.5
+		var col: Color = dark_col if pass_idx == 0 else light_col
+		var r_rect: Rect2 = outer_rect.grow(-inset)
+		var r: float = maxf(4.0, corner_r - inset)
+		var a_len: float = maxf(r + 4.0, arm - inset)
+		var pts := PackedVector2Array()
+		var arc_c: Vector2
+		var a0: float
+		var a1: float
+		var p_horiz: Vector2
+		var p_vert: Vector2
+		var p_inner: Vector2
+		match corner_idx:
+			0: # Top-Left
+				arc_c = Vector2(r_rect.position.x + r, r_rect.position.y + r)
+				a0 = PI
+				a1 = PI * 1.5
+				p_horiz = Vector2(r_rect.position.x + a_len, r_rect.position.y)
+				p_vert = Vector2(r_rect.position.x, r_rect.position.y + a_len)
+				p_inner = Vector2(r_rect.position.x + a_len, r_rect.position.y + a_len)
+			1: # Top-Right
+				arc_c = Vector2(r_rect.end.x - r, r_rect.position.y + r)
+				a0 = -PI * 0.5
+				a1 = 0.0
+				p_horiz = Vector2(r_rect.end.x - a_len, r_rect.position.y)
+				p_vert = Vector2(r_rect.end.x, r_rect.position.y + a_len)
+				p_inner = Vector2(r_rect.end.x - a_len, r_rect.position.y + a_len)
+			2: # Bottom-Left
+				arc_c = Vector2(r_rect.position.x + r, r_rect.end.y - r)
+				a0 = PI * 0.5
+				a1 = PI
+				p_horiz = Vector2(r_rect.position.x + a_len, r_rect.end.y)
+				p_vert = Vector2(r_rect.position.x, r_rect.end.y - a_len)
+				p_inner = Vector2(r_rect.position.x + a_len, r_rect.end.y - a_len)
+			_: # Bottom-Right
+				arc_c = Vector2(r_rect.end.x - r, r_rect.end.y - r)
+				a0 = 0.0
+				a1 = PI * 0.5
+				p_horiz = Vector2(r_rect.end.x - a_len, r_rect.end.y)
+				p_vert = Vector2(r_rect.end.x, r_rect.end.y - a_len)
+				p_inner = Vector2(r_rect.end.x - a_len, r_rect.end.y - a_len)
+
+		if corner_idx == 0 or corner_idx == 3:
+			pts.append(p_vert)
+			for s in range(segs + 1):
+				var a: float = lerpf(a0, a1, float(s) / float(segs))
+				pts.append(arc_c + Vector2(cos(a), sin(a)) * r)
+			pts.append(p_horiz)
+			pts.append(p_inner)
+		else:
+			pts.append(p_horiz)
+			for s in range(segs + 1):
+				var a: float = lerpf(a0, a1, float(s) / float(segs))
+				pts.append(arc_c + Vector2(cos(a), sin(a)) * r)
+			pts.append(p_vert)
+			pts.append(p_inner)
+		draw_colored_polygon(pts, col)
+
+
+func _draw_rounded_rect(rect: Rect2, radius: float, color: Color) -> void:
+	var r: float = clampf(radius, 0.0, minf(rect.size.x, rect.size.y) * 0.5)
+	if r <= 0.5:
+		draw_rect(rect, color, true)
+		return
+	var pts := PackedVector2Array()
+	var segs: int = 6
+	var corners: Array = [
+		[Vector2(rect.end.x - r, rect.position.y + r), -PI * 0.5, 0.0],
+		[Vector2(rect.end.x - r, rect.end.y - r), 0.0, PI * 0.5],
+		[Vector2(rect.position.x + r, rect.end.y - r), PI * 0.5, PI],
+		[Vector2(rect.position.x + r, rect.position.y + r), PI, PI * 1.5],
+	]
+	for c in corners:
+		var center: Vector2 = c[0]
+		var a0: float = c[1]
+		var a1: float = c[2]
+		for s in range(segs + 1):
+			var a: float = lerpf(a0, a1, float(s) / float(segs))
+			pts.append(center + Vector2(cos(a), sin(a)) * r)
+	draw_colored_polygon(pts, color)
+
+
+func _draw_cushion_segment(
+	jaw_a: Vector2,
+	jaw_b: Vector2,
+	back_b: Vector2,
+	back_a: Vector2,
+	jaw_r: float,
+	a_start: float,
+	a_end: float,
+	b_start: float,
+	b_end: float,
+	fill_col: Color,
+	shadow_col: Color,
+	highlight_col: Color
+) -> void:
+	var pts := PackedVector2Array()
+	var segs: int = 7
+	# Smooth rounded arc around jaw_a nose
+	for s in range(segs + 1):
+		var a: float = lerpf(a_end, a_start, float(s) / float(segs))
+		pts.append(jaw_a + Vector2(cos(a), sin(a)) * jaw_r)
+	# Smooth rounded arc around jaw_b nose
+	for s in range(segs + 1):
+		var a: float = lerpf(b_end, b_start, float(s) / float(segs))
+		pts.append(jaw_b + Vector2(cos(a), sin(a)) * jaw_r)
+	pts.append(back_b)
+	pts.append(back_a)
+
+	draw_colored_polygon(pts, fill_col)
+
+	# Subtle cushion nose highlight along the felt-facing edge
+	var nose_pts := PackedVector2Array()
+	for s in range(segs + 1):
+		var a: float = lerpf(a_end, a_start, float(s) / float(segs))
+		nose_pts.append(jaw_a + Vector2(cos(a), sin(a)) * jaw_r)
+	for s in range(segs + 1):
+		var a: float = lerpf(b_end, b_start, float(s) / float(segs))
+		nose_pts.append(jaw_b + Vector2(cos(a), sin(a)) * jaw_r)
+	draw_polyline(nose_pts, highlight_col, 2.0, true)
+
+	# Subtle dark wood-edge seam along back of cushion
+	draw_line(back_a, back_b, shadow_col, 2.5, true)

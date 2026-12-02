@@ -1,10 +1,13 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://src/ui/HUD.gd" id="1_hud"]
 [ext_resource type="Script" path="res://src/ui/SpinWidget.gd" id="2_spin"]
 [ext_resource type="Script" path="res://src/ui/VernierWheel.gd" id="3_vernier"]
 [ext_resource type="Script" path="res://src/ui/PowerPlunger.gd" id="4_plunger"]
 [ext_resource type="Script" path="res://src/ui/SandboxPanel.gd" id="5_sandbox"]
+[ext_resource type="Script" path="res://src/ui/SettingsPanel.gd" id="6_settings"]
+[ext_resource type="Texture2D" path="res://src/ui/settings_rack_cues.svg" id="7_settings_icon"]
+[ext_resource type="Script" path="res://src/ui/SpinDialog.gd" id="8_spindialog"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hud"]
 bg_color = Color(0.05, 0.08, 0.11, 0.9)
@@ -12,9 +15,9 @@ border_width_bottom = 2
 border_color = Color(0.24, 0.42, 0.38, 0.7)
 corner_radius_bottom_left = 12
 corner_radius_bottom_right = 12
-content_margin_left = 18.0
-content_margin_top = 12.0
-content_margin_right = 18.0
+content_margin_left = 38.0
+content_margin_top = 52.0
+content_margin_right = 24.0
 content_margin_bottom = 12.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_bottom"]
@@ -44,7 +47,7 @@ anchors_preset = 10
 anchor_right = 1.0
 offset_bottom = 180.0
 grow_horizontal = 2
-mouse_filter = 2
+mouse_filter = 0
 
 [node name="TopPanel" type="PanelContainer" parent="TopSafeMargin"]
 layout_mode = 2
@@ -53,37 +56,39 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_hud")
 
 [node name="TopVBox" type="VBoxContainer" parent="TopSafeMargin/TopPanel"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="HeaderRow" type="HBoxContainer" parent="TopSafeMargin/TopPanel/TopVBox"]
+custom_minimum_size = Vector2(0, 76)
 layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="ModeLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.31, 0.94, 0.78, 1)
-theme_override_font_sizes/font_size = 24
-text = "ORACLE POOL — FREE PLAY"
+theme_override_constants/separation = 8
 
 [node name="ShotLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 22
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.86, 0.92, 0.90, 1)
+theme_override_font_sizes/font_size = 64
 text = "SHOTS: 0"
 
-[node name="ResetButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(96, 44)
+[node name="CutoutSpacer" type="Control" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
+custom_minimum_size = Vector2(180, 0)
 layout_mode = 2
-text = "RACK"
+mouse_filter = 2
 
-[node name="SandboxButton" type="Button" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
-custom_minimum_size = Vector2(128, 44)
+[node name="RightSpacer" type="Control" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
 layout_mode = 2
-text = "SANDBOX"
+size_flags_horizontal = 3
+mouse_filter = 2
 
-[node name="RackStrip" type="HBoxContainer" parent="TopSafeMargin/TopPanel/TopVBox"]
+[node name="ModeLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox"]
+custom_minimum_size = Vector2(0, 68)
 layout_mode = 2
-theme_override_constants/separation = 6
+theme_override_colors/font_color = Color(0.31, 0.94, 0.78, 1)
+theme_override_font_sizes/font_size = 54
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+text = "SOLO CLEAR — BREAK (15 BALLS)"
 
 [node name="BottomSafeMargin" type="MarginContainer" parent="."]
 layout_mode = 1
@@ -91,10 +96,10 @@ anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -310.0
+offset_top = -284.0
 grow_horizontal = 2
 grow_vertical = 0
-mouse_filter = 2
+mouse_filter = 0
 
 [node name="BottomPanel" type="PanelContainer" parent="BottomSafeMargin"]
 layout_mode = 2
@@ -103,24 +108,36 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_bottom")
 
 [node name="ThumbRow" type="HBoxContainer" parent="BottomSafeMargin/BottomPanel"]
 layout_mode = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 24
 
 [node name="SpinWidget" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
-custom_minimum_size = Vector2(240, 240)
+custom_minimum_size = Vector2(220, 256)
 layout_mode = 2
 size_flags_horizontal = 3
 script = ExtResource("2_spin")
 
 [node name="VernierWheel" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
-custom_minimum_size = Vector2(160, 240)
+custom_minimum_size = Vector2(180, 256)
 layout_mode = 2
 size_flags_horizontal = 3
 script = ExtResource("3_vernier")
 
-[node name="PowerPlunger" type="Control" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
-custom_minimum_size = Vector2(220, 240)
+[node name="SettingsButton" type="Button" parent="BottomSafeMargin/BottomPanel/ThumbRow"]
+custom_minimum_size = Vector2(210, 256)
 layout_mode = 2
 size_flags_horizontal = 3
+focus_mode = 0
+toggle_mode = true
+icon = ExtResource("7_settings_icon")
+icon_alignment = 1
+expand_icon = true
+
+[node name="PowerPlunger" type="Control" parent="."]
+layout_mode = 0
+offset_left = 950.0
+offset_top = 340.0
+offset_right = 1066.0
+offset_bottom = 1480.0
 script = ExtResource("4_plunger")
 
 [node name="SandboxPanel" type="PanelContainer" parent="."]
@@ -131,10 +148,77 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -360.0
-offset_top = -270.0
-offset_right = 360.0
-offset_bottom = 270.0
+offset_left = -490.0
+offset_top = -510.0
+offset_right = 490.0
+offset_bottom = 510.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("5_sandbox")
+
+[node name="SettingsPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -490.0
+offset_top = -560.0
+offset_right = 490.0
+offset_bottom = 560.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("6_settings")
+
+[node name="SpinDialog" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -459.0
+offset_top = -510.0
+offset_right = 459.0
+offset_bottom = 510.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("8_spindialog")
+
+[node name="ResultBanner" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -430.0
+offset_top = -170.0
+offset_right = 430.0
+offset_bottom = 170.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="ResultVBox" type="VBoxContainer" parent="ResultBanner"]
+layout_mode = 2
+theme_override_constants/separation = 22
+alignment = 1
+
+[node name="ResultTitle" type="Label" parent="ResultBanner/ResultVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.31, 0.94, 0.78, 1)
+theme_override_font_sizes/font_size = 54
+horizontal_alignment = 1
+text = "STAGE CLEAR!"
+
+[node name="ResultActionButton" type="Button" parent="ResultBanner/ResultVBox"]
+custom_minimum_size = Vector2(360, 88)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_font_sizes/font_size = 44
+text = "NEXT STAGE"
