@@ -23,10 +23,10 @@ enum GameMode {
 	ARCADE_CAMPAIGN,
 }
 
-const RAIL_FRAME_WIDTH_M: float = 0.205
-const POCKET_WELL_RADIUS_M: float = 0.084
-const CORNER_WELL_RECESS_M: float = 0.040
-const SIDE_WELL_RECESS_M: float = 0.090
+const RAIL_FRAME_WIDTH_M: float = 0.268
+const POCKET_WELL_RADIUS_M: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS
+const CORNER_WELL_RECESS_M: float = BilliardsPhysics.CORNER_POCKET_RECESS
+const SIDE_WELL_RECESS_M: float = BilliardsPhysics.SIDE_POCKET_RECESS
 
 # Layout inside 1080x1920 portrait viewport (Center Playfield Zone: y = 230..1574)
 @export var pixels_per_meter: float = 480.0

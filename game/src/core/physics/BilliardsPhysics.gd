@@ -28,12 +28,12 @@ const DELTA_TIME: float = FRAME_DELTA / float(SUB_STEPS) # 1/480s ~= 0.00208333s
 # --- Standard 9-Foot Portrait Table Dimensions & Pocket Cutout Geometry (Meters) ---
 const DEFAULT_TABLE_WIDTH: float = 1.27
 const DEFAULT_TABLE_HEIGHT: float = 2.54
-const DEFAULT_POCKET_RADIUS: float = 0.084
-const CORNER_JAW_OFFSET: float = 0.130 # Distance along main rail from corner to pocket mouth edge (~1.51x ball diam)
-const SIDE_JAW_OFFSET: float = 0.100   # Distance along side rail from mid-Y to pocket mouth edge (~1.64x ball diam)
-const POCKET_FACING_DEPTH: float = 0.072 # Straight angled facing depth back along sides of pocket
-const CORNER_POCKET_RECESS: float = 0.028
-const SIDE_POCKET_RECESS: float = 0.028
+const DEFAULT_POCKET_RADIUS: float = 0.114 # Uniform circular pocket well radius (~1.87x ball diam across)
+const CORNER_JAW_OFFSET: float = 0.172   # Point-to-point corner mouth = 0.172*sqrt(2) = 0.243m (~2.00x ball diam)
+const SIDE_JAW_OFFSET: float = 0.133     # Point-to-point side mouth = 2*0.133 = 0.266m (~2.18x ball diam)
+const POCKET_FACING_DEPTH: float = 0.092 # Straight angled cushion depth back to pocket well rim (~0.75x ball diam)
+const CORNER_POCKET_RECESS: float = 0.053
+const SIDE_POCKET_RECESS: float = 0.122
 const CORNER_FACING_ANGLE_DEG: float = 142.0 # Standard regulation corner pocket cut angle
 const SIDE_FACING_ANGLE_DEG: float = 104.0   # Standard regulation side pocket cut angle
 
