@@ -275,8 +275,8 @@ func _test_header_footer_isolation_and_button_states(failures: Array[String]) ->
 		failures.append("Button styling: SettingsButton must clear pressed state when SettingsPanel closes.")
 	# Single-click restart from SettingsPanel applies mode & player count and closes panel
 	hud._on_settings_button_pressed()
-	hud.settings_panel._on_mode_selected(Table.GameMode.EIGHT_BALL)
-	hud.settings_panel._on_player_count_selected(false)
+	hud.settings_panel._select_mode(Table.GameMode.EIGHT_BALL)
+	hud.settings_panel._select_vs_ai(false)
 	hud.settings_panel._on_restart_pressed()
 	if hud.settings_panel.visible or table.game_mode != Table.GameMode.EIGHT_BALL or table.vs_ai:
 		failures.append("SettingsPanel: restart must apply mode/player count and return to board.")
