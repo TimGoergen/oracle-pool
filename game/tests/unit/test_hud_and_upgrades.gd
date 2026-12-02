@@ -3,6 +3,7 @@ extends RefCounted
 const UpgradeDataScript = preload("res://src/data/upgrades/UpgradeData.gd")
 const TableScene = preload("res://src/table/Table.tscn")
 const HUDScene = preload("res://src/ui/HUD.tscn")
+const StartScreenScene = preload("res://src/ui/StartScreen.tscn")
 
 
 func run() -> Array[String]:
@@ -13,6 +14,7 @@ func run() -> Array[String]:
 	_test_sandbox_hot_swap_preserves_table_state(failures)
 	_test_relative_drag_aiming(failures)
 	_test_header_footer_isolation_and_button_states(failures)
+	_test_start_screen_and_save_restore(failures)
 	return failures
 
 
@@ -360,3 +362,79 @@ func _test_header_footer_isolation_and_button_states(failures: Array[String]) ->
 
 	tree.root.remove_child(table)
 	table.free()
+
+
+func _test_start_screen_and_save_restore(failures: Array[String]) -> void:
+	var start = StartScreenScene.instantiate()
+	var hud = HUDScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(start)
+	tree.root.add_child(hud)
+
+	if start.background_rect == null or start.background_rect.texture == null:
+		failures.append("StartScreen: background_rect must load the start screen background image.")
+	if start.bottom_third == null or start.bottom_third.anchor_top < 0.65:
+		failures.append("StartScreen: controls must be placed in the bottom third (anchor_top >= 0.65).")
+	if start.settings_button == null or hud.settings_button == null or start.settings_button.icon != hud.settings_button.icon:
+		failures.append("StartScreen: settings_button must share the exact same icon as the game screen.")
+
+	# Mode dialog open / close
+	start.open_mode_dialog()
+	if not start.mode_dialog.visible or not start.modal_backdrop.visible:
+		failures.append("StartScreen: open_mode_dialog() must reveal ModeDialog and ModalBackdrop.")
+	start._select_mode(Table.GameMode.EIGHT_BALL)
+	if not start._player_row.visible:
+		failures.append("StartScreen: 8-Ball mode must show 1P/2P player count options.")
+	start.close_mode_dialog()
+	if start.mode_dialog.visible or start.modal_backdrop.visible:
+		failures.append("StartScreen: close_mode_dialog() must hide ModeDialog and ModalBackdrop.")
+
+	# Settings dialog in start_screen_mode
+	start._on_settings_button_pressed()
+	if not start.settings_panel.visible or not start.settings_panel.start_screen_mode:
+		failures.append("StartScreen: pressing SettingsButton must open SettingsPanel in start_screen_mode.")
+	start.settings_panel.close_panel()
+	if start.settings_panel.visible or start.settings_button.button_pressed:
+		failures.append("StartScreen: closing SettingsPanel must hide it and untoggle SettingsButton.")
+
+	# Save & Continue round-trip
+	var test_save_path: String = "user://test_start_save.json"
+	GameStateStore.clear_saved_game(test_save_path)
+	start.refresh_continue_state(test_save_path)
+	if not start.continue_button.disabled:
+		failures.append("StartScreen: ContinueButton must be disabled when no save exists.")
+
+	var table = TableScene.instantiate()
+	tree.root.add_child(table)
+	table.vs_ai = false
+	table.start_mode(Table.GameMode.NINE_BALL, 0)
+	table.balls[0].position = Vector2(0.42, 0.77)
+	table.balls[1].is_pocketed = true
+	table.balls[1].pocketed_in_id = 2
+	if not GameStateStore.save_game(table, 4, test_save_path):
+		failures.append("GameStateStore: save_game() should succeed.")
+
+	start.refresh_continue_state(test_save_path)
+	if start.continue_button.disabled:
+		failures.append("StartScreen: ContinueButton must be enabled when a saved game exists.")
+
+	var table2 = TableScene.instantiate()
+	tree.root.add_child(table2)
+	var loaded: Dictionary = GameStateStore.load_game(test_save_path)
+	if not table2.restore_saved_game(loaded):
+		failures.append("Table: restore_saved_game() failed on saved data.")
+	if table2.game_mode != Table.GameMode.NINE_BALL or table2.vs_ai != false:
+		failures.append("Table: restore_saved_game() did not restore game_mode and vs_ai.")
+	if table2.balls[0].position.distance_to(Vector2(0.42, 0.77)) > 0.001 or not table2.balls[1].is_pocketed:
+		failures.append("Table: restore_saved_game() did not restore ball positions and pocketed state.")
+
+	GameStateStore.pending_restored_shots = -1
+	GameStateStore.clear_saved_game(test_save_path)
+	tree.root.remove_child(table2)
+	table2.free()
+	tree.root.remove_child(table)
+	table.free()
+	tree.root.remove_child(hud)
+	hud.free()
+	tree.root.remove_child(start)
+	start.free()

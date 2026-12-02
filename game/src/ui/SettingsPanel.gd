@@ -16,6 +16,7 @@ var selected_mode: int = 0
 var selected_vs_ai: bool = true
 var current_volume: float = 1.0
 var is_muted: bool = false
+var start_screen_mode: bool = false
 
 var _mode_buttons: Array[Button] = []
 var _p1_btn: Button
@@ -24,6 +25,7 @@ var _player_row: HBoxContainer
 var _vol_slider: HSlider
 var _vol_label: Label
 var _mute_toggle: CheckButton
+var _ingame_nodes: Array[Control] = []
 var _syncing: bool = false
 
 
@@ -115,13 +117,16 @@ func _build_ui() -> void:
 	_mute_toggle.toggled.connect(_on_mute_toggled)
 	vbox.add_child(_mute_toggle)
 
-	vbox.add_child(HSeparator.new())
+	var sep1 := HSeparator.new()
+	vbox.add_child(sep1)
+	_ingame_nodes.append(sep1)
 
 	# 2. Game Restart (Mode + Player Count + Single-Click Restart)
 	var mode_heading := Label.new()
 	mode_heading.text = "New Game Mode"
 	mode_heading.add_theme_font_size_override("font_size", 44)
 	vbox.add_child(mode_heading)
+	_ingame_nodes.append(mode_heading)
 
 	var mode_row := HBoxContainer.new()
 	mode_row.add_theme_constant_override("separation", 10)
@@ -139,6 +144,7 @@ func _build_ui() -> void:
 		mode_row.add_child(btn)
 		_mode_buttons.append(btn)
 	vbox.add_child(mode_row)
+	_ingame_nodes.append(mode_row)
 
 	_player_row = HBoxContainer.new()
 	_player_row.add_theme_constant_override("separation", 12)
@@ -166,6 +172,7 @@ func _build_ui() -> void:
 	_p2_btn.pressed.connect(func() -> void: _select_vs_ai(false))
 	_player_row.add_child(_p2_btn)
 	vbox.add_child(_player_row)
+	_ingame_nodes.append(_player_row)
 
 	var restart_btn := Button.new()
 	restart_btn.text = "RESTART GAME"
@@ -181,8 +188,11 @@ func _build_ui() -> void:
 	restart_btn.add_theme_stylebox_override("hover", restart_style)
 	restart_btn.pressed.connect(_on_restart_pressed)
 	vbox.add_child(restart_btn)
+	_ingame_nodes.append(restart_btn)
 
-	vbox.add_child(HSeparator.new())
+	var sep2 := HSeparator.new()
+	vbox.add_child(sep2)
+	_ingame_nodes.append(sep2)
 
 	# 3. Sandbox button
 	var sandbox_btn := Button.new()
@@ -192,6 +202,7 @@ func _build_ui() -> void:
 	sandbox_btn.add_theme_font_size_override("font_size", 44)
 	sandbox_btn.pressed.connect(_on_sandbox_pressed)
 	vbox.add_child(sandbox_btn)
+	_ingame_nodes.append(sandbox_btn)
 
 	_refresh_selection_visuals()
 
@@ -206,7 +217,15 @@ func _select_vs_ai(vs_ai_val: bool) -> void:
 	_refresh_selection_visuals()
 
 
+func set_start_screen_mode(enabled: bool) -> void:
+	start_screen_mode = enabled
+	_refresh_selection_visuals()
+
+
 func _refresh_selection_visuals() -> void:
+	for node in _ingame_nodes:
+		if node != null:
+			node.visible = not start_screen_mode
 	for i in range(_mode_buttons.size()):
 		_mode_buttons[i].button_pressed = (i == selected_mode)
 	if _p1_btn != null:
@@ -215,7 +234,7 @@ func _refresh_selection_visuals() -> void:
 		_p2_btn.button_pressed = not selected_vs_ai
 	if _player_row != null:
 		# Player count applies to 8-Ball (1) and 9-Ball (2)
-		_player_row.visible = (selected_mode == 1 or selected_mode == 2)
+		_player_row.visible = (not start_screen_mode) and (selected_mode == 1 or selected_mode == 2)
 	if _vol_label != null:
 		_vol_label.text = "MUTED" if is_muted else ("%d%%" % int(roundf(current_volume * 100.0)))
 

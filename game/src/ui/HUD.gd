@@ -71,10 +71,18 @@ func bind_table(table: Table) -> void:
 	if not _table.rules_updated.is_connected(_on_table_rules_updated):
 		_table.rules_updated.connect(_on_table_rules_updated)
 
+	if GameStateStore.pending_restored_shots >= 0:
+		_shots_taken = GameStateStore.pending_restored_shots
+		GameStateStore.pending_restored_shots = -1
+
 	_apply_upgrade_data()
 	_sync_mode_buttons()
 	_refresh_shot_label()
 	_on_viewport_size_changed()
+
+
+func get_shots_taken() -> int:
+	return _shots_taken
 
 
 func get_top_safe_inset_px() -> float:
@@ -416,6 +424,8 @@ func _on_settings_volume_changed(vol_linear: float, is_muted: bool) -> void:
 	if _table != null and _table.sound_fx != null:
 		_table.sound_fx.set_volume_linear(vol_linear)
 		_table.sound_fx.muted = is_muted
+	if DisplayServer.get_name() != "headless":
+		GameStateStore.save_audio_settings(vol_linear, is_muted)
 
 
 func _on_spin_dialog_open_requested() -> void:

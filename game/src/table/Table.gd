@@ -91,13 +91,29 @@ var _aim_haptic_accum_deg: float = 0.0
 func _ready() -> void:
 	sound_fx = SoundFX.new()
 	add_child(sound_fx)
+	var audio_cfg: Dictionary = GameStateStore.load_audio_settings()
+	sound_fx.set_volume_linear(float(audio_cfg.get("volume_linear", 1.0)))
+	sound_fx.muted = bool(audio_cfg.get("muted", false))
 
 	pockets = BilliardsPhysics.get_default_pockets(table_bounds)
 	var felt_size_px: Vector2 = table_bounds.size * pixels_per_meter
 	_felt_origin_px = table_center_px - felt_size_px * 0.5
 
-	if balls.is_empty():
+	var action: int = GameStateStore.pending_action
+	if action == GameStateStore.LaunchAction.CONTINUE_GAME:
+		GameStateStore.clear_pending_launch()
+		if not restore_saved_game(GameStateStore.load_game()):
+			start_mode(game_mode, current_stage_index)
+	elif action == GameStateStore.LaunchAction.NEW_GAME:
+		vs_ai = GameStateStore.pending_vs_ai
+		var target_mode: int = GameStateStore.pending_mode
+		var target_stage: int = GameStateStore.pending_stage_index
+		GameStateStore.clear_pending_launch()
+		start_mode(target_mode, target_stage)
+		_auto_save_game()
+	elif balls.is_empty():
 		start_mode(game_mode, current_stage_index)
+
 	if _hud != null:
 		_hud.bind_table(self)
 	queue_redraw()
@@ -123,6 +139,99 @@ func start_mode(mode: int, stage_idx: int = 0) -> void:
 			var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
 			load_stage(stage)
 	queue_redraw()
+
+
+func restore_saved_game(data: Dictionary) -> bool:
+	if data.is_empty() or not data.has("balls") or not data.has("game_mode"):
+		return false
+	var saved_balls: Variant = data.get("balls", [])
+	if typeof(saved_balls) != TYPE_ARRAY or (saved_balls as Array).is_empty():
+		return false
+
+	game_mode = int(data.get("game_mode", GameMode.SOLO_CLEAR))
+	vs_ai = bool(data.get("vs_ai", true))
+	current_stage_index = int(data.get("current_stage_index", 0))
+	aim_angle = float(data.get("aim_angle", -PI * 0.5))
+	is_ball_in_hand = bool(data.get("is_ball_in_hand", false))
+	_bih_position_valid = true
+	obstacles = []
+	_ai_turn_timer = -1.0
+
+	match game_mode:
+		GameMode.SOLO_CLEAR:
+			ruleset = SoloClearRules.new()
+		GameMode.EIGHT_BALL:
+			ruleset = EightBallRules.new()
+		GameMode.NINE_BALL:
+			ruleset = NineBallRules.new()
+		GameMode.ARCADE_CAMPAIGN:
+			var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
+			var arcade := ArcadeRules.new()
+			arcade.setup_stage(stage)
+			ruleset = arcade
+			if stage != null:
+				obstacles = stage.obstacles.duplicate()
+				ai_difficulty = stage.ai_difficulty
+
+	var rules_dict: Dictionary = data.get("ruleset", {}) as Dictionary
+	if ruleset != null and not rules_dict.is_empty():
+		ruleset.current_player = int(rules_dict.get("current_player", 0))
+		ruleset.turn_state = int(rules_dict.get("turn_state", BaseRuleset.TurnState.PLAY))
+		ruleset.winner = int(rules_dict.get("winner", -1))
+		ruleset.shot_count = int(rules_dict.get("shot_count", 0))
+		if ruleset is SoloClearRules:
+			(ruleset as SoloClearRules).balls_remaining = int(rules_dict.get("balls_remaining", 15))
+		elif ruleset is EightBallRules:
+			var er: EightBallRules = ruleset as EightBallRules
+			var groups: Array = rules_dict.get("player_groups", [0, 0]) as Array
+			if groups.size() >= 2:
+				er.player_groups = [int(groups[0]), int(groups[1])]
+			er.called_pocket_id = int(rules_dict.get("called_pocket_id", -1))
+		elif ruleset is NineBallRules:
+			var nr: NineBallRules = ruleset as NineBallRules
+			var fouls: Array = rules_dict.get("consecutive_fouls", [0, 0]) as Array
+			if fouls.size() >= 2:
+				nr.consecutive_fouls = [int(fouls[0]), int(fouls[1])]
+			nr.push_out_available = bool(rules_dict.get("push_out_available", false))
+			nr.push_out_declared = bool(rules_dict.get("push_out_declared", false))
+		elif ruleset is ArcadeRules:
+			var ar: ArcadeRules = ruleset as ArcadeRules
+			ar.shots_remaining = int(rules_dict.get("shots_remaining", ar.shots_remaining))
+			ar.stage_cleared = bool(rules_dict.get("stage_cleared", false))
+
+	var restored_balls: Array[BallState] = []
+	for item in (saved_balls as Array):
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var bd: Dictionary = item as Dictionary
+		var bs := BallState.new(int(bd.get("id", 0)), Vector2(float(bd.get("px", 0.0)), float(bd.get("py", 0.0))))
+		bs.velocity = Vector2(float(bd.get("vx", 0.0)), float(bd.get("vy", 0.0)))
+		bs.is_active = bool(bd.get("active", true))
+		bs.is_pocketed = bool(bd.get("pocketed", false))
+		bs.pocketed_in_id = int(bd.get("pocket_id", -1))
+		restored_balls.append(bs)
+
+	if restored_balls.is_empty():
+		return false
+
+	GameStateStore.pending_restored_shots = int(data.get("shots_taken", 0))
+	load_balls(restored_balls)
+	queue_redraw()
+	if is_ai_turn():
+		_ai_turn_timer = 0.65
+	return true
+
+
+func _auto_save_game() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var shots: int = _hud.get_shots_taken() if _hud != null else (ruleset.shot_count if ruleset != null else 0)
+	GameStateStore.save_game(self, shots)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		_auto_save_game()
 
 
 func load_stage(stage: StageData) -> void:
@@ -509,6 +618,7 @@ func _physics_process(delta: float) -> void:
 		elif summary["cue_scratched"]:
 			respot_ball(0)
 		shot_completed.emit(summary)
+		_auto_save_game()
 		refresh_foresight()
 		queue_redraw()
 		if is_ai_turn():
