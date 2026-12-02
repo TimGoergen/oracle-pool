@@ -23,10 +23,15 @@ enum GameMode {
 	ARCADE_CAMPAIGN,
 }
 
+const RAIL_FRAME_WIDTH_M: float = 0.205
+const POCKET_WELL_RADIUS_M: float = 0.084
+const CORNER_WELL_RECESS_M: float = 0.040
+const SIDE_WELL_RECESS_M: float = 0.090
+
 # Layout inside 1080x1920 portrait viewport (Center Playfield Zone: y = 230..1574)
 @export var pixels_per_meter: float = 480.0
 @export var table_center_px: Vector2 = Vector2(540.0, 902.0)
-@export var rail_frame_width_px: float = 52.0
+@export var rail_frame_width_px: float = 88.0
 
 # Foresight parameters (dynamically updated by Upgrade System / Sandbox Panel)
 var foresight_max_distance: float = 2.6
@@ -277,14 +282,13 @@ func update_playfield_layout(playfield_rect: Rect2) -> void:
 
 	_playfield_rect = playfield_rect
 
-	# Reserve generous wood rail frame behind the recessed pockets and maximize scale inside playfield_rect
-	rail_frame_width_px = clampf(minf(playfield_rect.size.x, playfield_rect.size.y) * 0.095, 65.0, 92.0)
-	var avail_w: float = maxf(100.0, playfield_rect.size.x - rail_frame_width_px * 2.0)
-	var avail_h: float = maxf(100.0, playfield_rect.size.y - rail_frame_width_px * 2.0)
-
-	var ppm_x: float = avail_w / table_bounds.size.x
-	var ppm_y: float = avail_h / table_bounds.size.y
+	# Size table + wood rail frame proportionally in meters so recessed circular pockets always fit cleanly inside the rail
+	var total_w_m: float = table_bounds.size.x + RAIL_FRAME_WIDTH_M * 2.0
+	var total_h_m: float = table_bounds.size.y + RAIL_FRAME_WIDTH_M * 2.0
+	var ppm_x: float = playfield_rect.size.x / total_w_m
+	var ppm_y: float = playfield_rect.size.y / total_h_m
 	pixels_per_meter = minf(ppm_x, ppm_y)
+	rail_frame_width_px = RAIL_FRAME_WIDTH_M * pixels_per_meter
 	table_center_px = playfield_rect.get_center()
 
 	var felt_size_px: Vector2 = table_bounds.size * pixels_per_meter
@@ -592,8 +596,8 @@ func _physics_process(delta: float) -> void:
 		_shot_pocketed_map[bid] = pkid
 		if _ball_nodes.has(bid) and pkid >= 0 and pkid < pockets.size():
 			var p_node: Ball = _ball_nodes[bid]
-			var pk_px: Vector2 = meters_to_local(pockets[pkid])
-			var pk_r_px: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS * pixels_per_meter
+			var pk_px: Vector2 = meters_to_local(_get_visual_pocket_center_m(pkid))
+			var pk_r_px: float = POCKET_WELL_RADIUS_M * pixels_per_meter
 			p_node.play_pocket_animation(p_node.position, pk_px, entry_vel, pk_r_px, table_center_px)
 		if sound_fx != null:
 			sound_fx.play_pocket_drop()
@@ -782,7 +786,7 @@ func _draw() -> void:
 	var cushion_depth_px: float = BilliardsPhysics.POCKET_FACING_DEPTH * pixels_per_meter
 	var cushion_rect := felt_rect.grow(cushion_depth_px)
 	var outer_rect := felt_rect.grow(rail_frame_width_px)
-	var outer_corner_r: float = rail_frame_width_px * 0.72
+	var outer_corner_r: float = rail_frame_width_px * 0.68
 
 	var fx0: float = felt_rect.position.x
 	var fx1: float = felt_rect.end.x
@@ -791,7 +795,7 @@ func _draw() -> void:
 	var fym: float = (fy0 + fy1) * 0.5
 
 	var s_jaw_px: float = BilliardsPhysics.SIDE_JAW_OFFSET * pixels_per_meter
-	var pocket_r_px: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS * pixels_per_meter
+	var c_jaw_px: float = BilliardsPhysics.CORNER_JAW_OFFSET * pixels_per_meter
 
 	# 1. Outer table drop shadow & rounded walnut/mahogany wood rail frame
 	_draw_rounded_rect(outer_rect.grow(6.0), outer_corner_r + 4.0, Color(0.0, 0.0, 0.0, 0.45))
@@ -799,53 +803,72 @@ func _draw() -> void:
 	_draw_rounded_rect(outer_rect.grow(-4.0), maxf(4.0, outer_corner_r - 4.0), Color(0.45, 0.27, 0.15))
 	_draw_rounded_rect(outer_rect.grow(-9.0), maxf(4.0, outer_corner_r - 9.0), Color(0.38, 0.22, 0.12))
 
-	# 2. Brushed chrome corner castings & side pocket castings (matching real table hardware)
-	var chrome_light := Color(0.78, 0.81, 0.84)
-	var chrome_dark := Color(0.42, 0.45, 0.48)
-	var casting_r: float = rail_frame_width_px * 0.88
-	var corner_centers: Array[Vector2] = [
-		Vector2(outer_rect.position.x + outer_corner_r, outer_rect.position.y + outer_corner_r),
-		Vector2(outer_rect.end.x - outer_corner_r, outer_rect.position.y + outer_corner_r),
-		Vector2(outer_rect.position.x + outer_corner_r, outer_rect.end.y - outer_corner_r),
-		Vector2(outer_rect.end.x - outer_corner_r, outer_rect.end.y - outer_corner_r),
-	]
-	for cc in corner_centers:
-		draw_circle(cc, casting_r, chrome_dark)
-		draw_circle(cc, casting_r - 2.5, chrome_light)
+	# 2. Flush brushed-chrome corner castings & side pocket plates (following outer_rect silhouette cleanly)
+	var chrome_light := Color(0.76, 0.79, 0.82)
+	var chrome_dark := Color(0.40, 0.43, 0.46)
+	var corner_arm: float = rail_frame_width_px + c_jaw_px * 0.62
+	_draw_corner_casting(outer_rect, outer_corner_r, 0, corner_arm, chrome_dark, chrome_light)
+	_draw_corner_casting(outer_rect, outer_corner_r, 1, corner_arm, chrome_dark, chrome_light)
+	_draw_corner_casting(outer_rect, outer_corner_r, 2, corner_arm, chrome_dark, chrome_light)
+	_draw_corner_casting(outer_rect, outer_corner_r, 3, corner_arm, chrome_dark, chrome_light)
 
-	# Chrome side-pocket plates recessed inside left & right wood rails (leaving outer wood rim intact)
-	var side_plate_h: float = s_jaw_px * 1.90
-	var side_plate_w: float = maxf(24.0, (rail_frame_width_px - cushion_depth_px) * 0.65)
-	var side_plate_inset: float = maxf(6.0, (rail_frame_width_px - cushion_depth_px - side_plate_w) * 0.55)
-	var left_plate := Rect2(Vector2(outer_rect.position.x + side_plate_inset, fym - side_plate_h * 0.5), Vector2(side_plate_w + 6.0, side_plate_h))
-	var right_plate := Rect2(Vector2(outer_rect.end.x - side_plate_inset - side_plate_w - 6.0, fym - side_plate_h * 0.5), Vector2(side_plate_w + 6.0, side_plate_h))
-	_draw_rounded_rect(left_plate, 8.0, chrome_dark)
-	_draw_rounded_rect(left_plate.grow(-2.5), 6.0, chrome_light)
-	_draw_rounded_rect(right_plate, 8.0, chrome_dark)
-	_draw_rounded_rect(right_plate.grow(-2.5), 6.0, chrome_light)
+	# Side-pocket chrome plates flush inside left & right wood rails
+	var side_plate_h: float = s_jaw_px * 2.15
+	var side_plate_w: float = rail_frame_width_px - cushion_depth_px - 4.0
+	var left_plate := Rect2(Vector2(outer_rect.position.x + 2.0, fym - side_plate_h * 0.5), Vector2(side_plate_w + 6.0, side_plate_h))
+	var right_plate := Rect2(Vector2(outer_rect.end.x - side_plate_w - 8.0, fym - side_plate_h * 0.5), Vector2(side_plate_w + 6.0, side_plate_h))
+	_draw_rounded_rect(left_plate, 6.0, chrome_dark)
+	_draw_rounded_rect(left_plate.grow(-2.5), 4.0, chrome_light)
+	_draw_rounded_rect(right_plate, 6.0, chrome_dark)
+	_draw_rounded_rect(right_plate.grow(-2.5), 4.0, chrome_light)
 
 	# 3. Uniform tournament teal-emerald felt bed (extending cleanly to cushion back perimeter)
-	draw_rect(cushion_rect, Color(0.07, 0.54, 0.42), true)
+	var felt_color := Color(0.07, 0.54, 0.42)
+	draw_rect(cushion_rect, felt_color, true)
 
-	# 4. Uniform circular recessed pocket wells (same ~2.15x ball diameter for all 6 pockets)
-	var leather_rim := Color(0.10, 0.10, 0.11)
+	# 4. Uniform circular recessed pocket wells meeting cushion backs (back_a/back_b) seamlessly,
+	#    with a slightly flatter curved front lip between the two rail cutouts.
+	var leather_rim := Color(0.11, 0.11, 0.12)
 	var well_black := Color(0.02, 0.025, 0.03)
 	var facings: PackedVector2Array = BilliardsPhysics.get_pocket_facings(table_bounds)
 	var felt_mid_px: Vector2 = felt_rect.get_center()
-	var hole_r: float = maxf(get_ball_radius_px() * 2.15, pocket_r_px * 0.92)
 	for i in range(pockets.size()):
 		var back_a: Vector2 = meters_to_local(facings[i * 4 + 1])
 		var back_b: Vector2 = meters_to_local(facings[i * 4 + 3])
-		var back_mid: Vector2 = (back_a + back_b) * 0.5
+		var c_px: Vector2 = meters_to_local(_get_visual_pocket_center_m(i))
 		var is_side: bool = (i == 2 or i == 3)
-		var outward_dir: Vector2 = (Vector2(-1.0, 0.0) if i == 2 else Vector2(1.0, 0.0)) if is_side else (back_mid - felt_mid_px).normalized()
-		var half_chord: float = back_a.distance_to(back_b) * 0.5
-		var r_use: float = maxf(hole_r, half_chord + 2.0)
-		var center_dist: float = sqrt(maxf(0.0, r_use * r_use - half_chord * half_chord))
-		var circle_center: Vector2 = back_mid + outward_dir * center_dist
+		var outward_dir: Vector2 = (Vector2(-1.0, 0.0) if i == 2 else Vector2(1.0, 0.0)) if is_side else (c_px - felt_mid_px).normalized()
+		var r_exact: float = c_px.distance_to(back_a)
 
-		draw_circle(circle_center, r_use + 4.5, leather_rim)
-		draw_circle(circle_center, r_use, well_black)
+		# Circular back arc from back_a behind the pocket to back_b
+		var mid_ang: float = outward_dir.angle()
+		var da: float = wrapf((back_a - c_px).angle() - mid_ang, -PI, PI)
+		var db: float = wrapf((back_b - c_px).angle() - mid_ang, -PI, PI)
+
+		var well_pts := PackedVector2Array()
+		var rim_pts := PackedVector2Array()
+		var back_segs: int = 26
+		for s in range(back_segs + 1):
+			var t: float = float(s) / float(back_segs)
+			var ang: float = mid_ang + lerpf(da, db, t)
+			var dir_pt := Vector2(cos(ang), sin(ang))
+			well_pts.append(c_px + dir_pt * r_exact)
+			rim_pts.append(c_px + dir_pt * (r_exact + 4.5))
+
+		# Flatter curved front lip between back_b -> back_a (recessed inside the rail mouth)
+		var back_mid: Vector2 = (back_a + back_b) * 0.5
+		var front_apex: Vector2 = c_px - outward_dir * (r_exact * 0.72)
+		var front_ctrl: Vector2 = back_mid + (front_apex - back_mid) * 2.0
+		var front_segs: int = 16
+		for s in range(1, front_segs):
+			var t: float = float(s) / float(front_segs)
+			var omt: float = 1.0 - t
+			var pt: Vector2 = (omt * omt) * back_b + (2.0 * omt * t) * front_ctrl + (t * t) * back_a
+			well_pts.append(pt)
+			rim_pts.append(pt)
+
+		draw_colored_polygon(rim_pts, leather_rim)
+		draw_colored_polygon(well_pts, well_black)
 
 	# 5. Six straight-edged cushion rail segments built directly from BilliardsPhysics.get_pocket_facings()
 	#    so the visible straight pocket side walls match the physical collision walls 1:1.
@@ -951,6 +974,97 @@ func _draw() -> void:
 					base_center - perp * half_w,
 				])
 				draw_colored_polygon(pts, tri_col)
+
+
+func _get_visual_pocket_center_m(pocket_idx: int) -> Vector2:
+	var x0: float = table_bounds.position.x
+	var x1: float = table_bounds.end.x
+	var y0: float = table_bounds.position.y
+	var y1: float = table_bounds.end.y
+	var ym: float = (y0 + y1) * 0.5
+	match pocket_idx:
+		0:
+			return Vector2(x0 - CORNER_WELL_RECESS_M, y0 - CORNER_WELL_RECESS_M)
+		1:
+			return Vector2(x1 + CORNER_WELL_RECESS_M, y0 - CORNER_WELL_RECESS_M)
+		2:
+			return Vector2(x0 - SIDE_WELL_RECESS_M, ym)
+		3:
+			return Vector2(x1 + SIDE_WELL_RECESS_M, ym)
+		4:
+			return Vector2(x0 - CORNER_WELL_RECESS_M, y1 + CORNER_WELL_RECESS_M)
+		_:
+			return Vector2(x1 + CORNER_WELL_RECESS_M, y1 + CORNER_WELL_RECESS_M)
+
+
+func _draw_corner_casting(
+	outer_rect: Rect2,
+	corner_r: float,
+	corner_idx: int,
+	arm: float,
+	dark_col: Color,
+	light_col: Color
+) -> void:
+	# Draws a flush L-shaped corner metal casting following outer_rect's rounded corner exactly
+	var segs: int = 12
+	for pass_idx in range(2):
+		var inset: float = 0.0 if pass_idx == 0 else 2.5
+		var col: Color = dark_col if pass_idx == 0 else light_col
+		var r_rect: Rect2 = outer_rect.grow(-inset)
+		var r: float = maxf(4.0, corner_r - inset)
+		var a_len: float = maxf(r + 4.0, arm - inset)
+		var pts := PackedVector2Array()
+		var arc_c: Vector2
+		var a0: float
+		var a1: float
+		var p_horiz: Vector2
+		var p_vert: Vector2
+		var p_inner: Vector2
+		match corner_idx:
+			0: # Top-Left
+				arc_c = Vector2(r_rect.position.x + r, r_rect.position.y + r)
+				a0 = PI
+				a1 = PI * 1.5
+				p_horiz = Vector2(r_rect.position.x + a_len, r_rect.position.y)
+				p_vert = Vector2(r_rect.position.x, r_rect.position.y + a_len)
+				p_inner = Vector2(r_rect.position.x + a_len, r_rect.position.y + a_len)
+			1: # Top-Right
+				arc_c = Vector2(r_rect.end.x - r, r_rect.position.y + r)
+				a0 = -PI * 0.5
+				a1 = 0.0
+				p_horiz = Vector2(r_rect.end.x - a_len, r_rect.position.y)
+				p_vert = Vector2(r_rect.end.x, r_rect.position.y + a_len)
+				p_inner = Vector2(r_rect.end.x - a_len, r_rect.position.y + a_len)
+			2: # Bottom-Left
+				arc_c = Vector2(r_rect.position.x + r, r_rect.end.y - r)
+				a0 = PI * 0.5
+				a1 = PI
+				p_horiz = Vector2(r_rect.position.x + a_len, r_rect.end.y)
+				p_vert = Vector2(r_rect.position.x, r_rect.end.y - a_len)
+				p_inner = Vector2(r_rect.position.x + a_len, r_rect.end.y - a_len)
+			_: # Bottom-Right
+				arc_c = Vector2(r_rect.end.x - r, r_rect.end.y - r)
+				a0 = 0.0
+				a1 = PI * 0.5
+				p_horiz = Vector2(r_rect.end.x - a_len, r_rect.end.y)
+				p_vert = Vector2(r_rect.end.x, r_rect.end.y - a_len)
+				p_inner = Vector2(r_rect.end.x - a_len, r_rect.end.y - a_len)
+
+		if corner_idx == 0 or corner_idx == 3:
+			pts.append(p_vert)
+			for s in range(segs + 1):
+				var a: float = lerpf(a0, a1, float(s) / float(segs))
+				pts.append(arc_c + Vector2(cos(a), sin(a)) * r)
+			pts.append(p_horiz)
+			pts.append(p_inner)
+		else:
+			pts.append(p_horiz)
+			for s in range(segs + 1):
+				var a: float = lerpf(a0, a1, float(s) / float(segs))
+				pts.append(arc_c + Vector2(cos(a), sin(a)) * r)
+			pts.append(p_vert)
+			pts.append(p_inner)
+		draw_colored_polygon(pts, col)
 
 
 func _draw_rounded_rect(rect: Rect2, radius: float, color: Color) -> void:
