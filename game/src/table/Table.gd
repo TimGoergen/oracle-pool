@@ -827,61 +827,25 @@ func _draw() -> void:
 	# 3. Uniform tournament teal-emerald felt bed (extending cleanly to cushion back perimeter)
 	draw_rect(cushion_rect, Color(0.07, 0.54, 0.42), true)
 
-	# 4. Uniform circular pocket wells tangent to the rail cutouts, with a flatter front lip
+	# 4. Uniform circular recessed pocket wells (same ~2.15x ball diameter for all 6 pockets)
 	var leather_rim := Color(0.10, 0.10, 0.11)
 	var well_black := Color(0.02, 0.025, 0.03)
 	var facings: PackedVector2Array = BilliardsPhysics.get_pocket_facings(table_bounds)
 	var felt_mid_px: Vector2 = felt_rect.get_center()
+	var hole_r: float = maxf(get_ball_radius_px() * 2.15, pocket_r_px * 0.92)
 	for i in range(pockets.size()):
-		var nose_a: Vector2 = meters_to_local(facings[i * 4 + 0])
 		var back_a: Vector2 = meters_to_local(facings[i * 4 + 1])
-		var nose_b: Vector2 = meters_to_local(facings[i * 4 + 2])
 		var back_b: Vector2 = meters_to_local(facings[i * 4 + 3])
 		var back_mid: Vector2 = (back_a + back_b) * 0.5
 		var is_side: bool = (i == 2 or i == 3)
 		var outward_dir: Vector2 = (Vector2(-1.0, 0.0) if i == 2 else Vector2(1.0, 0.0)) if is_side else (back_mid - felt_mid_px).normalized()
+		var half_chord: float = back_a.distance_to(back_b) * 0.5
+		var r_use: float = maxf(hole_r, half_chord + 2.0)
+		var center_dist: float = sqrt(maxf(0.0, r_use * r_use - half_chord * half_chord))
+		var circle_center: Vector2 = back_mid + outward_dir * center_dist
 
-		# Find circle center where normals to both rail cutout lines at back_a and back_b meet
-		var d_a: Vector2 = (back_a - nose_a).normalized()
-		var n_a := Vector2(-d_a.y, d_a.x)
-		if n_a.dot(back_mid - back_a) < 0.0:
-			n_a = -n_a
-		var d_b: Vector2 = (back_b - nose_b).normalized()
-		var n_b := Vector2(-d_b.y, d_b.x)
-		if n_b.dot(back_mid - back_b) < 0.0:
-			n_b = -n_b
-
-		var hit: Variant = Geometry2D.line_intersects_line(back_a, n_a, back_b, n_b)
-		var circle_center: Vector2 = hit if hit != null else back_mid
-		var circle_r: float = circle_center.distance_to(back_a)
-
-		var mid_ang: float = outward_dir.angle()
-		var da: float = wrapf((back_a - circle_center).angle() - mid_ang, -PI, PI)
-		var db: float = wrapf((back_b - circle_center).angle() - mid_ang, -PI, PI)
-
-		var well_pts := PackedVector2Array()
-		var rim_pts := PackedVector2Array()
-		var back_segs: int = 22
-		for s in range(back_segs + 1):
-			var t: float = float(s) / float(back_segs)
-			var ang: float = mid_ang + lerpf(da, db, t)
-			var dir_pt := Vector2(cos(ang), sin(ang))
-			well_pts.append(circle_center + dir_pt * circle_r)
-			rim_pts.append(circle_center + dir_pt * (circle_r + 5.0))
-
-		# Flatter front lip between tangent points back_b -> back_a
-		var front_bulge: float = circle_r * 0.20
-		var front_ctrl: Vector2 = back_mid - outward_dir * (front_bulge * 2.0)
-		var front_segs: int = 10
-		for s in range(1, front_segs):
-			var t: float = float(s) / float(front_segs)
-			var omt: float = 1.0 - t
-			var pt: Vector2 = (omt * omt) * back_b + (2.0 * omt * t) * front_ctrl + (t * t) * back_a
-			well_pts.append(pt)
-			rim_pts.append(pt)
-
-		draw_colored_polygon(rim_pts, leather_rim)
-		draw_colored_polygon(well_pts, well_black)
+		draw_circle(circle_center, r_use + 4.5, leather_rim)
+		draw_circle(circle_center, r_use, well_black)
 
 	# 5. Six straight-edged cushion rail segments built directly from BilliardsPhysics.get_pocket_facings()
 	#    so the visible straight pocket side walls match the physical collision walls 1:1.
