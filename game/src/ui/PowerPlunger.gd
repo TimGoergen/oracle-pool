@@ -13,6 +13,11 @@ const CANCEL_THRESHOLD_RATIO: float = 0.04
 const BAR_TOP_PX: float = 16.0
 const BAR_BOTTOM_PADDING_PX: float = 16.0
 const MIN_STRIKE_POWER_MPS: float = 0.6
+const HAPTIC_DETENTS: Array[float] = [0.0, 0.25, 0.50, 0.75, 1.0]
+const HAPTIC_DETENT_PERCENTS: Array[int] = [0, 25, 50, 75, 100]
+const HAPTIC_DETENT_MS: Array[int] = [18, 8, 11, 14, 20]
+const HAPTIC_REARM_HYSTERESIS: float = 0.04
+const HAPTIC_TOUCH_SNAP_TOL: float = 0.015
 
 @export var max_power_mps: float = 9.5
 
@@ -20,11 +25,12 @@ var pull_ratio: float = 0.0
 var is_cancelled: bool = false
 var ball_radius_px: float = 34.0
 var power_boost_active: bool = false
+var haptic_log: Array[int] = [] # Audit log of triggered detent percents (0, 25, 50, 75, 100)
 
 var _is_dragging: bool = false
 var _active_touch_idx: int = -1
 var _last_y: float = 0.0
-var _last_haptic_bucket: int = -1
+var _last_haptic_detent: int = -1
 
 
 func _ready() -> void:
@@ -94,19 +100,26 @@ func _get_track_height() -> float:
 func _begin_pull(y_pos: float) -> void:
 	_is_dragging = true
 	_last_y = y_pos
-	_last_haptic_bucket = -1
+	_last_haptic_detent = -1
 
 	# Jump immediately to the finger's position along the bar, then adjust relatively on drag
 	var bar_h: float = _get_track_height()
 	if y_pos < BAR_TOP_PX:
 		is_cancelled = true
 		pull_ratio = 0.0
+		_trigger_detent_haptic(0)
 	else:
 		pull_ratio = clampf((y_pos - BAR_TOP_PX) / bar_h, 0.0, 1.0)
 		is_cancelled = (pull_ratio < CANCEL_THRESHOLD_RATIO)
-		if not is_cancelled:
-			_last_haptic_bucket = int(pull_ratio * 10.0)
-			_vibrate(6)
+		if is_cancelled:
+			pull_ratio = 0.0
+			_trigger_detent_haptic(0)
+		else:
+			# Only vibrate on initial touch if landing directly on a 25/50/75/100% detent
+			for idx in range(1, HAPTIC_DETENTS.size()):
+				if absf(pull_ratio - HAPTIC_DETENTS[idx]) <= HAPTIC_TOUCH_SNAP_TOL:
+					_trigger_detent_haptic(idx)
+					break
 			power_preview_changed.emit(get_current_power_mps())
 	queue_redraw()
 
@@ -115,12 +128,13 @@ func _update_pull(y_pos: float) -> void:
 	var bar_h: float = _get_track_height()
 	var dy: float = y_pos - _last_y
 	_last_y = y_pos
+	var prev_ratio: float = 0.0 if is_cancelled else pull_ratio
 
 	if y_pos < BAR_TOP_PX:
 		if not is_cancelled:
 			is_cancelled = true
 			pull_ratio = 0.0
-			_vibrate(25)
+			_check_detent_crossings(prev_ratio, 0.0)
 			strike_cancelled.emit()
 	else:
 		var next_ratio: float = clampf(pull_ratio + (dy / bar_h), 0.0, 1.0)
@@ -128,17 +142,13 @@ func _update_pull(y_pos: float) -> void:
 			if not is_cancelled:
 				is_cancelled = true
 				pull_ratio = 0.0
-				_vibrate(25)
+				_check_detent_crossings(prev_ratio, 0.0)
 				strike_cancelled.emit()
 		else:
 			is_cancelled = false
 			pull_ratio = next_ratio
+			_check_detent_crossings(prev_ratio, pull_ratio)
 			power_preview_changed.emit(get_current_power_mps())
-
-			var bucket: int = int(pull_ratio * 10.0)
-			if bucket != _last_haptic_bucket:
-				_last_haptic_bucket = bucket
-				_vibrate(4 + bucket)
 
 	queue_redraw()
 
@@ -148,17 +158,50 @@ func _release_pull() -> void:
 		return
 	_is_dragging = false
 	var final_power: float = get_current_power_mps()
-	var cancelled: bool = is_cancelled or pull_ratio < 0.04
+	var cancelled: bool = is_cancelled or pull_ratio < CANCEL_THRESHOLD_RATIO
 
 	pull_ratio = 0.0
 	is_cancelled = false
-	_last_haptic_bucket = -1
+	_last_haptic_detent = -1
 	queue_redraw()
 
 	if cancelled:
 		strike_cancelled.emit()
 	else:
 		strike_released.emit(final_power)
+
+
+func _check_detent_crossings(prev_ratio: float, new_ratio: float) -> void:
+	# Re-arm the previously triggered detent once dragged at least HAPTIC_REARM_HYSTERESIS away
+	if _last_haptic_detent >= 0 and absf(new_ratio - HAPTIC_DETENTS[_last_haptic_detent]) >= HAPTIC_REARM_HYSTERESIS:
+		_last_haptic_detent = -1
+
+	var hit_idx: int = -1
+	if new_ratio == 0.0 and prev_ratio > 0.0:
+		hit_idx = 0
+	elif new_ratio >= 0.9999 and prev_ratio < 0.9999:
+		hit_idx = HAPTIC_DETENTS.size() - 1
+	elif new_ratio > prev_ratio:
+		for idx in range(1, HAPTIC_DETENTS.size() - 1):
+			var d: float = HAPTIC_DETENTS[idx]
+			if prev_ratio < d and new_ratio >= d:
+				hit_idx = idx
+	elif new_ratio < prev_ratio:
+		for idx in range(HAPTIC_DETENTS.size() - 2, 0, -1):
+			var d: float = HAPTIC_DETENTS[idx]
+			if prev_ratio > d and new_ratio <= d:
+				hit_idx = idx
+
+	if hit_idx >= 0 and hit_idx != _last_haptic_detent:
+		_trigger_detent_haptic(hit_idx)
+
+
+func _trigger_detent_haptic(detent_idx: int) -> void:
+	_last_haptic_detent = detent_idx
+	haptic_log.append(HAPTIC_DETENT_PERCENTS[detent_idx])
+	if haptic_log.size() > 32:
+		haptic_log.remove_at(0)
+	_vibrate(HAPTIC_DETENT_MS[detent_idx])
 
 
 func _vibrate(duration_ms: int) -> void:

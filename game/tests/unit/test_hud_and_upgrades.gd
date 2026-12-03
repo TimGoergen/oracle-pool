@@ -200,11 +200,30 @@ func _test_relative_drag_aiming(failures: Array[String]) -> void:
 	if absf(angle_difference(table.aim_angle, 0.0)) > 0.01:
 		failures.append("Tap-to-aim: quick tap should jump aim_angle toward tapped point (expected 0.0, got %.4f)." % table.aim_angle)
 
-	# 4. PowerPlunger direct-touch jump + relative drag
+	# 4. PowerPlunger direct-touch jump + relative drag + strict 0/25/50/75/100% haptic detents
 	var hud = table.get_node("HUDLayer/HUD")
 	var plunger = hud.power_plunger
 	plunger.size = Vector2(114.0, 596.0)
 	var th: float = plunger._get_track_height()
+	plunger.haptic_log.clear()
+	plunger._begin_pull(plunger.BAR_TOP_PX + th * 0.12) # non-detent touch -> no haptic
+	if not plunger.haptic_log.is_empty():
+		failures.append("PowerPlunger haptics: touching at 12%% must not trigger haptic (got %s)." % str(plunger.haptic_log))
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.20) # still below 25% -> no haptic
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.26) # crosses 25%
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.245) # micro-jitter across 25% -> no spam
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.255) # micro-jitter across 25% -> no spam
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.50) # reaches 50%
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.76) # crosses 75%
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 1.00) # reaches 100%
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 1.05) # held past 100% -> no spam
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.02) # drags back to 0% cancel
+	plunger._update_pull(plunger.BAR_TOP_PX - 10.0) # held above 0% -> no spam
+	var expected_haptics: Array[int] = [25, 50, 75, 100, 0]
+	if plunger.haptic_log != expected_haptics:
+		failures.append("PowerPlunger haptics: expected %s, got %s." % [str(expected_haptics), str(plunger.haptic_log)])
+	plunger._release_pull()
+
 	plunger._begin_pull(plunger.BAR_TOP_PX + th * 0.50) # midpoint -> 0.50 immediately
 	if absf(plunger.pull_ratio - 0.50) > 0.01:
 		failures.append("PowerPlunger direct touch: expected pull_ratio 0.50, got %.3f." % plunger.pull_ratio)
