@@ -13,7 +13,8 @@ const TOP_HEADER_BASE_HEIGHT_PX: float = 228.0
 const BOTTOM_PANEL_CONTENT_HEIGHT_PX: float = 284.0
 const PLUNGER_WIDTH_PX: float = 114.0
 const PLUNGER_RIGHT_MARGIN_PX: float = 12.0
-const RIGHT_LANE_GAP_PX: float = 16.0
+const RIGHT_LANE_GAP_PX: float = 40.0
+const SKILL_BAR_HEIGHT_RATIO: float = 0.35
 
 @export var upgrade_data: UpgradeData
 
@@ -153,23 +154,14 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 		bottom_safe_margin.offset_top = -(bottom_px + BOTTOM_PANEL_CONTENT_HEIGHT_PX)
 
 	# Compute exact playfield area between Top HUD and Bottom HUD, reserving right-side lane
-	# split 50/50 between SkillBar (top half) and PowerPlunger (bottom half).
+	# aligned strictly to the table's outer top/bottom edges (35% SkillBar, 65% PowerPlunger).
 	var playfield_top: float = top_panel_h + 10.0
 	var playfield_bottom: float = viewport_size.y - (bottom_px + BOTTOM_PANEL_CONTENT_HEIGHT_PX) - 12.0
 	var playfield_h: float = maxf(240.0, playfield_bottom - playfield_top)
 	var right_lane_x: float = viewport_size.x - PLUNGER_WIDTH_PX - PLUNGER_RIGHT_MARGIN_PX
-	var lane_half_h: float = maxf(120.0, (playfield_h - RIGHT_LANE_GAP_PX) * 0.5)
 
-	if skill_bar != null:
-		skill_bar.position = Vector2(right_lane_x, playfield_top)
-		skill_bar.size = Vector2(PLUNGER_WIDTH_PX, lane_half_h)
-		skill_bar.queue_redraw()
-
-	if power_plunger != null:
-		var plunger_y: float = playfield_top + lane_half_h + RIGHT_LANE_GAP_PX
-		power_plunger.position = Vector2(right_lane_x, plunger_y)
-		power_plunger.size = Vector2(PLUNGER_WIDTH_PX, lane_half_h)
-		power_plunger.queue_redraw()
+	var lane_top: float = playfield_top
+	var lane_bottom: float = playfield_bottom
 
 	if _table != null:
 		var table_left: float = 12.0
@@ -179,8 +171,27 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 			Vector2(maxf(200.0, table_right - table_left), playfield_h)
 		)
 		_table.update_playfield_layout(table_rect)
+		var table_outer: Rect2 = _table.get_table_outer_rect()
+		if table_outer.size.y > 100.0:
+			lane_top = table_outer.position.y
+			lane_bottom = table_outer.end.y
 		if power_plunger != null:
 			power_plunger.set_ball_radius_px(_table.get_ball_radius_px())
+
+	var usable_lane_h: float = maxf(220.0, (lane_bottom - lane_top) - RIGHT_LANE_GAP_PX)
+	var skill_bar_h: float = usable_lane_h * SKILL_BAR_HEIGHT_RATIO
+	var plunger_h: float = usable_lane_h - skill_bar_h
+
+	if skill_bar != null:
+		skill_bar.position = Vector2(right_lane_x, lane_top)
+		skill_bar.size = Vector2(PLUNGER_WIDTH_PX, skill_bar_h)
+		skill_bar.queue_redraw()
+
+	if power_plunger != null:
+		var plunger_y: float = lane_top + skill_bar_h + RIGHT_LANE_GAP_PX
+		power_plunger.position = Vector2(right_lane_x, plunger_y)
+		power_plunger.size = Vector2(PLUNGER_WIDTH_PX, plunger_h)
+		power_plunger.queue_redraw()
 
 	if spin_dialog != null:
 		var dialog_w: float = viewport_size.x * 0.85

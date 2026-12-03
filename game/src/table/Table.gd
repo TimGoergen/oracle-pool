@@ -428,6 +428,11 @@ func get_ball_radius_px() -> float:
 	return BilliardsPhysics.BALL_RADIUS * pixels_per_meter
 
 
+func get_table_outer_rect() -> Rect2:
+	var felt_rect := Rect2(_felt_origin_px, table_bounds.size * pixels_per_meter)
+	return felt_rect.grow(rail_frame_width_px)
+
+
 func setup_eight_ball_rack() -> void:
 	var new_balls: Array[BallState] = []
 	var cx: float = table_bounds.size.x * 0.5

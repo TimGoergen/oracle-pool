@@ -513,17 +513,25 @@ func _test_hud_split_right_lane_and_start_screen(failures: Array[String]) -> voi
 	tree.root.add_child(start)
 	var hud = table.get_node("HUDLayer/HUD")
 
-	# Check split right lane geometry at both 16:9 (1080x1920) and 20:9 (1080x2400)
+	# Check split right lane geometry at both 16:9 (1080x1920) and 20:9 (1080x2400):
+	# Aligned strictly to table outer top/bottom edges, ~35% SkillBar / ~65% PowerPlunger, generous gap
 	for vp in [Vector2(1080, 1920), Vector2(1080, 2400)]:
 		hud.apply_safe_area_insets(vp, Rect2i())
+		var table_outer: Rect2 = table.get_table_outer_rect()
 		var sb_rect := Rect2(hud.skill_bar.position, hud.skill_bar.size)
 		var pp_rect := Rect2(hud.power_plunger.position, hud.power_plunger.size)
 		if sb_rect.intersects(pp_rect):
 			failures.append("Right-lane split (%s): SkillBar %s overlaps PowerPlunger %s." % [str(vp), str(sb_rect), str(pp_rect)])
-		if absf(sb_rect.size.y - pp_rect.size.y) > 2.0 or absf(sb_rect.position.x - pp_rect.position.x) > 1.0:
-			failures.append("Right-lane split (%s): SkillBar and PowerPlunger must split right lane 50/50 cleanly." % str(vp))
-		if sb_rect.end.y >= pp_rect.position.y:
-			failures.append("Right-lane split (%s): SkillBar must sit above PowerPlunger." % str(vp))
+		if sb_rect.position.y < table_outer.position.y - 1.0 or pp_rect.end.y > table_outer.end.y + 1.0:
+			failures.append("Right-lane bounds (%s): right lane [%.1f..%.1f] must stay within table outer bounds [%.1f..%.1f]." % [
+				str(vp), sb_rect.position.y, pp_rect.end.y, table_outer.position.y, table_outer.end.y
+			])
+		var gap_px: float = pp_rect.position.y - sb_rect.end.y
+		if gap_px < 36.0:
+			failures.append("Right-lane gap (%s): expected >= 36px gap between SkillBar and PowerPlunger, got %.1fpx." % [str(vp), gap_px])
+		var sb_ratio: float = sb_rect.size.y / maxf(1.0, sb_rect.size.y + pp_rect.size.y)
+		if absf(sb_ratio - 0.35) > 0.02 or absf(sb_rect.position.x - pp_rect.position.x) > 1.0:
+			failures.append("Right-lane split (%s): expected ~35%% SkillBar / 65%% PowerPlunger ratio, got %.2f%%." % [str(vp), sb_ratio * 100.0])
 
 	# 1P mode shows SkillBar; 2P Local hides SkillBar while keeping PowerPlunger stationary
 	var pp_pos_1p: Vector2 = hud.power_plunger.position

@@ -11,7 +11,7 @@ signal strike_cancelled
 
 const CANCEL_THRESHOLD_RATIO: float = 0.04
 const BAR_TOP_PX: float = 16.0
-const BAR_BOTTOM_PADDING_PX: float = 42.0
+const BAR_BOTTOM_PADDING_PX: float = 16.0
 const MIN_STRIKE_POWER_MPS: float = 0.6
 
 @export var max_power_mps: float = 9.5
@@ -178,8 +178,6 @@ func _draw() -> void:
 	var outer_border := Color(1.0, 0.56, 0.28, 0.96) if power_boost_active else Color(0.24, 0.42, 0.38, 0.65)
 	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), outer_border, false, 2.8 if power_boost_active else 1.8)
 
-	var font: Font = ThemeDB.fallback_font
-
 	# Plunger housing
 	draw_rect(bar_rect, Color(0.10, 0.03, 0.04, 0.96), true)
 	draw_rect(bar_rect, Color(0.38, 0.22, 0.24, 0.88), false, 2.2)
@@ -240,15 +238,3 @@ func _draw() -> void:
 		draw_line(Vector2(line_x0, y_line), Vector2(line_x1, y_line), Color(0.28, 0.18, 0.08, 0.58), 2.0)
 		draw_line(Vector2(line_x0, y_line + 2.0), Vector2(line_x1, y_line + 2.0), Color(0.98, 0.90, 0.72, 0.38), 1.2)
 		y_line += 9.0
-
-	# Bottom velocity readout
-	var readout: String = ("%.1f m/s" % get_current_power_mps()) if _is_dragging else "PULL"
-	draw_string(
-		font,
-		Vector2(0.0, size.y - 10.0),
-		readout,
-		HORIZONTAL_ALIGNMENT_CENTER,
-		size.x,
-		28,
-		Color(0.92, 0.96, 0.92)
-	)
