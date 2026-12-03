@@ -6,6 +6,7 @@ extends PanelContainer
 ## strike max power, and precision assist snap without resetting table state.
 
 signal closed
+signal fill_charge_requested
 
 const BOUNCE_CHOICES: Array[int] = [0, 1, 2, 3, 5, -1] # -1 = Unlimited
 
@@ -80,9 +81,17 @@ func _build_ui() -> void:
 	var title := Label.new()
 	title.text = "TOY SANDBOX CONTROL PANEL"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 46)
+	title.add_theme_font_size_override("font_size", 44)
 	title.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
 	vbox.add_child(title)
+
+	var notice := Label.new()
+	notice.text = "Sandbox pauses Credit rewards for the active rack."
+	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notice.add_theme_font_size_override("font_size", 30)
+	notice.add_theme_color_override("font_color", Color(1.0, 0.78, 0.34))
+	vbox.add_child(notice)
 
 	# 1. Foresight Line Length
 	var len_row := _make_slider_row("Foresight Line Length", 0.5, 4.5, 0.1, 2.2)
@@ -141,6 +150,22 @@ func _build_ui() -> void:
 	_snap_toggle.add_theme_font_size_override("font_size", 38)
 	_snap_toggle.toggled.connect(func(_v: bool) -> void: _on_any_control_changed(0.0))
 	vbox.add_child(_snap_toggle)
+
+	# 5b. Fill Oracle Charge for free skill testing
+	var fill_btn := Button.new()
+	fill_btn.text = "Fill Oracle Charge (150)"
+	fill_btn.custom_minimum_size = Vector2(0, 74)
+	fill_btn.focus_mode = Control.FOCUS_NONE
+	fill_btn.add_theme_font_size_override("font_size", 36)
+	var fill_style := StyleBoxFlat.new()
+	fill_style.bg_color = Color(0.10, 0.32, 0.30, 0.95)
+	fill_style.border_color = Color(0.31, 0.94, 0.78, 0.92)
+	fill_style.set_border_width_all(2)
+	fill_style.set_corner_radius_all(10)
+	fill_btn.add_theme_stylebox_override("normal", fill_style)
+	fill_btn.add_theme_stylebox_override("hover", fill_style)
+	fill_btn.pressed.connect(func() -> void: fill_charge_requested.emit())
+	vbox.add_child(fill_btn)
 
 	# 6. Action buttons
 	var btn_row := HBoxContainer.new()

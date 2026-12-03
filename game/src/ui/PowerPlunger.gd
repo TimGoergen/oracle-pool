@@ -19,6 +19,7 @@ const MIN_STRIKE_POWER_MPS: float = 0.6
 var pull_ratio: float = 0.0
 var is_cancelled: bool = false
 var ball_radius_px: float = 34.0
+var power_boost_active: bool = false
 
 var _is_dragging: bool = false
 var _active_touch_idx: int = -1
@@ -40,6 +41,11 @@ func set_max_power(new_max_mps: float) -> void:
 
 func set_ball_radius_px(r_px: float) -> void:
 	ball_radius_px = maxf(14.0, r_px)
+	queue_redraw()
+
+
+func set_power_boost_active(active: bool) -> void:
+	power_boost_active = active
 	queue_redraw()
 
 
@@ -169,7 +175,8 @@ func _draw() -> void:
 
 	# Outer backing container for clear visibility over the playfield
 	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(0.05, 0.08, 0.11, 0.84), true)
-	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(0.24, 0.42, 0.38, 0.65), false, 1.8)
+	var outer_border := Color(1.0, 0.56, 0.28, 0.96) if power_boost_active else Color(0.24, 0.42, 0.38, 0.65)
+	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), outer_border, false, 2.8 if power_boost_active else 1.8)
 
 	var font: Font = ThemeDB.fallback_font
 

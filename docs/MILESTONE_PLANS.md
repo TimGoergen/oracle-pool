@@ -12,30 +12,32 @@
 
 ---
 
-## Milestone 6: Progression, Currency & Upgrade Shop
+## Milestone 6: Progression, Credits & Chargeable Active Skills
 
-**Status:** `[ ] Not Started — PLANNING REQUIRED BEFORE IMPLEMENTATION`
+**Status:** `[x] Implemented on feature/milestone-6-progression (Pending Merge to main)`
 
 ### Objective
-Turn the existing 5-tier upgrade matrix in `game/src/data/upgrades/UpgradeData.gd` (**Oracle Sight**, **Vibrio Mastery**, **Strike Power**, **Vernier Precision**) into a persistent, rewarding progression loop so players earn currency through play and purchase upgrades instead of relying on the Toy Sandbox.
+Deliver a persistent Credits (`CR`) progression loop paired with an **Equip-3 Chargeable Active Skills** tactical system — keeping baseline table mechanics crisp and fair while rewarding good play with both Credits and in-match Oracle Charge (`0..150`) to unleash 1-shot skills (plus fixing swept-ball pocket-jaw accuracy in `TrajectoryPredictor.gd`).
 
-### Proposed High-Level Scope
-- **Currency & Reward Engine:** Award coins/credits for pocketing balls, combos/run-outs, bank shots, clearing Solo racks, winning 8-Ball/9-Ball matches, and clearing Arcade stages.
-- **Persistent Player Progression:** Extend `game/src/core/GameStateStore.gd` to persist currency balance, unlocked upgrade tiers (1–5 per stat), and separate Toy Sandbox overrides from earned progression.
-- **Upgrade Shop UI:** Add an **Upgrades** entry point on `StartScreen.tscn` (and optionally post-match/between rounds) displaying current balance, tier indicators (1–5), stat effect previews, and purchase confirmation.
-- **Post-Match Reward Summary:** Enhance `HUD.tscn` / `ResultBanner` to break down earned rewards at the end of a rack or stage.
+### Implemented Scope
+- **6 Chargeable 1-Shot Skills (`game/src/data/skills/SkillCatalog.gd`):** **Oracle Sight**, **Vibrio Overdrive**, **Power Surge**, **Gravity Well**, **Scratch Shield**, and **Midas Shot**, each with Ranks 1–3 (stronger effects + lower Charge costs from ~3–5 good shots down to ~2–3) and custom procedural vector icons.
+- **Credits & Oracle Charge Engine (`game/src/core/ProgressionManager.gd`):** Deterministic shot evaluation awarding Credits (`+10` ball, `+15` non-break bank, `+15` non-break multi-pot, `+5×(streak-1)` cap `+25`, Solo/8-Ball/9-Ball/Arcade First-Clear bonuses) and 1:1 Oracle Charge (0 Charge on skill-assisted shots; high `150` cap for 2-skill combos; resets to `0` per rack/stage; `0 CR` on 2P Local, Arcade fails/replays, and Sandbox-tainted racks).
+- **Persistent Progression (`game/src/core/GameStateStore.gd`):** Decoupled `user://progression.json` (`credits`, `unlocked_slots` 1–3, `skill_ranks`, `equipped_skills`, `cleared_stage_ids`), plus mid-rack `progression_session` in `save_game.json` and Start-Screen **Reset Progression** confirmation wiping both files.
+- **Split Right-Lane HUD (`game/src/ui/SkillBar.gd`, `HUD.gd`, `PowerPlunger.gd`):** `SkillBar` occupies the top half of the right lane (bottom-up Charge fill, brighter pending-spend highlight band, 3 circular slots with left-to-right circular fills & procedural symbols); `PowerPlunger` remains fixed in the bottom half.
+- **Skill Shop & Loadout (`game/src/ui/SkillShopPanel.gd`, `StartScreen.gd`, `SettingsPanel.gd`):** Accessible from StartScreen's 3-row `BottomThird`, post-match `ResultBanner` (with itemized Credit receipt), and in-game `SettingsPanel` (mid-rack loadout lock), with escalating Rank 1 unlock costs (`150 + 50×n`), inline 2-tap purchase confirmation, and Toy Sandbox `"Fill Oracle Charge (150)"` test button.
+- **Object-Ball Pocket-Jaw Prediction Fix (`game/src/core/physics/TrajectoryPredictor.gd`):** Swept-ball (`BALL_RADIUS`) ray-vs-capsule clipping against all 12 pocket-facing walls and jaw knuckles so the object-ball line never falsely extends into a pocket when the ball's width will bounce off a pocket corner.
 
-### Planning Decisions Required Before Implementation
-- [ ] **Economy & Pricing Curve:** Exact reward values per mode/shot type and coin cost for Tiers 2–5 of each upgrade.
-- [ ] **Default Starting Tiers:** Whether new players start all 4 upgrades at Tier 1 (currently `vibrio_mastery_tier`, `strike_power_tier`, and `vernier_precision_tier` default to Tier 3 while `oracle_sight_tier` defaults to Tier 1).
-- [ ] **Sandbox vs. Progression Separation:** Confirm whether Toy Sandbox remains an always-available free test mode (disabling coin rewards while overrides are active) or unlocks later.
-- [ ] **Start Screen Layout:** Where the Shop / Upgrades button and coin balance sit in the bottom third of `StartScreen.tscn` without crowding Continue / Start / Settings.
-- [ ] **Reset / Prestige Options:** Whether Settings needs a "Reset Progression" confirmation dialog.
+### Planning Decisions Resolved
+- [x] **Economy & Pricing Curve:** Escalating R1 unlocks (`150/200/250/300/350/400 CR`), R2 `500 CR`, R3 `1,250 CR`, Slot 2 `400 CR`, Slot 3 `1,200 CR` (`13,750 CR` full mastery); Standard Arcade shot set + mode bonuses; 1:1 Charge (`45–70` R1 → `25–45` R3 out of `150` max).
+- [x] **Default Starting State:** Fixed comfortable table baselines (`UpgradeTree.tres` defaults), `0 CR`, `1` unlocked empty slot, `0` skills unlocked.
+- [x] **Sandbox vs. Progression Separation:** Always-available free test mode with persistent per-rack `sandbox_tainted` Credit lockout (survives `Reset Standard` and Continue) plus a `"Fill Oracle Charge (150)"` test button.
+- [x] **Start Screen & HUD Layout:** 3 stacked rows in `StartScreen` `BottomThird` (`[CONTINUE]`, `[SKILLS — ✦ CR]`, `[START | Settings]`); top-right HUD `✦ CR` / amber `SANDBOX`; 50/50 right-lane split (`SkillBar` top, `PowerPlunger` bottom).
+- [x] **Reset Option:** Start-screen `SettingsPanel` includes `"RESET PROGRESSION"` with confirmation dialog wiping `progression.json` and `save_game.json`.
 
-### Planned Verification Gates
-- Unit tests verifying deterministic reward calculation, insufficient-funds rejection, tier clamping (1–5), JSON persistence round-trip, and Sandbox isolation (no corrupted earned tiers).
-- Visual screenshot verification of the Upgrade Shop and Start Screen at 16:9 and 20:9 portrait aspect ratios.
-- Full `tools/run_gates.ps1` pass.
+### Verification Gates
+- [x] 7/7 headless unit test suites passing (including `test_progression_and_skills.gd` and swept-ball corner/side pocket-jaw parity tests in `test_trajectory_predictor.gd`).
+- [x] Visual screenshot verification at 16:9 (`1080×1920`) and 20:9 (`1080×2400`) portrait aspect ratios.
+- [x] Full `tools/run_gates.ps1` pass.
 
 ---
 

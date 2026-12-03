@@ -1,0 +1,473 @@
+extends RefCounted
+
+const BallStateScript = preload("res://src/core/physics/BallState.gd")
+const BilliardsPhysicsScript = preload("res://src/core/physics/BilliardsPhysics.gd")
+const TrajectoryPredictorScript = preload("res://src/core/physics/TrajectoryPredictor.gd")
+const SoundFXScript = preload("res://src/audio/SoundFX.gd")
+const TableScene = preload("res://src/table/Table.tscn")
+const HUDScene = preload("res://src/ui/HUD.tscn")
+const StartScreenScene = preload("res://src/ui/StartScreen.tscn")
+const SkillShopScript = preload("res://src/ui/SkillShopPanel.gd")
+
+
+func run() -> Array[String]:
+	var failures: Array[String] = []
+	_test_progression_defaults_and_persistence(failures)
+	_test_shop_escalating_pricing_and_2tap_confirm(failures)
+	_test_charge_accrual_stacking_and_momentum(failures)
+	_test_economy_modes_arcade_2p_and_sandbox(failures)
+	_test_active_skills_table_and_scratch_shield(failures)
+	_test_hud_split_right_lane_and_start_screen(failures)
+	return failures
+
+
+func _test_progression_defaults_and_persistence(failures: Array[String]) -> void:
+	var test_prog_path: String = "user://test_m6_progression.json"
+	var test_save_path: String = "user://test_m6_save.json"
+	GameStateStore.clear_saved_game(test_prog_path)
+	GameStateStore.clear_saved_game(test_save_path)
+
+	var fresh: Dictionary = GameStateStore.load_progression(test_prog_path)
+	if int(fresh["credits"]) != 0 or int(fresh["unlocked_slots"]) != 1:
+		failures.append("Progression default: expected 0 CR and 1 unlocked slot.")
+	if not (fresh["skill_ranks"] as Dictionary).is_empty() or not (fresh["equipped_skills"] as Array).is_empty():
+		failures.append("Progression default: new player should start with 0 unlocked/equipped skills.")
+
+	# Save & load round-trip + sanitization of corrupted/out-of-range fields
+	var dirty := {
+		"credits": 625,
+		"unlocked_slots": 99, # should clamp to 3
+		"skill_ranks": {
+			"oracle_sight": 5, # should clamp to 3
+			"vibrio_overdrive": 2,
+			"fake_skill": 2, # should be dropped
+		},
+		"equipped_skills": ["oracle_sight", "oracle_sight", "power_surge", "vibrio_overdrive"],
+		"cleared_stage_ids": [3, 1, 3, -2],
+	}
+	if not GameStateStore.save_progression(dirty, test_prog_path):
+		failures.append("Progression persistence: save_progression() failed.")
+	var loaded: Dictionary = GameStateStore.load_progression(test_prog_path)
+	if int(loaded["credits"]) != 625 or int(loaded["unlocked_slots"]) != 3:
+		failures.append("Progression sanitize: expected 625 CR & 3 slots, got %s/%s." % [str(loaded["credits"]), str(loaded["unlocked_slots"])])
+	if ProgressionManager.get_skill_rank(loaded, "oracle_sight") != 3 or ProgressionManager.get_skill_rank(loaded, "fake_skill") != 0:
+		failures.append("Progression sanitize: skill rank clamping or invalid-id filtering failed.")
+	var eq: Array = loaded["equipped_skills"] as Array
+	if eq.size() != 2 or eq[0] != "oracle_sight" or eq[1] != "vibrio_overdrive":
+		failures.append("Progression sanitize: equipped_skills did not deduplicate & filter unlocked skills: %s" % str(eq))
+	var stages: Array = loaded["cleared_stage_ids"] as Array
+	if stages.size() != 2 or int(stages[0]) != 1 or int(stages[1]) != 3:
+		failures.append("Progression sanitize: cleared_stage_ids not deduplicated/sorted: %s" % str(stages))
+
+	# Write dummy save_game file and verify reset_progression wipes BOTH files
+	var f := FileAccess.open(test_save_path, FileAccess.WRITE)
+	f.store_string("{\"version\":1,\"game_mode\":0,\"balls\":[{\"id\":0}]}")
+	f.close()
+	var after_reset: Dictionary = GameStateStore.reset_progression(test_prog_path, test_save_path)
+	if int(after_reset["credits"]) != 0 or int(after_reset["unlocked_slots"]) != 1 or not (after_reset["skill_ranks"] as Dictionary).is_empty():
+		failures.append("Reset progression: did not restore clean defaults.")
+	if GameStateStore.has_saved_game(test_save_path):
+		failures.append("Reset progression: must also wipe active save_game.json.")
+
+	GameStateStore.clear_saved_game(test_prog_path)
+	GameStateStore.clear_saved_game(test_save_path)
+
+
+func _test_shop_escalating_pricing_and_2tap_confirm(failures: Array[String]) -> void:
+	# Verify escalating +50 CR Rank 1 unlock curve and exact 13,750 CR full mastery total
+	var prog: Dictionary = ProgressionManager.default_progression()
+	prog["credits"] = 13750
+
+	var expected_unlock_costs: Array[int] = [150, 200, 250, 300, 350, 400]
+	for idx in range(SkillCatalog.SKILL_IDS.size()):
+		var sid: String = SkillCatalog.SKILL_IDS[idx]
+		var cost: int = ProgressionManager.get_next_skill_cost(prog, sid)
+		if cost != expected_unlock_costs[idx]:
+			failures.append("Escalating unlock #%d (%s): expected %d CR, got %d CR." % [idx + 1, sid, expected_unlock_costs[idx], cost])
+		var res: Dictionary = ProgressionManager.purchase_skill(prog, sid, false)
+		if not bool(res.get("ok", false)) or int(res.get("cost", -1)) != expected_unlock_costs[idx]:
+			failures.append("Escalating purchase #%d (%s) failed: %s" % [idx + 1, sid, str(res)])
+
+	# Upgrade all 6 skills to R2 (500) and R3 (1250)
+	for sid in SkillCatalog.SKILL_IDS:
+		var r2: Dictionary = ProgressionManager.purchase_skill(prog, sid, false)
+		var r3: Dictionary = ProgressionManager.purchase_skill(prog, sid, false)
+		if not bool(r2.get("ok", false)) or int(r2.get("cost", 0)) != 500:
+			failures.append("Rank 2 upgrade (%s): expected 500 CR." % sid)
+		if not bool(r3.get("ok", false)) or int(r3.get("cost", 0)) != 1250:
+			failures.append("Rank 3 upgrade (%s): expected 1250 CR." % sid)
+		var r4: Dictionary = ProgressionManager.purchase_skill(prog, sid, false)
+		if bool(r4.get("ok", false)):
+			failures.append("Max rank guard: rank 4 purchase should be rejected for %s." % sid)
+
+	# Unlock Slot 2 (400) & Slot 3 (1200) -> exact 0 CR left!
+	var s2: Dictionary = ProgressionManager.purchase_slot(prog)
+	var s3: Dictionary = ProgressionManager.purchase_slot(prog)
+	var s4: Dictionary = ProgressionManager.purchase_slot(prog)
+	if not bool(s2.get("ok", false)) or int(s2.get("cost", 0)) != 400:
+		failures.append("Slot 2 unlock expected 400 CR.")
+	if not bool(s3.get("ok", false)) or int(s3.get("cost", 0)) != 1200:
+		failures.append("Slot 3 unlock expected 1200 CR.")
+	if bool(s4.get("ok", false)):
+		failures.append("Slot 4 unlock should be rejected (max 3 slots).")
+	if int(prog["credits"]) != 0:
+		failures.append("Full mastery cost check: expected exact 13,750 CR total (0 remaining), got %d remaining." % int(prog["credits"]))
+
+	# Insufficient funds rejection
+	var broke: Dictionary = ProgressionManager.default_progression()
+	broke["credits"] = 149
+	var fail_buy: Dictionary = ProgressionManager.purchase_skill(broke, "oracle_sight", true)
+	if bool(fail_buy.get("ok", false)) or int(broke["credits"]) != 149:
+		failures.append("Insufficient funds: purchase at 149 CR must be rejected without mutating credits.")
+
+	# SkillShopPanel inline 2-tap confirmation & mid-rack loadout lock
+	var shop = SkillShopScript.new()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(shop)
+
+	var p_ui: Dictionary = ProgressionManager.default_progression()
+	p_ui["credits"] = 400
+	shop.open_panel(p_ui, true)
+	# Tap 1 on oracle_sight -> arms confirm without buying
+	shop._on_buy_skill_pressed("oracle_sight")
+	if shop.get_pending_confirm_key() != "skill:oracle_sight" or ProgressionManager.get_skill_rank(shop.get_progression_snapshot(), "oracle_sight") != 0:
+		failures.append("SkillShopPanel 2-tap: first tap must arm confirmation without purchasing.")
+	# Tap 1 on power_surge -> switches arm without buying either
+	shop._on_buy_skill_pressed("power_surge")
+	if shop.get_pending_confirm_key() != "skill:power_surge" or int(shop.get_progression_snapshot()["credits"]) != 400:
+		failures.append("SkillShopPanel 2-tap: tapping a different skill should switch confirm arm without spending.")
+	# Tap 2 on power_surge -> purchases for 150 CR and auto-equips into Slot 1
+	shop._on_buy_skill_pressed("power_surge")
+	var snap: Dictionary = shop.get_progression_snapshot()
+	if ProgressionManager.get_skill_rank(snap, "power_surge") != 1 or int(snap["credits"]) != 250 or not ProgressionManager.is_skill_equipped(snap, "power_surge"):
+		failures.append("SkillShopPanel 2-tap: second tap failed to purchase & auto-equip power_surge (250 CR left).")
+	# Next locked skill should now cost 200 CR
+	if ProgressionManager.get_next_skill_cost(snap, "oracle_sight") != 200:
+		failures.append("SkillShopPanel escalating price: second unlock must step up to 200 CR.")
+
+	# Mid-rack loadout lock: allow_loadout_edit = false blocks unequip/equip but allows purchasing
+	shop.open_panel(snap, false)
+	shop._on_equip_skill_pressed("power_surge")
+	if not ProgressionManager.is_skill_equipped(shop.get_progression_snapshot(), "power_surge"):
+		failures.append("Mid-rack loadout lock: unequip must be blocked during active rack.")
+	shop._on_buy_skill_pressed("oracle_sight")
+	shop._on_buy_skill_pressed("oracle_sight")
+	var mid_snap: Dictionary = shop.get_progression_snapshot()
+	if ProgressionManager.get_skill_rank(mid_snap, "oracle_sight") != 1 or ProgressionManager.is_skill_equipped(mid_snap, "oracle_sight"):
+		failures.append("Mid-rack shop: should allow buying oracle_sight mid-rack without auto-equipping into active rack.")
+
+	tree.root.remove_child(shop)
+	shop.free()
+
+
+func _test_charge_accrual_stacking_and_momentum(failures: Array[String]) -> void:
+	var prog: Dictionary = ProgressionManager.default_progression()
+	prog["unlocked_slots"] = 3
+	prog["skill_ranks"] = {"oracle_sight": 1, "vibrio_overdrive": 1, "midas_shot": 2}
+	prog["equipped_skills"] = ["oracle_sight", "vibrio_overdrive", "midas_shot"]
+
+	var sess := ProgressionManager.MatchSession.new()
+	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 0, prog, false)
+	if sess.charge != 0:
+		failures.append("Charge start: new rack must start at 0 Charge.")
+
+	var ok_out := BaseRuleset.ShotOutcome.new()
+	# 3 consecutive single-ball pots -> 10 + 15 + 20 = 45 Charge (unlocks R1 vibrio_overdrive @ 45!)
+	sess.record_shot(0, true, 0, {"pocketed_ids": [1], "rail_contact_ball_ids": [], "cue_scratched": false}, ok_out)
+	sess.record_shot(0, false, 0, {"pocketed_ids": [2], "rail_contact_ball_ids": [], "cue_scratched": false}, ok_out)
+	sess.record_shot(0, false, 0, {"pocketed_ids": [3], "rail_contact_ball_ids": [], "cue_scratched": false}, ok_out)
+	if sess.charge != 45 or not sess.can_activate_skill("vibrio_overdrive") or sess.can_activate_skill("oracle_sight"):
+		failures.append("Charge pacing: after 3 consecutive pots expected 45 Charge (vibrio ready, sight @ 55 not yet), got %d." % sess.charge)
+
+	# 4th shot: Bank + Multi-Pot (2 balls, 1 banked) + streak 4 (+15) -> 20 + 15 + 15 + 15 = +65 -> 110 Charge!
+	sess.record_shot(0, false, 0, {"pocketed_ids": [4, 5], "rail_contact_ball_ids": [4], "cue_scratched": false}, ok_out)
+	if sess.charge != 110:
+		failures.append("Charge accrual: expected 110 Charge after bank multi-pot streak, got %d." % sess.charge)
+
+	# Stack 2 skills (oracle_sight @ 55 + midas_shot R2 @ 45 = 100 <= 110)
+	if not sess.activate_skill("oracle_sight") or not sess.activate_skill("midas_shot"):
+		failures.append("Skill stacking: should allow activating both oracle_sight (55) and midas_shot R2 (45) from 110 Charge.")
+	if sess.reserved_charge != 100 or sess.get_available_charge() != 10:
+		failures.append("Skill reserve: expected 100 reserved / 10 available, got %d / %d." % [sess.reserved_charge, sess.get_available_charge()])
+	if sess.activate_skill("oracle_sight") or sess.activate_skill("vibrio_overdrive"):
+		failures.append("Skill commit guard: double-activate or activating beyond available Charge must fail.")
+
+	# Strike consumes reserved Charge -> 10 remaining; shot uses Midas R2 (2.5x) on 1 ball + streak 5 (+20) = 30 base -> +45 midas bonus, +0 Charge!
+	sess.on_strike_started(0)
+	if sess.charge != 10 or sess.reserved_charge != 0:
+		failures.append("Strike spend: expected 10 Charge remaining and 0 reserved after strike, got %d/%d." % [sess.charge, sess.reserved_charge])
+	var res: Dictionary = sess.record_shot(0, false, 0, {"pocketed_ids": [6], "rail_contact_ball_ids": [], "cue_scratched": false}, ok_out)
+	if int(res["charge_gained"]) != 0 or sess.charge != 10:
+		failures.append("Momentum rule: skill-assisted shot must earn 0 Charge (charge=%d)." % sess.charge)
+	if int(res["shot_cr"]) != 75 or sess.midas_bonus_cr != 45:
+		failures.append("Midas R2 (2.5x): expected 75 total shot CR (45 bonus) on 30 base CR shot, got %d (%d bonus)." % [int(res["shot_cr"]), sess.midas_bonus_cr])
+
+
+func _test_economy_modes_arcade_2p_and_sandbox(failures: Array[String]) -> void:
+	var prog: Dictionary = ProgressionManager.default_progression()
+	var sess := ProgressionManager.MatchSession.new()
+
+	# 1. Solo Clear efficiency bonus (<=18 shots: +60 clear +40 efficiency)
+	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 0, prog, false)
+	var win_out := BaseRuleset.ShotOutcome.new()
+	win_out.match_over = true
+	win_out.winner = 0
+	sess.record_shot(0, true, 0, {"pocketed_ids": [1, 2], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	var solo_rec: Dictionary = sess.finalize_match(17, win_out, prog)
+	if int(solo_rec["earned_total"]) != 120 or int(prog["credits"]) != 120:
+		failures.append("Solo Clear economy: expected 20 balls + 60 clear + 40 efficiency = 120 CR, got %d." % int(solo_rec["earned_total"]))
+
+	# 2. 8-Ball vs AI: AI shots pay 0 CR/0 Charge; assigned Solids ignores opponent Stripes; loss keeps consolation CR
+	sess.begin_match(Table.GameMode.EIGHT_BALL, true, 0, prog, false)
+	sess.record_shot(1, false, EightBallRules.Group.STRIPES, {"pocketed_ids": [9, 10], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	if sess.balls_cr != 0 or sess.charge != 0:
+		failures.append("8-Ball AI isolation: AI shots must never grant human CR or Charge.")
+	# Human (Solids) pots ball 2 (own) and ball 11 (opponent) -> only ball 2 counts (+10 CR)
+	sess.record_shot(0, false, EightBallRules.Group.SOLIDS, {"pocketed_ids": [2, 11], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	if sess.balls_cr != 10 or sess.multi_pot_cr != 0:
+		failures.append("8-Ball group filter: only own group balls should count for CR/multi-pot (got %d/%d)." % [sess.balls_cr, sess.multi_pot_cr])
+	var lose_out := BaseRuleset.ShotOutcome.new()
+	lose_out.match_over = true
+	lose_out.winner = 1
+	var loss_rec: Dictionary = sess.finalize_match(8, lose_out, prog)
+	if int(loss_rec["earned_total"]) != 10:
+		failures.append("8-Ball consolation: expected 10 CR consolation shot earnings on loss, got %d." % int(loss_rec["earned_total"]))
+
+	# 3. 2P Local earns 0 CR & reports status note
+	sess.begin_match(Table.GameMode.EIGHT_BALL, false, 0, prog, false)
+	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "rail_contact_ball_ids": [1], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	var local_rec: Dictionary = sess.finalize_match(10, win_out, prog)
+	if int(local_rec["earned_total"]) != 0 or String(local_rec["status_note"]).find("2P Local") == -1:
+		failures.append("2P Local policy: expected 0 CR and 2P Local status note.")
+
+	# 4. Arcade: Failed attempt = 0 CR; First Clear = shot CR + stage bonus; Replay of cleared stage = 0 CR
+	sess.begin_match(Table.GameMode.ARCADE_CAMPAIGN, true, 1, prog, false)
+	sess.record_shot(0, false, 0, {"pocketed_ids": [1], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	var arc_fail: Dictionary = sess.finalize_match(2, lose_out, prog)
+	if int(arc_fail["earned_total"]) != 0 or ProgressionManager.is_stage_cleared(prog, 1):
+		failures.append("Arcade fail: failed stage attempt must pay 0 CR and not mark stage cleared.")
+
+	sess.begin_match(Table.GameMode.ARCADE_CAMPAIGN, true, 1, prog, false)
+	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	var arc_fc: Dictionary = sess.finalize_match(1, win_out, prog)
+	# 2 balls (20) + multi-pot (15) + Stage 1 First-Clear (150) = 185 CR
+	if int(arc_fc["earned_total"]) != 185 or not ProgressionManager.is_stage_cleared(prog, 1):
+		failures.append("Arcade first clear: expected 185 CR and stage 1 marked cleared, got %d." % int(arc_fc["earned_total"]))
+
+	sess.begin_match(Table.GameMode.ARCADE_CAMPAIGN, true, 1, prog, false)
+	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	var arc_replay: Dictionary = sess.finalize_match(1, win_out, prog)
+	if int(arc_replay["earned_total"]) != 0 or String(arc_replay["status_note"]).find("Already Cleared") == -1:
+		failures.append("Arcade replay: cleared stage replay must pay 0 CR.")
+
+	# 5. Sandbox taint persists past Reset Standard & Continue save round-trip
+	var table = TableScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+	var hud = table.get_node("HUDLayer/HUD")
+	table.start_mode(Table.GameMode.SOLO_CLEAR, 0)
+	hud.upgrade_data.set_sandbox_values(4.2, -1, 0.90, 12.0, false)
+	if not table.progression_session.sandbox_tainted:
+		failures.append("Sandbox taint: activating sandbox overrides must taint the active rack.")
+	hud.upgrade_data.reset_to_standard()
+	if not table.progression_session.sandbox_tainted:
+		failures.append("Sandbox anti-exploit: clicking Reset Standard mid-rack must NOT clear sandbox_tainted.")
+	if hud.credit_label.text != "SANDBOX":
+		failures.append("HUD sandbox indicator: CreditLabel must show SANDBOX while rack is tainted, got '%s'." % hud.credit_label.text)
+
+	var test_sb_save: String = "user://test_m6_sb_save.json"
+	GameStateStore.save_game(table, 2, test_sb_save)
+	var table2 = TableScene.instantiate()
+	tree.root.add_child(table2)
+	table2.restore_saved_game(GameStateStore.load_game(test_sb_save))
+	if not table2.progression_session.sandbox_tainted:
+		failures.append("Sandbox Continue anti-exploit: restoring saved tainted rack must preserve sandbox_tainted.")
+	var sb_rec: Dictionary = table2.progression_session.finalize_match(15, win_out, prog)
+	if int(sb_rec["earned_total"]) != 0:
+		failures.append("Sandbox payout: tainted rack must pay 0 CR on completion.")
+
+	GameStateStore.clear_saved_game(test_sb_save)
+	tree.root.remove_child(table2)
+	table2.free()
+	tree.root.remove_child(table)
+	table.free()
+
+
+func _test_active_skills_table_and_scratch_shield(failures: Array[String]) -> void:
+	var table = TableScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+	var hud = table.get_node("HUDLayer/HUD")
+
+	# Equip Oracle Sight R3, Vibrio Overdrive R3, Power Surge R3
+	var prog: Dictionary = ProgressionManager.default_progression()
+	prog["unlocked_slots"] = 3
+	prog["skill_ranks"] = {
+		"oracle_sight": 3,
+		"vibrio_overdrive": 3,
+		"power_surge": 3,
+		"gravity_well": 3,
+		"scratch_shield": 2,
+	}
+	prog["equipped_skills"] = ["oracle_sight", "vibrio_overdrive", "power_surge"]
+	table.progression = prog
+	table.start_mode(Table.GameMode.SOLO_CLEAR, 0)
+	table.progression_session.charge = 150
+	table.skills_state_changed.emit()
+
+	# Baseline check before activation
+	if not is_equal_approx(table.foresight_max_distance, 2.6) or table.foresight_max_bounces != 0:
+		failures.append("Baseline check: expected 2.6m / 0 bounces before skill activation.")
+	if not is_equal_approx(hud.spin_widget.safe_radius, 0.65) or not is_equal_approx(hud.power_plunger.max_power_mps, 9.5):
+		failures.append("Baseline check: expected 0.65 spin / 9.5 m/s power before skill activation.")
+
+	# Activate all 3 skills (35 + 25 + 25 = 85 <= 150)
+	if not table.activate_skill("oracle_sight") or not table.activate_skill("vibrio_overdrive") or not table.activate_skill("power_surge"):
+		failures.append("Skill activation: failed to activate equipped R3 skills from 150 Charge.")
+	if not is_equal_approx(table.foresight_max_distance, 4.5) or table.foresight_max_bounces != -1:
+		failures.append("Oracle Sight R3: expected 4.5m / unlimited bounces when active.")
+	if not is_equal_approx(hud.spin_widget.safe_radius, 0.92):
+		failures.append("Vibrio Overdrive R3: expected 0.92 safe radius when active.")
+	if not is_equal_approx(hud.power_plunger.max_power_mps, 12.5) or not hud.power_plunger.power_boost_active:
+		failures.append("Power Surge R3: expected 12.5 m/s max power and power_boost_active=true.")
+
+	# Test Gravity Well R3 (+30% pocket radius) & Scratch Shield R2 (saves 8-ball scratch-on-8!)
+	prog["equipped_skills"] = ["gravity_well", "scratch_shield"]
+	table.progression = prog
+	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	table.progression_session.charge = 150
+	table.activate_skill("gravity_well")
+	var expected_grav_r: float = BilliardsPhysicsScript.DEFAULT_POCKET_RADIUS * 1.30
+	if not is_equal_approx(table.get_effective_pocket_radius(), expected_grav_r):
+		failures.append("Gravity Well R3: expected effective pocket radius %.4f, got %.4f." % [expected_grav_r, table.get_effective_pocket_radius()])
+
+	# Setup 8-ball final shot where cue ball scratches straight into Top-Left pocket while potting 8-ball
+	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	var er: EightBallRules = table.ruleset as EightBallRules
+	er.turn_state = BaseRuleset.TurnState.PLAY
+	er.player_groups = [EightBallRules.Group.SOLIDS, EightBallRules.Group.STRIPES]
+	# Leave only cue ball (0) and 8-ball (8) lined up into Top-Left pocket
+	var pk0: Vector2 = table.pockets[0]
+	var dir_to_pk: Vector2 = (pk0 - Vector2(0.45, 0.45)).normalized()
+	var b0 := BallState.new(0, Vector2(0.45, 0.45))
+	var b8 := BallState.new(8, Vector2(0.45, 0.45) + dir_to_pk * 0.22)
+	var b9 := BallState.new(9, Vector2(1.05, 2.20)) # opponent stripe still on table
+	var custom_balls: Array[BallState] = [b0, b8, b9]
+	table.load_balls(custom_balls)
+	table.progression_session.charge = 150
+	table.activate_skill("scratch_shield")
+	table.set_aim_angle(dir_to_pk.angle())
+	table.set_spin_offset(Vector2(0.0, 0.6)) # follow so cue follows 8-ball into Top-Left pocket!
+	table.execute_strike(6.5)
+
+	var finished: bool = false
+	for _frame in range(420):
+		table._physics_process(1.0 / 60.0)
+		if not table.is_simulating:
+			finished = true
+			break
+	if not finished:
+		failures.append("Scratch Shield 8-ball test: simulation did not finish in 420 frames.")
+	elif er.turn_state != BaseRuleset.TurnState.MATCH_OVER or er.winner != BaseRuleset.PlayerId.PLAYER_1:
+		failures.append("Scratch Shield R2: potting 8-ball with follow scratch should be saved for a PLAYER_1 win (winner=%d)." % er.winner)
+
+	# Verify Scratch Shield R1 (negates foul/BIH, passes turn in 8-Ball) & R3 (preserves streak)
+	prog["skill_ranks"]["scratch_shield"] = 1
+	prog["equipped_skills"] = ["scratch_shield"]
+	table.progression = prog
+	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	var er1: EightBallRules = table.ruleset as EightBallRules
+	er1.turn_state = BaseRuleset.TurnState.PLAY
+	er1.player_groups = [EightBallRules.Group.SOLIDS, EightBallRules.Group.STRIPES]
+	var sb0 := BallState.new(0, Vector2(0.42, 0.42))
+	var sb1 := BallState.new(1, Vector2(0.42, 0.42) + dir_to_pk * 0.20)
+	var sb2 := BallState.new(2, Vector2(0.95, 2.00))
+	var sb9 := BallState.new(9, Vector2(1.05, 2.20))
+	var s1_balls: Array[BallState] = [sb0, sb1, sb2, sb9]
+	table.load_balls(s1_balls)
+	table.progression_session.charge = 150
+	table.activate_skill("scratch_shield")
+	table.set_aim_angle(dir_to_pk.angle())
+	table.set_spin_offset(Vector2(0.0, 0.6))
+	table.execute_strike(6.5)
+	for _frame in range(420):
+		table._physics_process(1.0 / 60.0)
+		if not table.is_simulating:
+			break
+	if er1.turn_state == BaseRuleset.TurnState.BALL_IN_HAND or er1.current_player != BaseRuleset.PlayerId.PLAYER_2:
+		failures.append("Scratch Shield R1: expected no Ball-in-Hand and clean turn pass to AI (state=%d, player=%d)." % [er1.turn_state, er1.current_player])
+
+	# Verify SoundFX synthesizes new Milestone 6 cues cleanly
+	for cue_name in ["upgrade_chime", "skill_activate"]:
+		var wav: AudioStreamWAV = SoundFXScript.get_sample(cue_name)
+		if wav == null or wav.data.size() < 200:
+			failures.append("SoundFX: synthesized '%s' WAV is missing or empty." % cue_name)
+
+	tree.root.remove_child(table)
+	table.free()
+
+
+func _test_hud_split_right_lane_and_start_screen(failures: Array[String]) -> void:
+	var table = TableScene.instantiate()
+	var start = StartScreenScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+	tree.root.add_child(start)
+	var hud = table.get_node("HUDLayer/HUD")
+
+	# Check split right lane geometry at both 16:9 (1080x1920) and 20:9 (1080x2400)
+	for vp in [Vector2(1080, 1920), Vector2(1080, 2400)]:
+		hud.apply_safe_area_insets(vp, Rect2i())
+		var sb_rect := Rect2(hud.skill_bar.position, hud.skill_bar.size)
+		var pp_rect := Rect2(hud.power_plunger.position, hud.power_plunger.size)
+		if sb_rect.intersects(pp_rect):
+			failures.append("Right-lane split (%s): SkillBar %s overlaps PowerPlunger %s." % [str(vp), str(sb_rect), str(pp_rect)])
+		if absf(sb_rect.size.y - pp_rect.size.y) > 2.0 or absf(sb_rect.position.x - pp_rect.position.x) > 1.0:
+			failures.append("Right-lane split (%s): SkillBar and PowerPlunger must split right lane 50/50 cleanly." % str(vp))
+		if sb_rect.end.y >= pp_rect.position.y:
+			failures.append("Right-lane split (%s): SkillBar must sit above PowerPlunger." % str(vp))
+
+	# 1P mode shows SkillBar; 2P Local hides SkillBar while keeping PowerPlunger stationary
+	var pp_pos_1p: Vector2 = hud.power_plunger.position
+	table.vs_ai = true
+	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	if not hud.skill_bar.visible:
+		failures.append("SkillBar visibility: must be visible in 1P 8-Ball vs AI.")
+	table.vs_ai = false
+	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	if hud.skill_bar.visible:
+		failures.append("SkillBar visibility: must be hidden in 2P Local.")
+	if hud.power_plunger.position != pp_pos_1p:
+		failures.append("Muscle memory: PowerPlunger position must remain fixed in bottom half during 2P Local.")
+
+	# StartScreen 3-row BottomThird + SkillsButton + Settings Reset Progression
+	if start.skills_button == null or start.skill_shop_panel == null:
+		failures.append("StartScreen: missing SkillsButton or SkillShopPanel.")
+	else:
+		start.open_skill_shop()
+		if not start.skill_shop_panel.visible or not start.modal_backdrop.visible:
+			failures.append("StartScreen: open_skill_shop() must reveal SkillShopPanel and ModalBackdrop.")
+		start.skill_shop_panel.close_panel()
+		if start.skill_shop_panel.visible or start.modal_backdrop.visible:
+			failures.append("StartScreen: closing SkillShopPanel must hide panel and ModalBackdrop.")
+
+		# Verify StartScreen reset_progression_data clears both progression & save files
+		var rp_prog: String = "user://test_ss_prog.json"
+		var rp_save: String = "user://test_ss_save.json"
+		GameStateStore.save_progression({"credits": 500, "unlocked_slots": 2, "skill_ranks": {"oracle_sight": 1}, "equipped_skills": ["oracle_sight"], "cleared_stage_ids": [1]}, rp_prog)
+		GameStateStore.save_game(table, 3, rp_save)
+		start.progression = GameStateStore.load_progression(rp_prog)
+		start.refresh_continue_state(rp_save)
+		start.refresh_skills_button()
+		if start.continue_button.disabled or start.skills_button.text.find("500") == -1:
+			failures.append("StartScreen state: expected enabled Continue and 500 CR on SkillsButton before reset.")
+		start.reset_progression_data(rp_prog, rp_save)
+		if not start.continue_button.disabled or start.skills_button.text.find("0 CR") == -1:
+			failures.append("StartScreen reset: expected disabled Continue and 0 CR after reset_progression_data().")
+		GameStateStore.clear_saved_game(rp_prog)
+		GameStateStore.clear_saved_game(rp_save)
+
+	tree.root.remove_child(start)
+	start.free()
+	tree.root.remove_child(table)
+	table.free()

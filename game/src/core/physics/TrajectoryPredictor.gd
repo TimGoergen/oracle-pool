@@ -529,7 +529,7 @@ static func generate_foresight(
 						p.x >= table_bounds.position.x + corner_jaw_off
 						and p.x <= table_bounds.end.x - corner_jaw_off
 					)
-					if has_pockets and (not in_side_rail or not in_end_rail):
+					if has_pockets:
 						var pocketed: bool = false
 						for pk in range(pocket_count):
 							var pk_p: Vector2 = pockets[pk]
@@ -684,7 +684,7 @@ static func generate_foresight(
 				if sv_len > 1e-6:
 					var odir: Vector2 = sv / sv_len
 					var ray_end: Vector2 = _clip_object_direction_ray(
-						last_sampled_obj_pos, odir, max_obj_distance, table_bounds, r, obstacles, pockets, pocket_radius
+						last_sampled_obj_pos, odir, max_obj_distance, table_bounds, r, obstacles, pockets, pocket_radius, facings
 					)
 					result.object_ball_path = PackedVector2Array([last_sampled_obj_pos, ray_end])
 				obj_path_stopped = true
@@ -729,9 +729,10 @@ static func generate_foresight(
 	return result
 
 
-## Clips a straight object-ball direction ray against solid cushion rails and hazard obstacles,
-## passing straight underneath other balls AND extending all the way over/into pocket wells
-## rather than stopping on the front edge of a pocket mouth.
+## Clips a straight object-ball direction ray against solid cushion rails, pocket-facing
+## walls/jaw knuckles (using full swept BALL_RADIUS), and hazard obstacles. Passes underneath
+## other balls and ONLY extends into a pocket well if the swept ball cleanly reaches pocket
+## capture before colliding with any rail, jaw knuckle, facing wall, or obstacle.
 static func _clip_object_direction_ray(
 	origin: Vector2,
 	dir: Vector2,
@@ -740,9 +741,10 @@ static func _clip_object_direction_ray(
 	ball_r: float,
 	obstacles: Array[Rect2],
 	pockets: PackedVector2Array = PackedVector2Array(),
-	pocket_radius: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS
+	pocket_radius: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS,
+	facings: PackedVector2Array = PackedVector2Array()
 ) -> Vector2:
-	var t_max: float = max_len
+	var t_wall: float = INF
 	var min_x: float = bounds.position.x + ball_r
 	var max_x: float = bounds.end.x - ball_r
 	var min_y: float = bounds.position.y + ball_r
@@ -752,63 +754,109 @@ static func _clip_object_direction_ray(
 	var sj: float = BilliardsPhysics.SIDE_JAW_OFFSET
 	var has_pockets: bool = not pockets.is_empty()
 
-	# Only clip against the 6 solid cushion segments (allow ray to project through pocket mouths!)
+	# 1. Clip against the 6 flat solid cushion rail segments (offset inward by ball_r)
 	if dir.x < -1e-6:
 		var tx: float = (min_x - origin.x) / dir.x
-		if tx > 0.0 and tx < t_max:
+		if tx > 0.0 and tx < t_wall:
 			var hy: float = origin.y + dir.y * tx
 			var hits_solid_left: bool = (not has_pockets) or (
 				(hy >= bounds.position.y + cj and hy <= mid_y - sj)
 				or (hy >= mid_y + sj and hy <= bounds.end.y - cj)
 			)
 			if hits_solid_left:
-				t_max = tx
+				t_wall = tx
 	elif dir.x > 1e-6:
 		var tx: float = (max_x - origin.x) / dir.x
-		if tx > 0.0 and tx < t_max:
+		if tx > 0.0 and tx < t_wall:
 			var hy: float = origin.y + dir.y * tx
 			var hits_solid_right: bool = (not has_pockets) or (
 				(hy >= bounds.position.y + cj and hy <= mid_y - sj)
 				or (hy >= mid_y + sj and hy <= bounds.end.y - cj)
 			)
 			if hits_solid_right:
-				t_max = tx
+				t_wall = tx
 
 	if dir.y < -1e-6:
 		var ty: float = (min_y - origin.y) / dir.y
-		if ty > 0.0 and ty < t_max:
+		if ty > 0.0 and ty < t_wall:
 			var hx: float = origin.x + dir.x * ty
 			var hits_solid_top: bool = (not has_pockets) or (
 				hx >= bounds.position.x + cj and hx <= bounds.end.x - cj
 			)
 			if hits_solid_top:
-				t_max = ty
+				t_wall = ty
 	elif dir.y > 1e-6:
 		var ty: float = (max_y - origin.y) / dir.y
-		if ty > 0.0 and ty < t_max:
+		if ty > 0.0 and ty < t_wall:
 			var hx: float = origin.x + dir.x * ty
 			var hits_solid_bottom: bool = (not has_pockets) or (
 				hx >= bounds.position.x + cj and hx <= bounds.end.x - cj
 			)
 			if hits_solid_bottom:
-				t_max = ty
+				t_wall = ty
 
-	# If ray enters a pocket, cap cleanly at the back of that pocket well (never past the outer rail)
+	# 2. Clip swept ball (radius = ball_r) against all 12 angled pocket-facing walls & jaw knuckles
+	# (exact ray-vs-capsule test: parallel ±r_hit wall slabs + endpoint circles at A and B).
+	# A 0.2mm inward tolerance prevents false tangent clips for balls rolling flush along a rail.
 	if has_pockets:
-		for pk in range(pockets.size()):
-			var pk_p: Vector2 = pockets[pk]
-			var to_pk: Vector2 = pk_p - origin
-			var proj: float = to_pk.dot(dir)
-			if proj > 0.0 and proj < t_max + pocket_radius:
-				var perp_sq: float = (origin + dir * proj - pk_p).length_squared()
-				if perp_sq <= pocket_radius * pocket_radius:
-					t_max = minf(t_max, proj + pocket_radius * 0.28)
-					break
+		var use_facings: PackedVector2Array = facings if not facings.is_empty() else BilliardsPhysics.get_pocket_facings(bounds)
+		var pair_count: int = use_facings.size() >> 1
+		var r_hit: float = maxf(0.001, ball_r - 0.0002)
+		var r_sq: float = r_hit * r_hit
+		for f_idx in range(pair_count):
+			var a: Vector2 = use_facings[f_idx * 2]
+			var b: Vector2 = use_facings[f_idx * 2 + 1]
+			var ab: Vector2 = b - a
+			var seg_len: float = ab.length()
+			if seg_len > 1e-6:
+				var u: Vector2 = ab / seg_len
+				var n_perp := Vector2(-u.y, u.x)
+				var rel_a: Vector2 = origin - a
+				var d0: float = rel_a.dot(n_perp)
+				var dd: float = dir.dot(n_perp)
+				if absf(dd) > 1e-8:
+					var t_side: float = -1.0
+					if d0 > r_hit and dd < 0.0:
+						t_side = (r_hit - d0) / dd
+					elif d0 < -r_hit and dd > 0.0:
+						t_side = (-r_hit - d0) / dd
+					if t_side > 0.0 and t_side < t_wall:
+						var s_hit: float = rel_a.dot(u) + dir.dot(u) * t_side
+						if s_hit >= 0.0 and s_hit <= seg_len:
+							t_wall = t_side
 
+			# Endpoint A (jaw knuckle) and Endpoint B (pocket throat) circles of radius r_hit
+			var ma: Vector2 = origin - a
+			var ba: float = ma.dot(dir)
+			if ba < 0.0:
+				var ca: float = ma.length_squared() - r_sq
+				if ca <= 0.0:
+					t_wall = 0.0
+				else:
+					var da: float = ba * ba - ca
+					if da > 0.0:
+						var ta: float = -ba - sqrt(da)
+						if ta > 0.0 and ta < t_wall:
+							t_wall = ta
+
+			var mb: Vector2 = origin - b
+			var bb: float = mb.dot(dir)
+			if bb < 0.0:
+				var cb: float = mb.length_squared() - r_sq
+				if cb <= 0.0:
+					t_wall = 0.0
+				else:
+					var db: float = bb * bb - cb
+					if db > 0.0:
+						var tb: float = -bb - sqrt(db)
+						if tb > 0.0 and tb < t_wall:
+							t_wall = tb
+
+	# 3. Clip against hazard obstacle blocks (expanded by ball_r)
 	for rect in obstacles:
 		var exp_rect: Rect2 = rect.grow(ball_r)
 		var t_near: float = 0.0
-		var t_far: float = t_max
+		var t_far: float = minf(max_len, t_wall)
 		if absf(dir.x) < 1e-6:
 			if origin.x < exp_rect.position.x or origin.x > exp_rect.end.x:
 				continue
@@ -826,6 +874,25 @@ static func _clip_object_direction_ray(
 			t_near = maxf(t_near, minf(ty1, ty2))
 			t_far = minf(t_far, maxf(ty1, ty2))
 		if t_near <= t_far and t_near > 0.0:
-			t_max = minf(t_max, t_near)
+			t_wall = minf(t_wall, t_near)
 
-	return origin + dir * maxf(0.0, t_max)
+	# 4. Only extend into a pocket well if the swept ball cleanly enters the pocket capture circle
+	# BEFORE colliding with any rail, jaw knuckle, facing wall, or obstacle.
+	var t_final: float = minf(max_len, t_wall)
+	if has_pockets:
+		var pk_r_sq: float = pocket_radius * pocket_radius
+		for pk in range(pockets.size()):
+			var pk_p: Vector2 = pockets[pk]
+			var to_pk: Vector2 = pk_p - origin
+			var proj: float = to_pk.dot(dir)
+			if proj <= 0.0:
+				continue
+			var perp_sq: float = to_pk.length_squared() - proj * proj
+			if perp_sq <= pk_r_sq:
+				var half_chord: float = sqrt(maxf(0.0, pk_r_sq - perp_sq))
+				var t_entry: float = maxf(0.0, proj - half_chord)
+				if t_entry < t_wall and t_entry <= max_len:
+					t_final = minf(max_len, proj + pocket_radius * 0.28)
+					break
+
+	return origin + dir * maxf(0.0, t_final)

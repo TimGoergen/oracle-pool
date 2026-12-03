@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://src/ui/StartScreen.gd" id="1_start"]
 [ext_resource type="Texture2D" path="res://art references/Neon Oracle Pool in Deep Space.png" id="2_bg"]
 [ext_resource type="Texture2D" path="res://src/ui/settings_rack_cues.svg" id="3_settings_icon"]
 [ext_resource type="Script" path="res://src/ui/SettingsPanel.gd" id="4_settings"]
+[ext_resource type="Script" path="res://src/ui/SkillShopPanel.gd" id="5_shop"]
 
 [node name="StartScreen" type="Control"]
 layout_mode = 3
@@ -58,28 +59,34 @@ theme_override_constants/margin_bottom = 64
 
 [node name="ButtonStack" type="VBoxContainer" parent="BottomThird/BottomMargin"]
 layout_mode = 2
-theme_override_constants/separation = 22
+theme_override_constants/separation = 18
 alignment = 1
 
 [node name="ContinueButton" type="Button" parent="BottomThird/BottomMargin/ButtonStack"]
-custom_minimum_size = Vector2(0, 112)
+custom_minimum_size = Vector2(0, 102)
 layout_mode = 2
 focus_mode = 0
 text = "CONTINUE"
+
+[node name="SkillsButton" type="Button" parent="BottomThird/BottomMargin/ButtonStack"]
+custom_minimum_size = Vector2(0, 102)
+layout_mode = 2
+focus_mode = 0
+text = "SKILLS   ✦ 0 CR"
 
 [node name="ActionRow" type="HBoxContainer" parent="BottomThird/BottomMargin/ButtonStack"]
 layout_mode = 2
 theme_override_constants/separation = 20
 
 [node name="StartButton" type="Button" parent="BottomThird/BottomMargin/ButtonStack/ActionRow"]
-custom_minimum_size = Vector2(0, 116)
+custom_minimum_size = Vector2(0, 110)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
 text = "START"
 
 [node name="SettingsButton" type="Button" parent="BottomThird/BottomMargin/ButtonStack/ActionRow"]
-custom_minimum_size = Vector2(140, 116)
+custom_minimum_size = Vector2(140, 110)
 layout_mode = 2
 focus_mode = 0
 toggle_mode = true
@@ -121,9 +128,25 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -480.0
-offset_top = -240.0
+offset_top = -320.0
 offset_right = 480.0
-offset_bottom = 240.0
+offset_bottom = 320.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("4_settings")
+
+[node name="SkillShopPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -490.0
+offset_top = -690.0
+offset_right = 490.0
+offset_bottom = 690.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("5_shop")

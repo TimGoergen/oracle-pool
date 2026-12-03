@@ -6,9 +6,11 @@ extends PanelContainer
 ## and Sandbox access.
 
 signal closed
+signal skills_requested
 signal sandbox_requested
 signal restart_requested(game_mode: int, vs_ai: bool)
 signal volume_changed(volume_linear: float, muted: bool)
+signal reset_progression_requested
 
 const MODE_LABELS: Array[String] = ["SOLO", "8-BALL", "9-BALL", "ARCADE"]
 
@@ -26,6 +28,9 @@ var _vol_slider: HSlider
 var _vol_label: Label
 var _mute_toggle: CheckButton
 var _ingame_nodes: Array[Control] = []
+var _start_only_nodes: Array[Control] = []
+var _reset_btn: Button
+var _reset_confirm_box: VBoxContainer
 var _syncing: bool = false
 
 
@@ -45,12 +50,16 @@ func open_panel(mode: int, vs_ai: bool, vol: float = 1.0, muted: bool = false) -
 		_vol_slider.value = current_volume * 100.0
 	if _mute_toggle != null:
 		_mute_toggle.button_pressed = is_muted
+	if _reset_confirm_box != null:
+		_reset_confirm_box.visible = false
 	_refresh_selection_visuals()
 	_syncing = false
 	visible = true
 
 
 func close_panel() -> void:
+	if _reset_confirm_box != null:
+		_reset_confirm_box.visible = false
 	visible = false
 	closed.emit()
 
@@ -194,15 +203,93 @@ func _build_ui() -> void:
 	vbox.add_child(sep2)
 	_ingame_nodes.append(sep2)
 
-	# 3. Sandbox button
+	# 3. Skill Shop & Sandbox buttons (in-game only)
+	var skills_btn := Button.new()
+	skills_btn.text = "SKILL SHOP & LOADOUT"
+	skills_btn.custom_minimum_size = Vector2(0, 82)
+	skills_btn.focus_mode = Control.FOCUS_NONE
+	skills_btn.add_theme_font_size_override("font_size", 42)
+	var skills_style := StyleBoxFlat.new()
+	skills_style.bg_color = Color(0.08, 0.22, 0.24, 0.95)
+	skills_style.border_color = Color(0.31, 0.94, 0.78, 0.88)
+	skills_style.set_border_width_all(2)
+	skills_style.set_corner_radius_all(10)
+	skills_btn.add_theme_stylebox_override("normal", skills_style)
+	skills_btn.add_theme_stylebox_override("hover", skills_style)
+	skills_btn.pressed.connect(_on_skills_pressed)
+	vbox.add_child(skills_btn)
+	_ingame_nodes.append(skills_btn)
+
 	var sandbox_btn := Button.new()
 	sandbox_btn.text = "TOY SANDBOX SETTINGS"
 	sandbox_btn.custom_minimum_size = Vector2(0, 82)
 	sandbox_btn.focus_mode = Control.FOCUS_NONE
-	sandbox_btn.add_theme_font_size_override("font_size", 44)
+	sandbox_btn.add_theme_font_size_override("font_size", 42)
 	sandbox_btn.pressed.connect(_on_sandbox_pressed)
 	vbox.add_child(sandbox_btn)
 	_ingame_nodes.append(sandbox_btn)
+
+	# 4. Reset Progression (Start Screen mode only, guarded by confirmation)
+	var sep_start := HSeparator.new()
+	vbox.add_child(sep_start)
+	_start_only_nodes.append(sep_start)
+
+	_reset_btn = Button.new()
+	_reset_btn.text = "RESET PROGRESSION"
+	_reset_btn.custom_minimum_size = Vector2(0, 80)
+	_reset_btn.focus_mode = Control.FOCUS_NONE
+	_reset_btn.add_theme_font_size_override("font_size", 40)
+	var reset_style := StyleBoxFlat.new()
+	reset_style.bg_color = Color(0.24, 0.08, 0.09, 0.94)
+	reset_style.border_color = Color(0.96, 0.42, 0.36, 0.88)
+	reset_style.set_border_width_all(2)
+	reset_style.set_corner_radius_all(10)
+	_reset_btn.add_theme_stylebox_override("normal", reset_style)
+	_reset_btn.add_theme_stylebox_override("hover", reset_style)
+	_reset_btn.add_theme_color_override("font_color", Color(1.0, 0.86, 0.84))
+	_reset_btn.pressed.connect(_on_reset_progression_clicked)
+	vbox.add_child(_reset_btn)
+	_start_only_nodes.append(_reset_btn)
+
+	_reset_confirm_box = VBoxContainer.new()
+	_reset_confirm_box.add_theme_constant_override("separation", 12)
+	_reset_confirm_box.visible = false
+	var warn_lbl := Label.new()
+	warn_lbl.text = "Reset all Credits, Skills, Slots, Arcade progress, and saved match?"
+	warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	warn_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	warn_lbl.add_theme_font_size_override("font_size", 32)
+	warn_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.42))
+	_reset_confirm_box.add_child(warn_lbl)
+
+	var confirm_row := HBoxContainer.new()
+	confirm_row.add_theme_constant_override("separation", 14)
+	var cancel_reset := Button.new()
+	cancel_reset.text = "CANCEL"
+	cancel_reset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel_reset.custom_minimum_size = Vector2(0, 74)
+	cancel_reset.focus_mode = Control.FOCUS_NONE
+	cancel_reset.add_theme_font_size_override("font_size", 36)
+	cancel_reset.pressed.connect(func() -> void: _reset_confirm_box.visible = false)
+	confirm_row.add_child(cancel_reset)
+
+	var confirm_reset := Button.new()
+	confirm_reset.text = "CONFIRM RESET"
+	confirm_reset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	confirm_reset.custom_minimum_size = Vector2(0, 74)
+	confirm_reset.focus_mode = Control.FOCUS_NONE
+	confirm_reset.add_theme_font_size_override("font_size", 36)
+	var confirm_style := StyleBoxFlat.new()
+	confirm_style.bg_color = Color(0.54, 0.14, 0.14, 0.98)
+	confirm_style.border_color = Color(1.0, 0.50, 0.42, 1.0)
+	confirm_style.set_border_width_all(2)
+	confirm_style.set_corner_radius_all(10)
+	confirm_reset.add_theme_stylebox_override("normal", confirm_style)
+	confirm_reset.add_theme_stylebox_override("hover", confirm_style)
+	confirm_reset.pressed.connect(_on_reset_progression_confirmed)
+	confirm_row.add_child(confirm_reset)
+	_reset_confirm_box.add_child(confirm_row)
+	vbox.add_child(_reset_confirm_box)
 
 	_refresh_selection_visuals()
 
@@ -226,6 +313,11 @@ func _refresh_selection_visuals() -> void:
 	for node in _ingame_nodes:
 		if node != null:
 			node.visible = not start_screen_mode
+	for node in _start_only_nodes:
+		if node != null:
+			node.visible = start_screen_mode
+	if not start_screen_mode and _reset_confirm_box != null:
+		_reset_confirm_box.visible = false
 	for i in range(_mode_buttons.size()):
 		_mode_buttons[i].button_pressed = (i == selected_mode)
 	if _p1_btn != null:
@@ -261,7 +353,25 @@ func _on_restart_pressed() -> void:
 	closed.emit()
 
 
+func _on_skills_pressed() -> void:
+	visible = false
+	closed.emit()
+	skills_requested.emit()
+
+
 func _on_sandbox_pressed() -> void:
 	visible = false
 	closed.emit()
 	sandbox_requested.emit()
+
+
+func _on_reset_progression_clicked() -> void:
+	if _reset_confirm_box != null:
+		_reset_confirm_box.visible = not _reset_confirm_box.visible
+
+
+func _on_reset_progression_confirmed() -> void:
+	if _reset_confirm_box != null:
+		_reset_confirm_box.visible = false
+	reset_progression_requested.emit()
+	close_panel()

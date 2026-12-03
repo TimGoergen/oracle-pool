@@ -53,6 +53,14 @@ func play_win_chime() -> void:
 	_trigger("win_chime", -4.0, 1.0, 35)
 
 
+func play_upgrade_chime() -> void:
+	_trigger("upgrade_chime", -5.0, 1.0, 20)
+
+
+func play_skill_activate() -> void:
+	_trigger("skill_activate", -4.5, 1.0, 18)
+
+
 func set_volume_linear(val: float) -> void:
 	volume_linear = clampf(val, 0.0, 1.0)
 
@@ -97,6 +105,8 @@ static func _ensure_samples_built() -> void:
 	_sample_cache["rail_thud"] = _synth_rail_thud()
 	_sample_cache["pocket_drop"] = _synth_pocket_drop()
 	_sample_cache["win_chime"] = _synth_win_chime()
+	_sample_cache["upgrade_chime"] = _synth_upgrade_chime()
+	_sample_cache["skill_activate"] = _synth_skill_activate()
 
 
 static func _make_wav(pcm: PackedByteArray) -> AudioStreamWAV:
@@ -180,5 +190,35 @@ static func _synth_win_chime() -> AudioStreamWAV:
 			if t >= onset:
 				var nt: float = t - onset
 				s += sin(TAU * notes[n_idx] * nt) * exp(-nt * 9.0) * 0.34
+		_write_i16(pcm, i, s)
+	return _make_wav(pcm)
+
+
+static func _synth_upgrade_chime() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.28)
+	var pcm := PackedByteArray()
+	pcm.resize(count * 2)
+	var notes: Array[float] = [587.33, 880.0] # D5 -> A5 crisp fifth
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var s: float = 0.0
+		for n_idx in range(notes.size()):
+			var onset: float = float(n_idx) * 0.065
+			if t >= onset:
+				var nt: float = t - onset
+				s += (sin(TAU * notes[n_idx] * nt) * 0.36 + sin(TAU * notes[n_idx] * 2.0 * nt) * 0.12) * exp(-nt * 12.0)
+		_write_i16(pcm, i, s)
+	return _make_wav(pcm)
+
+
+static func _synth_skill_activate() -> AudioStreamWAV:
+	var count: int = int(SAMPLE_RATE * 0.22)
+	var pcm := PackedByteArray()
+	pcm.resize(count * 2)
+	for i in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var freq: float = lerpf(420.0, 960.0, clampf(t / 0.16, 0.0, 1.0))
+		var env: float = sin(minf(t / 0.02, 1.0) * PI * 0.5) * exp(-t * 14.0)
+		var s: float = (sin(TAU * freq * t) * 0.52 + sin(TAU * freq * 1.5 * t) * 0.22) * env
 		_write_i16(pcm, i, s)
 	return _make_wav(pcm)

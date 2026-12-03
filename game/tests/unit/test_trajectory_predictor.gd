@@ -16,6 +16,7 @@ func run() -> Array[String]:
 	_test_live_state_isolation(failures)
 	_test_base_tier_truncated_prediction(failures)
 	_test_thin_cut_60_deg_smoothness(failures)
+	_test_object_ball_pocket_jaw_clipping_parity(failures)
 	_test_performance_benchmark(failures)
 	return failures
 
@@ -196,6 +197,135 @@ func _test_thin_cut_60_deg_smoothness(failures: Array[String]) -> void:
 		failures.append("Thin-cut smoothness: expected >= 15 valid cut samples, got %d." % samples_hit)
 	elif max_jump_deg > 3.0:
 		failures.append("Thin-cut smoothness: object departure angle jumped %.2f deg between 0.03 deg aim steps (limit <= 3.0 deg)." % max_jump_deg)
+
+
+## Regression test for object-ball pocket-jaw prediction accuracy:
+## Sweeping aim across corner and side pocket mouths must respect BALL_RADIUS against all
+## 12 pocket-facing walls & jaw knuckles — never extending into a pocket when the ball's
+## width actually hits the jaw corner and bounces away in live 480Hz physics.
+func _test_object_ball_pocket_jaw_clipping_parity(failures: Array[String]) -> void:
+	var bounds: Rect2 = BilliardsPhysicsScript.get_default_table_bounds()
+	var pockets: PackedVector2Array = BilliardsPhysicsScript.get_default_pockets(bounds)
+	var pk_r: float = BilliardsPhysicsScript.DEFAULT_POCKET_RADIUS
+	var min_x: float = bounds.position.x + BilliardsPhysicsScript.BALL_RADIUS
+	var min_y: float = bounds.position.y + BilliardsPhysicsScript.BALL_RADIUS
+
+	# 1. Corner pocket sweep (Top-Left pocket 0): ball 1 close to pocket at (0.22, 0.22)
+	var obj_pos := Vector2(0.22, 0.22)
+	var pk0: Vector2 = pockets[0]
+	var center_dir: Vector2 = (pk0 - obj_pos).normalized()
+	var center_ang: float = center_dir.angle()
+	var clean_pocket_hits: int = 0
+	var jaw_reject_hits: int = 0
+
+	for step_i in range(-18, 19):
+		var target_ang: float = center_ang + deg_to_rad(float(step_i) * 1.5)
+		var dir: Vector2 = Vector2.from_angle(target_ang)
+		var cue_pos: Vector2 = obj_pos - dir * 0.26
+		var init_balls: Array[BallStateScript] = [
+			BallStateScript.new(0, cue_pos),
+			BallStateScript.new(1, obj_pos),
+		]
+		var strike_vec: Vector2 = dir * 5.0
+		var pred = TrajectoryPredictorScript.generate_foresight(
+			init_balls,
+			strike_vec,
+			Vector2.ZERO,
+			2.6,
+			0,
+			bounds,
+			pockets,
+			pk_r,
+			0.0,
+			1200,
+			[],
+			false,
+			0.40,
+			false
+		)
+		if pred.object_ball_path.size() < 2:
+			continue
+		var end_pt: Vector2 = pred.object_ball_path[pred.object_ball_path.size() - 1]
+		var pred_enters_pocket: bool = end_pt.distance_to(pk0) <= pk_r
+
+		# Run identical shot in live 480Hz physics
+		var live_balls: Array[BallStateScript] = [
+			BallStateScript.new(0, cue_pos),
+			BallStateScript.new(1, obj_pos),
+		]
+		BilliardsPhysicsScript.apply_cue_strike(live_balls[0], strike_vec, Vector2.ZERO)
+		for _f in range(1200):
+			BilliardsPhysicsScript.step_substep(live_balls, bounds, BilliardsPhysicsScript.DELTA_TIME, pockets, pk_r, null, false)
+			if live_balls[1].is_pocketed or BilliardsPhysicsScript.are_all_balls_asleep(live_balls):
+				break
+		var live_pocketed: bool = live_balls[1].is_pocketed and live_balls[1].pocketed_in_id == 0
+
+		if pred_enters_pocket and not live_pocketed:
+			failures.append(
+				"Corner pocket jaw parity: offset %.1f deg extended into pocket (end=%s) but live physics bounced out!" % [
+					float(step_i) * 1.5, str(end_pt)
+				]
+			)
+		if pred_enters_pocket and live_pocketed:
+			clean_pocket_hits += 1
+		if not pred_enters_pocket and not live_pocketed and (end_pt.x < bounds.position.x + BilliardsPhysicsScript.CORNER_JAW_OFFSET or end_pt.y < bounds.position.y + BilliardsPhysicsScript.CORNER_JAW_OFFSET):
+			jaw_reject_hits += 1
+
+	if clean_pocket_hits < 3:
+		failures.append("Corner pocket jaw parity: expected >= 3 clean center-pocket drops, got %d." % clean_pocket_hits)
+	if jaw_reject_hits < 2:
+		failures.append("Corner pocket jaw parity: expected >= 2 jaw-clipped edge rejections near pocket mouth, got %d." % jaw_reject_hits)
+
+	# 2. Side pocket sweep (Mid-Left pocket 2): ball 1 at (0.22, 1.27)
+	var side_obj := Vector2(0.22, 1.27)
+	var pk2: Vector2 = pockets[2]
+	var side_clean: int = 0
+	var side_jaw_reject: int = 0
+	for step_i in range(-18, 19):
+		var target_ang: float = PI + deg_to_rad(float(step_i) * 2.0)
+		var dir: Vector2 = Vector2.from_angle(target_ang)
+		var cue_pos: Vector2 = side_obj - dir * 0.26
+		var init_balls: Array[BallStateScript] = [
+			BallStateScript.new(0, cue_pos),
+			BallStateScript.new(1, side_obj),
+		]
+		var strike_vec: Vector2 = dir * 5.0
+		var pred = TrajectoryPredictorScript.generate_foresight(
+			init_balls, strike_vec, Vector2.ZERO, 2.6, 0, bounds, pockets, pk_r, 0.0, 1200, [], false, 0.40, false
+		)
+		if pred.object_ball_path.size() < 2:
+			continue
+		var end_pt: Vector2 = pred.object_ball_path[pred.object_ball_path.size() - 1]
+		var pred_enters_pocket: bool = end_pt.distance_to(pk2) <= pk_r
+
+		var live_balls: Array[BallStateScript] = [
+			BallStateScript.new(0, cue_pos),
+			BallStateScript.new(1, side_obj),
+		]
+		BilliardsPhysicsScript.apply_cue_strike(live_balls[0], strike_vec, Vector2.ZERO)
+		for _f in range(1200):
+			BilliardsPhysicsScript.step_substep(live_balls, bounds, BilliardsPhysicsScript.DELTA_TIME, pockets, pk_r, null, false)
+			if live_balls[1].is_pocketed or BilliardsPhysicsScript.are_all_balls_asleep(live_balls):
+				break
+		var live_pocketed: bool = live_balls[1].is_pocketed and live_balls[1].pocketed_in_id == 2
+
+		if pred_enters_pocket and not live_pocketed:
+			failures.append(
+				"Side pocket jaw parity: offset %.1f deg extended into pocket (end=%s) but live physics bounced out!" % [
+					float(step_i) * 2.0, str(end_pt)
+				]
+			)
+		if pred_enters_pocket and live_pocketed:
+			side_clean += 1
+		if not pred_enters_pocket and not live_pocketed and end_pt.x <= min_x + 0.02 and absf(end_pt.y - pk2.y) < BilliardsPhysicsScript.SIDE_JAW_OFFSET:
+			side_jaw_reject += 1
+
+	if side_clean < 3:
+		failures.append("Side pocket jaw parity: expected >= 3 clean side-pocket drops, got %d." % side_clean)
+	if side_jaw_reject < 1:
+		failures.append("Side pocket jaw parity: expected >= 1 side-jaw rejection near pocket corner, got %d." % side_jaw_reject)
+	if min_y <= 0.0:
+		failures.append("Invalid min_y.")
 
 
 ## Milestone 2 Acceptance Test #2:

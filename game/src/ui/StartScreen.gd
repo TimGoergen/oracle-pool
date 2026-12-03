@@ -17,6 +17,8 @@ const MODE_DESCRIPTIONS: Array[String] = [
 
 var selected_mode: int = 0
 var selected_vs_ai: bool = true
+var progression: Dictionary = ProgressionManager.default_progression()
+var sound_fx: SoundFX = null
 
 var _mode_buttons: Array[Button] = []
 var _mode_desc_label: Label
@@ -28,14 +30,26 @@ var _p2_btn: Button
 @onready var bottom_third: Control = $BottomThird
 @onready var bottom_margin: MarginContainer = $BottomThird/BottomMargin
 @onready var continue_button: Button = $BottomThird/BottomMargin/ButtonStack/ContinueButton
+@onready var skills_button: Button = $BottomThird/BottomMargin/ButtonStack/SkillsButton
 @onready var start_button: Button = $BottomThird/BottomMargin/ButtonStack/ActionRow/StartButton
 @onready var settings_button: Button = $BottomThird/BottomMargin/ButtonStack/ActionRow/SettingsButton
 @onready var modal_backdrop: ColorRect = $ModalBackdrop
 @onready var mode_dialog: PanelContainer = $ModeDialog
 @onready var settings_panel: SettingsPanel = $SettingsPanel
+@onready var skill_shop_panel: SkillShopPanel = $SkillShopPanel
 
 
 func _ready() -> void:
+	sound_fx = SoundFX.new()
+	add_child(sound_fx)
+	if DisplayServer.get_name() != "headless":
+		var audio_cfg: Dictionary = GameStateStore.load_audio_settings()
+		sound_fx.set_volume_linear(float(audio_cfg.get("volume_linear", 1.0)))
+		sound_fx.muted = bool(audio_cfg.get("muted", false))
+		progression = GameStateStore.load_progression()
+	else:
+		progression = ProgressionManager.default_progression()
+
 	_style_buttons()
 	_build_mode_dialog()
 
@@ -43,12 +57,19 @@ func _ready() -> void:
 		settings_panel.set_start_screen_mode(true)
 		settings_panel.closed.connect(_on_settings_panel_closed)
 		settings_panel.volume_changed.connect(_on_settings_volume_changed)
+		settings_panel.reset_progression_requested.connect(_on_reset_progression_requested)
+
+	if skill_shop_panel != null:
+		skill_shop_panel.closed.connect(_on_skill_shop_closed)
+		skill_shop_panel.progression_changed.connect(_on_shop_progression_changed)
 
 	continue_button.pressed.connect(_on_continue_pressed)
+	skills_button.pressed.connect(_on_skills_button_pressed)
 	start_button.pressed.connect(_on_start_pressed)
 	settings_button.pressed.connect(_on_settings_button_pressed)
 
 	refresh_continue_state()
+	refresh_skills_button()
 
 	if get_viewport() != null:
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
@@ -61,6 +82,36 @@ func refresh_continue_state(save_path: String = GameStateStore.SAVE_PATH) -> voi
 	var can_continue: bool = GameStateStore.has_saved_game(save_path)
 	continue_button.disabled = not can_continue
 	continue_button.modulate = Color(1.0, 1.0, 1.0, 1.0) if can_continue else Color(0.7, 0.78, 0.84, 0.45)
+
+
+func refresh_skills_button() -> void:
+	if skills_button == null:
+		return
+	var credits: int = int(progression.get("credits", 0))
+	var affordable: bool = ProgressionManager.has_affordable_purchase(progression)
+	skills_button.text = "SKILLS   ✦ %d CR%s" % [credits, "  ●" if affordable else ""]
+
+	var sk_normal := StyleBoxFlat.new()
+	sk_normal.bg_color = Color(0.08, 0.14, 0.20, 0.92) if affordable else Color(0.05, 0.09, 0.14, 0.88)
+	sk_normal.border_color = Color(1.0, 0.84, 0.30, 0.95) if affordable else Color(0.31, 0.94, 0.78, 0.72)
+	sk_normal.set_border_width_all(3 if affordable else 2)
+	sk_normal.set_corner_radius_all(18)
+	sk_normal.set_content_margin_all(14)
+
+	var sk_pressed := StyleBoxFlat.new()
+	sk_pressed.bg_color = Color(0.14, 0.26, 0.28, 0.96)
+	sk_pressed.border_color = Color(1.0, 0.92, 0.48, 1.0)
+	sk_pressed.set_border_width_all(3)
+	sk_pressed.set_corner_radius_all(18)
+	sk_pressed.set_content_margin_all(14)
+
+	skills_button.focus_mode = Control.FOCUS_NONE
+	skills_button.add_theme_font_size_override("font_size", 42)
+	skills_button.add_theme_color_override("font_color", Color(1.0, 0.94, 0.74) if affordable else Color(0.88, 0.98, 0.96))
+	skills_button.add_theme_stylebox_override("normal", sk_normal)
+	skills_button.add_theme_stylebox_override("hover", sk_normal)
+	skills_button.add_theme_stylebox_override("pressed", sk_pressed)
+	skills_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 
 func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()) -> void:
@@ -80,6 +131,14 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 			bottom_px = 32.0
 
 	bottom_margin.add_theme_constant_override("margin_bottom", int(roundf(bottom_px)) + 28)
+
+	if skill_shop_panel != null:
+		var shop_w: float = minf(980.0, viewport_size.x - 48.0)
+		var shop_h: float = minf(1220.0, viewport_size.y - bottom_px - 140.0)
+		skill_shop_panel.offset_left = -shop_w * 0.5
+		skill_shop_panel.offset_right = shop_w * 0.5
+		skill_shop_panel.offset_top = -shop_h * 0.5
+		skill_shop_panel.offset_bottom = shop_h * 0.5
 
 
 func _on_viewport_size_changed() -> void:
@@ -294,6 +353,8 @@ func _build_mode_dialog() -> void:
 func open_mode_dialog() -> void:
 	if settings_panel != null and settings_panel.visible:
 		settings_panel.close_panel()
+	if skill_shop_panel != null and skill_shop_panel.visible:
+		skill_shop_panel.close_panel()
 	_refresh_mode_dialog_visuals()
 	if modal_backdrop != null:
 		modal_backdrop.visible = true
@@ -304,8 +365,29 @@ func open_mode_dialog() -> void:
 func close_mode_dialog() -> void:
 	if mode_dialog != null:
 		mode_dialog.visible = false
-	if modal_backdrop != null and (settings_panel == null or not settings_panel.visible):
-		modal_backdrop.visible = false
+	_sync_modal_backdrop()
+
+
+func open_skill_shop() -> void:
+	if settings_panel != null and settings_panel.visible:
+		settings_panel.close_panel()
+	if mode_dialog != null and mode_dialog.visible:
+		mode_dialog.visible = false
+	if modal_backdrop != null:
+		modal_backdrop.visible = true
+	if skill_shop_panel != null:
+		skill_shop_panel.open_panel(progression, true)
+
+
+func _sync_modal_backdrop() -> void:
+	if modal_backdrop == null:
+		return
+	var any_open: bool = (
+		(mode_dialog != null and mode_dialog.visible)
+		or (settings_panel != null and settings_panel.visible)
+		or (skill_shop_panel != null and skill_shop_panel.visible)
+	)
+	modal_backdrop.visible = any_open
 
 
 func _select_mode(mode_idx: int) -> void:
@@ -343,6 +425,10 @@ func _on_start_pressed() -> void:
 	open_mode_dialog()
 
 
+func _on_skills_button_pressed() -> void:
+	open_skill_shop()
+
+
 func _on_launch_new_round_pressed() -> void:
 	GameStateStore.request_new_game(selected_mode, selected_vs_ai, 0)
 	get_tree().change_scene_to_file(TABLE_SCENE_PATH)
@@ -355,6 +441,8 @@ func _on_settings_button_pressed() -> void:
 		settings_panel.close_panel()
 	else:
 		close_mode_dialog()
+		if skill_shop_panel != null and skill_shop_panel.visible:
+			skill_shop_panel.close_panel()
 		var audio_cfg: Dictionary = GameStateStore.load_audio_settings()
 		if modal_backdrop != null:
 			modal_backdrop.visible = true
@@ -369,10 +457,41 @@ func _on_settings_button_pressed() -> void:
 
 func _on_settings_panel_closed() -> void:
 	settings_button.button_pressed = false
-	if modal_backdrop != null and (mode_dialog == null or not mode_dialog.visible):
-		modal_backdrop.visible = false
+	_sync_modal_backdrop()
+
+
+func _on_skill_shop_closed() -> void:
+	_sync_modal_backdrop()
+
+
+func _on_shop_progression_changed(updated_prog: Dictionary, did_purchase: bool) -> void:
+	progression = ProgressionManager.sanitize_progression(updated_prog)
+	if DisplayServer.get_name() != "headless":
+		GameStateStore.save_progression(progression)
+	if did_purchase and sound_fx != null:
+		sound_fx.play_upgrade_chime()
+	refresh_skills_button()
+
+
+func _on_reset_progression_requested() -> void:
+	reset_progression_data()
+
+
+func reset_progression_data(
+	prog_path: String = GameStateStore.PROGRESSION_PATH,
+	save_path: String = GameStateStore.SAVE_PATH
+) -> void:
+	if DisplayServer.get_name() != "headless" or prog_path != GameStateStore.PROGRESSION_PATH:
+		progression = GameStateStore.reset_progression(prog_path, save_path)
+	else:
+		progression = ProgressionManager.default_progression()
+	refresh_continue_state(save_path)
+	refresh_skills_button()
 
 
 func _on_settings_volume_changed(vol_linear: float, is_muted: bool) -> void:
+	if sound_fx != null:
+		sound_fx.set_volume_linear(vol_linear)
+		sound_fx.muted = is_muted
 	if DisplayServer.get_name() != "headless":
 		GameStateStore.save_audio_settings(vol_linear, is_muted)

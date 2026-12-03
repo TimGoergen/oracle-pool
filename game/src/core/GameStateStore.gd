@@ -12,6 +12,7 @@ enum LaunchAction {
 
 const SAVE_PATH: String = "user://save_game.json"
 const SETTINGS_PATH: String = "user://settings.json"
+const PROGRESSION_PATH: String = "user://progression.json"
 
 static var pending_action: int = LaunchAction.DEFAULT
 static var pending_mode: int = 0
@@ -86,7 +87,7 @@ static func save_game(table: Table, shots_taken: int = 0, save_path: String = SA
 			rules_dict["stage_cleared"] = ar.stage_cleared
 
 	var payload: Dictionary = {
-		"version": 1,
+		"version": 2,
 		"game_mode": table.game_mode,
 		"vs_ai": table.vs_ai,
 		"current_stage_index": table.current_stage_index,
@@ -96,6 +97,8 @@ static func save_game(table: Table, shots_taken: int = 0, save_path: String = SA
 		"balls": serialized_balls,
 		"ruleset": rules_dict,
 	}
+	if table.progression_session != null:
+		payload["progression_session"] = table.progression_session.to_dict()
 
 	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file == null:
@@ -153,3 +156,34 @@ static func load_audio_settings(path: String = SETTINGS_PATH) -> Dictionary:
 		"volume_linear": clampf(float(d.get("volume_linear", 1.0)), 0.0, 1.0),
 		"muted": bool(d.get("muted", false)),
 	}
+
+
+static func load_progression(path: String = PROGRESSION_PATH) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return ProgressionManager.default_progression()
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return ProgressionManager.default_progression()
+	var raw: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(raw)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return ProgressionManager.default_progression()
+	return ProgressionManager.sanitize_progression(parsed as Dictionary)
+
+
+static func save_progression(data: Dictionary, path: String = PROGRESSION_PATH) -> bool:
+	var clean: Dictionary = ProgressionManager.sanitize_progression(data)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(clean))
+	file.close()
+	return true
+
+
+static func reset_progression(prog_path: String = PROGRESSION_PATH, save_path: String = SAVE_PATH) -> Dictionary:
+	var fresh: Dictionary = ProgressionManager.default_progression()
+	save_progression(fresh, prog_path)
+	clear_saved_game(save_path)
+	return fresh
