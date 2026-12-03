@@ -79,15 +79,17 @@ func _compute_slot_geometry() -> void:
 	var track: Rect2 = _get_track_rect()
 	var cx: float = size.x * 0.5
 	var max_r_w: float = (track.size.x - 10.0) * 0.5
-	var max_r_h: float = (track.size.y - 28.0) / 6.8
+	var max_r_h: float = (track.size.y - 48.0) / 7.2
 	_slot_radius = clampf(minf(max_r_w, max_r_h), 24.0, 44.0)
 
+	# Distribute free vertical space equally across top margin, inter-icon gaps, and bottom margin
 	_slot_centers.clear()
-	var top_pad: float = _slot_radius + 14.0
-	var usable_h: float = maxf(10.0, track.size.y - top_pad * 2.0)
-	for i in range(SkillCatalog.MAX_SLOTS):
-		var frac: float = float(i) / float(SkillCatalog.MAX_SLOTS - 1)
-		_slot_centers.append(Vector2(cx, track.position.y + top_pad + usable_h * frac))
+	var slot_count: int = SkillCatalog.MAX_SLOTS
+	var total_diam: float = float(slot_count) * (_slot_radius * 2.0)
+	var gap: float = maxf(12.0, (track.size.y - total_diam) / float(slot_count + 1))
+	for i in range(slot_count):
+		var cy: float = track.position.y + gap + _slot_radius + float(i) * (_slot_radius * 2.0 + gap)
+		_slot_centers.append(Vector2(cx, cy))
 
 
 func _gui_input(event: InputEvent) -> void:
