@@ -79,6 +79,8 @@ func bind_table(table: Table) -> void:
 		_table.rules_updated.connect(_on_table_rules_updated)
 	if not _table.skills_state_changed.is_connected(_on_table_skills_state_changed):
 		_table.skills_state_changed.connect(_on_table_skills_state_changed)
+	if not _table.skill_feedback_message.is_connected(_on_table_skill_feedback_message):
+		_table.skill_feedback_message.connect(_on_table_skill_feedback_message)
 	if not _table.match_rewards_finalized.is_connected(_on_match_rewards_finalized):
 		_table.match_rewards_finalized.connect(_on_match_rewards_finalized)
 
@@ -376,7 +378,7 @@ func _on_strike_cancelled() -> void:
 
 func _on_table_shot_started(_strike_vec: Vector2, _spin: Vector2) -> void:
 	_shots_taken += 1
-	shot_label.text = "SHOTS: %d" % _shots_taken
+	_refresh_shot_label()
 
 
 func _on_table_shot_completed(_summary: Dictionary) -> void:
@@ -400,6 +402,8 @@ func _on_table_rules_updated(outcome: BaseRuleset.ShotOutcome) -> void:
 		if _table != null and _table.game_mode == Table.GameMode.ARCADE_CAMPAIGN:
 			var ar: ArcadeRules = _table.ruleset as ArcadeRules
 			result_action_button.text = "NEXT STAGE" if (ar != null and ar.stage_cleared) else "RETRY STAGE"
+		elif _table != null and _table.game_mode == Table.GameMode.SOLO_CLEAR and outcome.winner != BaseRuleset.PlayerId.PLAYER_1:
+			result_action_button.text = "RETRY RACK"
 		else:
 			result_action_button.text = "NEW RACK"
 		_populate_reward_breakdown(_last_receipt)
@@ -436,6 +440,13 @@ func _on_table_skills_state_changed() -> void:
 	_apply_upgrade_data()
 	_refresh_skill_bar()
 	_refresh_credit_label()
+	_refresh_shot_label()
+
+
+func _on_table_skill_feedback_message(msg: String) -> void:
+	if mode_label != null and msg != "":
+		mode_label.text = msg
+	_refresh_shot_label()
 
 
 func _on_match_rewards_finalized(receipt: Dictionary) -> void:
@@ -623,11 +634,22 @@ func _sync_mode_buttons() -> void:
 
 
 func _refresh_shot_label() -> void:
-	if _table != null and _table.ruleset is ArcadeRules:
+	if _table != null and _table.ruleset is SoloClearRules:
+		var sr: SoloClearRules = _table.ruleset as SoloClearRules
+		shot_label.text = "LIVES: %d" % sr.lives_remaining
+		var life_col: Color = Color(0.86, 0.96, 0.94)
+		if sr.lives_remaining <= 1:
+			life_col = Color(1.0, 0.36, 0.34)
+		elif sr.lives_remaining == 2:
+			life_col = Color(1.0, 0.84, 0.34)
+		shot_label.add_theme_color_override("font_color", life_col)
+	elif _table != null and _table.ruleset is ArcadeRules:
 		var ar: ArcadeRules = _table.ruleset as ArcadeRules
 		shot_label.text = "LEFT: %d" % ar.shots_remaining
+		shot_label.add_theme_color_override("font_color", Color(0.86, 0.92, 0.90))
 	else:
 		shot_label.text = "SHOTS: %d" % _shots_taken
+		shot_label.add_theme_color_override("font_color", Color(0.86, 0.92, 0.90))
 
 
 func _style_settings_button() -> void:

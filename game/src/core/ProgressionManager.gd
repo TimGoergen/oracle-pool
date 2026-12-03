@@ -223,6 +223,7 @@ class MatchSession extends RefCounted:
 	var already_cleared_stage: bool = false
 	var sandbox_tainted: bool = false
 	var match_finalized: bool = false
+	var supports_second_wind: bool = false
 
 	# Loadout snapshotted at rack start (locked for the rack's duration)
 	var unlocked_slots: int = 1
@@ -251,7 +252,8 @@ class MatchSession extends RefCounted:
 		is_vs_ai: bool,
 		arcade_stage_id: int,
 		prog: Dictionary,
-		sandbox_active_at_start: bool = false
+		sandbox_active_at_start: bool = false,
+		allow_second_wind: int = -1
 	) -> void:
 		game_mode = mode
 		vs_ai = is_vs_ai
@@ -260,6 +262,10 @@ class MatchSession extends RefCounted:
 		already_cleared_stage = (mode == 3 and arcade_stage_id > 0 and ProgressionManager.is_stage_cleared(prog, arcade_stage_id))
 		sandbox_tainted = sandbox_active_at_start
 		match_finalized = false
+		if allow_second_wind >= 0:
+			supports_second_wind = (allow_second_wind == 1)
+		else:
+			supports_second_wind = (mode == 0) or (mode == 3 and arcade_stage_id != 5)
 
 		unlocked_slots = clampi(int(prog.get("unlocked_slots", 1)), 1, SkillCatalog.MAX_SLOTS)
 		match_loadout.clear()
@@ -327,21 +333,33 @@ class MatchSession extends RefCounted:
 	func get_active_skill_rank(skill_id: String) -> int:
 		return get_skill_rank(skill_id) if is_skill_active(skill_id) else 0
 
+	func is_skill_applicable(skill_id: String) -> bool:
+		if skill_id == "second_wind":
+			return supports_second_wind
+		return true
+
 	func can_activate_skill(skill_id: String) -> bool:
 		if is_2p_local or match_finalized:
 			return false
 		if not match_loadout.has(skill_id):
 			return false
-		if active_skills.has(skill_id):
+		if not is_skill_applicable(skill_id):
+			return false
+		if not SkillCatalog.is_instant_skill(skill_id) and active_skills.has(skill_id):
 			return false
 		var cost: int = get_skill_charge_cost(skill_id)
 		return get_available_charge() >= cost
 
-	## Immediate, non-refundable activation for the upcoming shot.
+	## Immediate, non-refundable activation.
+	## Instant utility skills (e.g. Second Wind) deduct Charge immediately;
+	## 1-shot skills reserve Charge and apply on the upcoming shot.
 	func activate_skill(skill_id: String) -> bool:
 		if not can_activate_skill(skill_id):
 			return false
 		var cost: int = get_skill_charge_cost(skill_id)
+		if SkillCatalog.is_instant_skill(skill_id):
+			charge = maxi(reserved_charge, charge - cost)
+			return true
 		active_skills.append(skill_id)
 		reserved_charge += cost
 		return true
@@ -513,6 +531,15 @@ class MatchSession extends RefCounted:
 				"new_balance": balance,
 			}
 
+		if game_mode == 0 and not won:
+			return {
+				"earned_total": 0,
+				"lines": [],
+				"status_note": "Rack Failed — 0 CR",
+				"newly_cleared_stage_id": 0,
+				"new_balance": balance,
+			}
+
 		var lines: Array[Dictionary] = []
 		var total: int = 0
 		if balls_cr > 0:
@@ -594,8 +621,15 @@ class MatchSession extends RefCounted:
 			"active_skills": active_skills.duplicate(),
 		}
 
-	func from_dict(d: Dictionary, mode: int, is_vs_ai: bool, arcade_stage_id: int, prog: Dictionary) -> void:
-		begin_match(mode, is_vs_ai, arcade_stage_id, prog, false)
+	func from_dict(
+		d: Dictionary,
+		mode: int,
+		is_vs_ai: bool,
+		arcade_stage_id: int,
+		prog: Dictionary,
+		allow_second_wind: int = -1
+	) -> void:
+		begin_match(mode, is_vs_ai, arcade_stage_id, prog, false, allow_second_wind)
 		if d.is_empty():
 			return
 		sandbox_tainted = bool(d.get("sandbox_tainted", false))

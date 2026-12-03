@@ -21,6 +21,7 @@ const SKILL_IDS: Array[String] = [
 	"gravity_well",
 	"scratch_shield",
 	"midas_shot",
+	"second_wind",
 ]
 
 const SKILL_DEFS: Dictionary = {
@@ -97,6 +98,19 @@ const SKILL_DEFS: Dictionary = {
 			"2.0x Credits earned on this shot",
 			"2.5x Credits earned on this shot",
 			"3.0x Credits earned on this shot",
+		],
+	},
+	"second_wind": {
+		"name": "Second Wind",
+		"short": "LIFE",
+		"color": Color(1.0, 0.38, 0.62),
+		"instant": true,
+		"charge_costs": [65, 55, 45],
+		"extra_turns": [1, 1, 2],
+		"rank_desc": [
+			"+1 Life in Solo / +1 Shot in Arcade",
+			"+1 Life in Solo / +1 Shot in Arcade",
+			"+2 Lives in Solo / +2 Shots in Arcade",
 		],
 	},
 }
@@ -196,6 +210,17 @@ static func get_midas_multiplier(rank: int) -> float:
 	return float((d["credit_mult"] as Array)[idx])
 
 
+static func is_instant_skill(skill_id: String) -> bool:
+	var d: Dictionary = get_def(skill_id)
+	return bool(d.get("instant", false))
+
+
+static func get_second_wind_bonus(rank: int) -> int:
+	var d: Dictionary = get_def("second_wind")
+	var idx: int = clampi(rank, 1, MAX_RANK) - 1
+	return int((d["extra_turns"] as Array)[idx])
+
+
 ## Draws a crisp, identifiable procedural vector icon for each skill centered at `center`.
 static func draw_skill_symbol(canvas: CanvasItem, skill_id: String, center: Vector2, radius: float, color: Color) -> void:
 	var s: float = radius
@@ -288,6 +313,27 @@ static func draw_skill_symbol(canvas: CanvasItem, skill_id: String, center: Vect
 			canvas.draw_colored_polygon(star, color)
 			canvas.draw_circle(center + Vector2(s * 0.54, -s * 0.54), s * 0.11, color)
 			canvas.draw_circle(center + Vector2(-s * 0.54, s * 0.54), s * 0.11, color)
+
+		"second_wind":
+			# Stylized cosmic heart outline with crisp centered '+' extra-life cross
+			var heart := PackedVector2Array([
+				center + Vector2(0.0, s * 0.78),
+				center + Vector2(-s * 0.68, s * 0.10),
+				center + Vector2(-s * 0.78, -s * 0.34),
+				center + Vector2(-s * 0.44, -s * 0.68),
+				center + Vector2(-s * 0.12, -s * 0.58),
+				center + Vector2(0.0, -s * 0.36),
+				center + Vector2(s * 0.12, -s * 0.58),
+				center + Vector2(s * 0.44, -s * 0.68),
+				center + Vector2(s * 0.78, -s * 0.34),
+				center + Vector2(s * 0.68, s * 0.10),
+				center + Vector2(0.0, s * 0.78),
+			])
+			canvas.draw_colored_polygon(heart.slice(0, heart.size() - 1), Color(color.r, color.g, color.b, color.a * 0.24))
+			canvas.draw_polyline(heart, color, stroke, true)
+			var plus_r: float = s * 0.26
+			canvas.draw_line(center + Vector2(-plus_r, s * 0.04), center + Vector2(plus_r, s * 0.04), color, stroke * 1.15, true)
+			canvas.draw_line(center + Vector2(0.0, s * 0.04 - plus_r), center + Vector2(0.0, s * 0.04 + plus_r), color, stroke * 1.15, true)
 
 		_:
 			canvas.draw_arc(center, s * 0.55, 0.0, TAU, 20, color, stroke, true)

@@ -9,7 +9,7 @@ const TABLE_SCENE_PATH: String = "res://src/table/Table.tscn"
 const DEFAULT_BOTTOM_SAFE_INSET_PX: float = 96.0
 const MODE_LABELS: Array[String] = ["SOLO", "8-BALL", "9-BALL", "ARCADE"]
 const MODE_DESCRIPTIONS: Array[String] = [
-	"Clear all 15 balls in as few shots as possible.",
+	"Clear all 15 balls — 3 misses or scratches ends the rack.",
 	"Classic solids vs stripes — pocket the 8-ball to win.",
 	"Hit the lowest-numbered ball first to sink the 9-ball.",
 	"Tactical challenges, hazards, and rival duels.",

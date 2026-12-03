@@ -21,6 +21,7 @@ var equipped_skills: Array[String] = []
 var skill_ranks: Dictionary = {}
 var active_skills: Array[String] = []
 var can_interact: bool = true
+var supports_second_wind: bool = false
 
 var _slot_centers: Array[Vector2] = []
 var _slot_radius: float = 38.0
@@ -40,6 +41,7 @@ func sync_from_session(session: ProgressionManager.MatchSession, interactive: bo
 		equipped_skills.clear()
 		skill_ranks.clear()
 		active_skills.clear()
+		supports_second_wind = false
 		visible = false
 		queue_redraw()
 		return
@@ -51,6 +53,7 @@ func sync_from_session(session: ProgressionManager.MatchSession, interactive: bo
 	equipped_skills = session.match_loadout.duplicate()
 	skill_ranks = session.match_ranks.duplicate()
 	active_skills = session.active_skills.duplicate()
+	supports_second_wind = session.supports_second_wind
 	queue_redraw()
 
 
@@ -111,7 +114,9 @@ func _handle_tap(local_pos: Vector2) -> void:
 			break
 		if local_pos.distance_squared_to(_slot_centers[idx]) <= hit_r_sq:
 			var sid: String = equipped_skills[idx]
-			if active_skills.has(sid):
+			if sid == "second_wind" and not supports_second_wind:
+				return
+			if not SkillCatalog.is_instant_skill(sid) and active_skills.has(sid):
 				return
 			var rk: int = clampi(int(skill_ranks.get(sid, 1)), 1, SkillCatalog.MAX_RANK)
 			var cost: int = SkillCatalog.get_charge_cost(sid, rk)
@@ -245,24 +250,26 @@ func _draw_empty_slot(center: Vector2) -> void:
 func _draw_skill_slot(center: Vector2, skill_id: String, avail_charge: int, font: Font) -> void:
 	var rk: int = clampi(int(skill_ranks.get(skill_id, 1)), 1, SkillCatalog.MAX_RANK)
 	var cost: int = SkillCatalog.get_charge_cost(skill_id, rk)
-	var is_active: bool = active_skills.has(skill_id)
-	var fill_ratio: float = 1.0 if is_active else clampf(float(avail_charge) / float(maxi(1, cost)), 0.0, 1.0)
-	var is_ready: bool = (not is_active) and (avail_charge >= cost) and can_interact
+	var applicable: bool = (skill_id != "second_wind") or supports_second_wind
+	var is_active: bool = applicable and active_skills.has(skill_id)
+	var fill_ratio: float = 0.0 if not applicable else (1.0 if is_active else clampf(float(avail_charge) / float(maxi(1, cost)), 0.0, 1.0))
+	var is_ready: bool = applicable and (not is_active) and (avail_charge >= cost) and can_interact
 	var accent: Color = SkillCatalog.get_accent_color(skill_id)
 
 	# Dark opaque disc backing so circular left-to-right fill reads sharply over the bar
 	draw_circle(center, _slot_radius, Color(0.05, 0.08, 0.11, 0.95))
 
 	# Left-to-right circular background fill proportional to charge collected toward this skill's cost
-	var fill_r: float = _slot_radius - 2.5
-	var fill_col: Color
-	if is_active:
-		fill_col = Color(accent.r, accent.g, accent.b, 0.54)
-	elif is_ready:
-		fill_col = Color(accent.r, accent.g, accent.b, 0.36)
-	else:
-		fill_col = Color(accent.r, accent.g, accent.b, 0.24)
-	_draw_circle_fill_left_to_right(center, fill_r, fill_ratio, fill_col, accent, is_active or is_ready)
+	if applicable:
+		var fill_r: float = _slot_radius - 2.5
+		var fill_col: Color
+		if is_active:
+			fill_col = Color(accent.r, accent.g, accent.b, 0.54)
+		elif is_ready:
+			fill_col = Color(accent.r, accent.g, accent.b, 0.36)
+		else:
+			fill_col = Color(accent.r, accent.g, accent.b, 0.24)
+		_draw_circle_fill_left_to_right(center, fill_r, fill_ratio, fill_col, accent, is_active or is_ready)
 
 	# Outer ring / glow
 	if is_active:
@@ -271,12 +278,16 @@ func _draw_skill_slot(center: Vector2, skill_id: String, avail_charge: int, font
 	elif is_ready:
 		draw_arc(center, _slot_radius, 0.0, TAU, 36, accent, 3.0, true)
 		draw_arc(center, _slot_radius - 3.0, 0.0, TAU, 36, Color(1.0, 1.0, 1.0, 0.25), 1.4, true)
+	elif not applicable:
+		draw_arc(center, _slot_radius, 0.0, TAU, 32, Color(0.32, 0.38, 0.42, 0.42), 1.8, true)
 	else:
 		draw_arc(center, _slot_radius, 0.0, TAU, 32, Color(accent.r, accent.g, accent.b, 0.40), 2.0, true)
 
 	# Identifiable procedural vector symbol slightly above center
 	var icon_col: Color
-	if is_active:
+	if not applicable:
+		icon_col = Color(0.46, 0.52, 0.56, 0.48)
+	elif is_active:
 		icon_col = Color(1.0, 0.99, 0.90, 1.0)
 	elif is_ready:
 		icon_col = Color(0.96, 1.0, 0.99, 0.98)
@@ -284,9 +295,9 @@ func _draw_skill_slot(center: Vector2, skill_id: String, avail_charge: int, font
 		icon_col = Color(accent.r * 0.72 + 0.18, accent.g * 0.72 + 0.18, accent.b * 0.72 + 0.18, 0.65)
 	SkillCatalog.draw_skill_symbol(self, skill_id, center + Vector2(0.0, -_slot_radius * 0.14), _slot_radius * 0.44, icon_col)
 
-	# Compact cost / ACTIVE label inside bottom of circle
-	var tag: String = "ON" if is_active else ("%d" % cost)
-	var tag_col: Color = Color(1.0, 0.95, 0.55) if is_active else (Color(0.94, 1.0, 0.98) if is_ready else Color(0.68, 0.76, 0.80, 0.82))
+	# Compact cost / ACTIVE / N/A label inside bottom of circle
+	var tag: String = "N/A" if not applicable else ("ON" if is_active else ("%d" % cost))
+	var tag_col: Color = Color(0.50, 0.56, 0.60, 0.65) if not applicable else (Color(1.0, 0.95, 0.55) if is_active else (Color(0.94, 1.0, 0.98) if is_ready else Color(0.68, 0.76, 0.80, 0.82)))
 	draw_string(
 		font,
 		Vector2(center.x - _slot_radius, center.y + _slot_radius * 0.72),

@@ -14,6 +14,10 @@ func setup_stage(data: StageData) -> void:
 	reset_match()
 
 
+func add_shots(amount: int) -> void:
+	shots_remaining = maxi(0, shots_remaining + maxi(0, amount))
+
+
 func get_mode_name() -> String:
 	if stage_data != null:
 		return stage_data.title

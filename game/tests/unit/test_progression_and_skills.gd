@@ -17,6 +17,7 @@ func run() -> Array[String]:
 	_test_charge_accrual_stacking_and_momentum(failures)
 	_test_economy_modes_arcade_2p_and_sandbox(failures)
 	_test_active_skills_table_and_scratch_shield(failures)
+	_test_solo_lives_and_second_wind(failures)
 	_test_hud_split_right_lane_and_start_screen(failures)
 	return failures
 
@@ -74,11 +75,11 @@ func _test_progression_defaults_and_persistence(failures: Array[String]) -> void
 
 
 func _test_shop_escalating_pricing_and_2tap_confirm(failures: Array[String]) -> void:
-	# Verify escalating +50 CR Rank 1 unlock curve and exact 13,750 CR full mastery total
+	# Verify escalating +50 CR Rank 1 unlock curve and exact 15,950 CR full mastery total (7 skills)
 	var prog: Dictionary = ProgressionManager.default_progression()
-	prog["credits"] = 13750
+	prog["credits"] = 15950
 
-	var expected_unlock_costs: Array[int] = [150, 200, 250, 300, 350, 400]
+	var expected_unlock_costs: Array[int] = [150, 200, 250, 300, 350, 400, 450]
 	for idx in range(SkillCatalog.SKILL_IDS.size()):
 		var sid: String = SkillCatalog.SKILL_IDS[idx]
 		var cost: int = ProgressionManager.get_next_skill_cost(prog, sid)
@@ -111,7 +112,7 @@ func _test_shop_escalating_pricing_and_2tap_confirm(failures: Array[String]) -> 
 	if bool(s4.get("ok", false)):
 		failures.append("Slot 4 unlock should be rejected (max 3 slots).")
 	if int(prog["credits"]) != 0:
-		failures.append("Full mastery cost check: expected exact 13,750 CR total (0 remaining), got %d remaining." % int(prog["credits"]))
+		failures.append("Full mastery cost check: expected exact 15,950 CR total (0 remaining), got %d remaining." % int(prog["credits"]))
 
 	# Insufficient funds rejection
 	var broke: Dictionary = ProgressionManager.default_progression()
@@ -402,6 +403,103 @@ func _test_active_skills_table_and_scratch_shield(failures: Array[String]) -> vo
 		var wav: AudioStreamWAV = SoundFXScript.get_sample(cue_name)
 		if wav == null or wav.data.size() < 200:
 			failures.append("SoundFX: synthesized '%s' WAV is missing or empty." % cue_name)
+
+	tree.root.remove_child(table)
+	table.free()
+
+
+func _test_solo_lives_and_second_wind(failures: Array[String]) -> void:
+	var sr := SoloClearRules.new()
+	var dummy_balls: Array[BallState] = [
+		BallState.new(0, Vector2(0.6, 1.8)),
+		BallState.new(1, Vector2(0.4, 0.7)),
+		BallState.new(2, Vector2(0.8, 0.7)),
+	]
+	if sr.lives_remaining != 3:
+		failures.append("SoloClearRules default: expected 3 lives, got %d." % sr.lives_remaining)
+
+	# Shot 1: dry Break (0 pocketed) costs 1 life (3 -> 2)
+	var out1: BaseRuleset.ShotOutcome = sr.evaluate_shot({"pocketed_ids": [], "cue_scratched": false}, dummy_balls)
+	if out1.match_over or sr.lives_remaining != 2:
+		failures.append("SoloClearRules dry break: expected 2 lives left, got %d (over=%s)." % [sr.lives_remaining, str(out1.match_over)])
+
+	# Shot 2: legal pocket keeps lives at 2
+	dummy_balls[1].is_pocketed = true
+	var out2: BaseRuleset.ShotOutcome = sr.evaluate_shot({"pocketed_ids": [1], "cue_scratched": false}, dummy_balls)
+	if out2.match_over or sr.lives_remaining != 2:
+		failures.append("SoloClearRules legal pocket: expected lives to stay 2, got %d." % sr.lives_remaining)
+
+	# Shot 3: scratch costs 1 life (2 -> 1) and enters Ball-in-Hand
+	var out3: BaseRuleset.ShotOutcome = sr.evaluate_shot({"pocketed_ids": [0], "cue_scratched": true}, dummy_balls)
+	if out3.match_over or sr.lives_remaining != 1 or out3.next_state != BaseRuleset.TurnState.BALL_IN_HAND:
+		failures.append("SoloClearRules scratch: expected 1 life left + BIH, got %d." % sr.lives_remaining)
+
+	# Shot 4: final miss drops lives to 0 -> Rack Loss (PLAYER_2 winner)
+	var out4: BaseRuleset.ShotOutcome = sr.evaluate_shot({"pocketed_ids": [], "cue_scratched": false}, dummy_balls)
+	if not out4.match_over or sr.lives_remaining != 0 or out4.winner != BaseRuleset.PlayerId.PLAYER_2:
+		failures.append("SoloClearRules 0 lives: expected match_over loss (winner=1), got over=%s winner=%d." % [str(out4.match_over), out4.winner])
+
+	# Strict 0 CR on Solo failure
+	var prog: Dictionary = ProgressionManager.default_progression()
+	var sess := ProgressionManager.MatchSession.new()
+	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 0, prog, false, 1)
+	sess.record_shot(0, false, 0, {"pocketed_ids": [1], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	var fail_rec: Dictionary = sess.finalize_match(4, out4, prog)
+	if int(fail_rec["earned_total"]) != 0 or int(prog["credits"]) != 0 or String(fail_rec["status_note"]).find("Rack Failed") == -1:
+		failures.append("Solo strict payout: failed Solo rack must award 0 CR, got %s." % str(fail_rec))
+
+	# End-to-end Second Wind in Solo, Arcade, and disabled in 8-Ball + save/restore of lives_remaining
+	var table = TableScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+	var hud = table.get_node("HUDLayer/HUD")
+
+	var sw_prog: Dictionary = ProgressionManager.default_progression()
+	sw_prog["unlocked_slots"] = 2
+	sw_prog["skill_ranks"] = {"second_wind": 1, "oracle_sight": 1}
+	sw_prog["equipped_skills"] = ["second_wind", "oracle_sight"]
+	table.progression = sw_prog
+	table.start_mode(Table.GameMode.SOLO_CLEAR, 0)
+	if hud.shot_label.text != "LIVES: 3":
+		failures.append("Solo HUD label: expected 'LIVES: 3', got '%s'." % hud.shot_label.text)
+
+	table.progression_session.charge = 120
+	if not table.activate_skill("second_wind"):
+		failures.append("Second Wind R1: failed to activate in Solo with 120 Charge.")
+	var solo_r: SoloClearRules = table.ruleset as SoloClearRules
+	if solo_r.lives_remaining != 4 or table.progression_session.charge != 55 or hud.shot_label.text != "LIVES: 4":
+		failures.append("Second Wind R1 Solo: expected 4 lives & 55 Charge left, got lives=%d charge=%d label='%s'." % [
+			solo_r.lives_remaining, table.progression_session.charge, hud.shot_label.text
+		])
+
+	# Save & restore preserves lives_remaining = 4
+	var sw_save: String = "user://test_m6_solo_lives.json"
+	GameStateStore.save_game(table, 2, sw_save)
+	var table2 = TableScene.instantiate()
+	tree.root.add_child(table2)
+	table2.restore_saved_game(GameStateStore.load_game(sw_save))
+	if (table2.ruleset as SoloClearRules).lives_remaining != 4:
+		failures.append("Solo lives persistence: expected restored lives_remaining=4, got %d." % (table2.ruleset as SoloClearRules).lives_remaining)
+	GameStateStore.clear_saved_game(sw_save)
+	tree.root.remove_child(table2)
+	table2.free()
+
+	# Second Wind R3 (+2 shots @ 45 Charge) in Arcade Stage 1 (starts at 2 shots -> 4 shots)
+	sw_prog["skill_ranks"]["second_wind"] = 3
+	table.progression = sw_prog
+	table.start_mode(Table.GameMode.ARCADE_CAMPAIGN, 0)
+	table.progression_session.charge = 90
+	if not table.activate_skill("second_wind"):
+		failures.append("Second Wind R3: failed to activate in Arcade Stage 1.")
+	var arc_r: ArcadeRules = table.ruleset as ArcadeRules
+	if arc_r.shots_remaining != 4 or table.progression_session.charge != 45:
+		failures.append("Second Wind R3 Arcade: expected 4 shots & 45 Charge left, got shots=%d charge=%d." % [arc_r.shots_remaining, table.progression_session.charge])
+
+	# Second Wind must be blocked in 8-Ball (cannot waste Charge where there is no life/shot limit)
+	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	table.progression_session.charge = 150
+	if table.activate_skill("second_wind") or table.progression_session.charge != 150:
+		failures.append("Second Wind 8-Ball guard: must not activate or spend Charge in 8-Ball.")
 
 	tree.root.remove_child(table)
 	table.free()

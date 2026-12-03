@@ -72,6 +72,7 @@ static func save_game(table: Table, shots_taken: int = 0, save_path: String = SA
 		if table.ruleset is SoloClearRules:
 			var sr: SoloClearRules = table.ruleset as SoloClearRules
 			rules_dict["balls_remaining"] = sr.balls_remaining
+			rules_dict["lives_remaining"] = sr.lives_remaining
 		elif table.ruleset is EightBallRules:
 			var er: EightBallRules = table.ruleset as EightBallRules
 			rules_dict["player_groups"] = [er.player_groups[0], er.player_groups[1]]

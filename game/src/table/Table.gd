@@ -13,6 +13,7 @@ signal shot_completed(summary: Dictionary)
 signal aim_changed(aim_angle_rad: float)
 signal rules_updated(outcome: BaseRuleset.ShotOutcome)
 signal skills_state_changed
+signal skill_feedback_message(message: String)
 signal match_rewards_finalized(receipt: Dictionary)
 
 const BALL_SCENE := preload("res://src/table/Ball.tscn")
@@ -160,7 +161,8 @@ func start_mode(mode: int, stage_idx: int = 0) -> void:
 
 	var active_stage_id: int = _get_current_stage_id()
 	var sb_active: bool = (_hud != null and _hud.upgrade_data != null and _hud.upgrade_data.sandbox_override_enabled)
-	progression_session.begin_match(game_mode, vs_ai, active_stage_id, progression, sb_active)
+	var allow_sw: int = 1 if _does_mode_support_second_wind() else 0
+	progression_session.begin_match(game_mode, vs_ai, active_stage_id, progression, sb_active, allow_sw)
 	_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 	skills_state_changed.emit()
 	aim_at_closest_ball()
@@ -172,6 +174,15 @@ func _get_current_stage_id() -> int:
 		return 0
 	var stage: StageData = campaign.get_stage(current_stage_index)
 	return stage.stage_id if stage != null else 0
+
+
+func _does_mode_support_second_wind() -> bool:
+	if ruleset is SoloClearRules:
+		return true
+	if ruleset is ArcadeRules:
+		var ar: ArcadeRules = ruleset as ArcadeRules
+		return ar.stage_data != null and ar.stage_data.stage_type != StageData.StageType.RIVAL_DUEL
+	return false
 
 
 func get_effective_pocket_radius() -> float:
@@ -190,6 +201,21 @@ func activate_skill(skill_id: String) -> bool:
 		return false
 	if not progression_session.activate_skill(skill_id):
 		return false
+	if skill_id == "second_wind":
+		var sw_rank: int = progression_session.get_skill_rank("second_wind")
+		var bonus: int = SkillCatalog.get_second_wind_bonus(sw_rank)
+		if ruleset is SoloClearRules:
+			var sr: SoloClearRules = ruleset as SoloClearRules
+			sr.add_lives(bonus)
+			skill_feedback_message.emit("SECOND WIND! +%d %s (%d LEFT)" % [
+				bonus, "LIFE" if bonus == 1 else "LIVES", sr.lives_remaining
+			])
+		elif ruleset is ArcadeRules:
+			var ar: ArcadeRules = ruleset as ArcadeRules
+			ar.add_shots(bonus)
+			skill_feedback_message.emit("SECOND WIND! +%d %s (%d LEFT)" % [
+				bonus, "SHOT" if bonus == 1 else "SHOTS", ar.shots_remaining
+			])
 	if sound_fx != null:
 		sound_fx.play_skill_activate()
 	skills_state_changed.emit()
@@ -263,7 +289,9 @@ func restore_saved_game(data: Dictionary) -> bool:
 		ruleset.winner = int(rules_dict.get("winner", -1))
 		ruleset.shot_count = int(rules_dict.get("shot_count", 0))
 		if ruleset is SoloClearRules:
-			(ruleset as SoloClearRules).balls_remaining = int(rules_dict.get("balls_remaining", 15))
+			var sr: SoloClearRules = ruleset as SoloClearRules
+			sr.balls_remaining = int(rules_dict.get("balls_remaining", 15))
+			sr.lives_remaining = maxi(0, int(rules_dict.get("lives_remaining", SoloClearRules.DEFAULT_LIVES)))
 		elif ruleset is EightBallRules:
 			var er: EightBallRules = ruleset as EightBallRules
 			var groups: Array = rules_dict.get("player_groups", [0, 0]) as Array
@@ -300,7 +328,8 @@ func restore_saved_game(data: Dictionary) -> bool:
 	GameStateStore.pending_restored_shots = int(data.get("shots_taken", 0))
 	var saved_session: Variant = data.get("progression_session", {})
 	var session_dict: Dictionary = saved_session as Dictionary if typeof(saved_session) == TYPE_DICTIONARY else {}
-	progression_session.from_dict(session_dict, game_mode, vs_ai, _get_current_stage_id(), progression)
+	var allow_sw: int = 1 if _does_mode_support_second_wind() else 0
+	progression_session.from_dict(session_dict, game_mode, vs_ai, _get_current_stage_id(), progression, allow_sw)
 	_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 	load_balls(restored_balls)
 	skills_state_changed.emit()
