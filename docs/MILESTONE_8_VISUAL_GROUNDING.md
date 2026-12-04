@@ -1,7 +1,7 @@
-# Milestone 11: Visual Grounding & Familiar Ball Roll Cadence
+# Milestone 8: Visual Grounding & Familiar Ball Roll Cadence
 
 **Status:** `[ ] Ready for Implementation (Pre-Implementation Plan Approved)`  
-**Recommended Branch:** `feature/milestone-11-visual-grounding`  
+**Recommended Branch:** `feature/milestone-8-visual-grounding`  
 **Scope:** Phase 3 — Familiar-Cadence Visual Roll Speed, Grounded Contact Shadows & Subtle Procedural Felt Grain
 
 ---

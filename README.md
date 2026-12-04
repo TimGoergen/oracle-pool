@@ -22,6 +22,8 @@ Exit code `0` indicates all headless unit tests and the project boot check passe
 - [x] **Milestone 4:** Rule Engine State Machines (8-Ball / 9-Ball) & AI System
 - [x] **Milestone 5:** Procedural Audio, Haptics & Mobile Polish
 - [x] **Milestone 6:** Progression, Credits, Chargeable Active Skills & Expanded Random Solo Mode *(implemented on `feature/milestone-6-progression` — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
-- [ ] **Milestone 7:** Competitive Rules Polish & Daily Challenge *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
-- [ ] **Milestone 8:** Player Stats, Achievements & Deterministic Shot Replay / Rewind *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
-- [ ] **Milestone 9:** Visual Theme, Juice & Table Customization *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
+- [ ] **Milestone 7:** Grounded Table Physics, Spin Settling & Real Impact Dynamics *(Plan approved, ready for implementation — see [docs/MILESTONE_7_PHYSICS_REALISM.md](docs/MILESTONE_7_PHYSICS_REALISM.md))*
+- [ ] **Milestone 8:** Visual Grounding & Familiar Ball Roll Cadence *(Plan approved, ready for implementation — see [docs/MILESTONE_8_VISUAL_GROUNDING.md](docs/MILESTONE_8_VISUAL_GROUNDING.md))*
+- [ ] **Milestone 9:** Competitive Rules Polish & Daily Challenge *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
+- [ ] **Milestone 10:** Player Stats, Achievements & Deterministic Shot Replay / Rewind *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
+- [ ] **Milestone 11:** Visual Theme, Juice & Table Customization *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
