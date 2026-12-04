@@ -4,25 +4,32 @@ extends RefCounted
 ## Deterministic Credit economy, Skill Shop & Loadout transactions,
 ## and in-match Oracle Charge / 1-shot Active Skill session manager.
 
-const BALL_POCKET_CR: int = 10
-const BANK_SHOT_CR: int = 15
-const MULTI_POT_CR: int = 15
-const STREAK_STEP_CR: int = 5
-const STREAK_CAP_CR: int = 25
+# Meta-progression Credit (CR) payouts (~30-60 CR per strong game against 15,950 CR mastery)
+const BALL_POCKET_CR: int = 1
+const BANK_SHOT_CR: int = 5
+const MULTI_POT_CR: int = 4
+const STREAK_SHOT_CR: int = 1
 
-const SOLO_CLEAR_BONUS_CR: int = 60
+const SOLO_CLEAR_BONUS_CR: int = 12
 const SOLO_EFFICIENCY_FAST_SHOTS: int = 18
-const SOLO_EFFICIENCY_FAST_CR: int = 40
+const SOLO_EFFICIENCY_FAST_CR: int = 8
 const SOLO_EFFICIENCY_GOOD_SHOTS: int = 22
-const SOLO_EFFICIENCY_GOOD_CR: int = 20
-const COMPETITIVE_WIN_BONUS_CR: int = 100
+const SOLO_EFFICIENCY_GOOD_CR: int = 4
+const COMPETITIVE_WIN_BONUS_CR: int = 20
 const ARCADE_FIRST_CLEAR_BY_STAGE: Dictionary = {
-	1: 150,
-	2: 150,
-	3: 200,
-	4: 200,
-	5: 250,
+	1: 30,
+	2: 30,
+	3: 45,
+	4: 45,
+	5: 60,
 }
+
+# In-match Oracle Charge (0..150) accrual (~3-5 good shots to activate Rank 1 skills)
+const BALL_POCKET_CHARGE: int = 10
+const BANK_SHOT_CHARGE: int = 15
+const MULTI_POT_CHARGE: int = 15
+const STREAK_STEP_CHARGE: int = 5
+const STREAK_CAP_CHARGE: int = 25
 
 
 static func default_progression() -> Dictionary:
@@ -210,7 +217,7 @@ static func unequip_skill(prog: Dictionary, skill_id: String) -> bool:
 static func get_arcade_first_clear_bonus(stage_id: int) -> int:
 	if ARCADE_FIRST_CLEAR_BY_STAGE.has(stage_id):
 		return int(ARCADE_FIRST_CLEAR_BY_STAGE[stage_id])
-	return 200 if stage_id >= 3 else 150
+	return 45 if stage_id >= 3 else 30
 
 
 ## Tracks one active rack/stage's Credit ledger, Oracle Charge pool (0..150),
@@ -433,27 +440,35 @@ class MatchSession extends RefCounted:
 			return result
 
 		streak += 1
-		var shot_balls_cr: int = counted_ids.size() * ProgressionManager.BALL_POCKET_CR
-
-		var rail_balls: Array = summary.get("rail_contact_ball_ids", []) as Array
+		var bank_balls: Array = (
+			summary.get("bank_shot_ball_ids", []) as Array
+			if summary.has("bank_shot_ball_ids")
+			else summary.get("rail_contact_ball_ids", []) as Array
+		)
 		var shot_bank_count: int = 0
 		if not was_break:
 			for bid in counted_ids:
-				if rail_balls.has(bid):
+				if bank_balls.has(bid):
 					shot_bank_count += 1
-		var shot_bank_cr: int = shot_bank_count * ProgressionManager.BANK_SHOT_CR
-
 		var shot_multi_count: int = 1 if (not was_break and counted_ids.size() >= 2) else 0
+
+		# Credit (CR) earning (calibrated for multi-game progression)
+		var shot_balls_cr: int = counted_ids.size() * ProgressionManager.BALL_POCKET_CR
+		var shot_bank_cr: int = shot_bank_count * ProgressionManager.BANK_SHOT_CR
 		var shot_multi_cr: int = shot_multi_count * ProgressionManager.MULTI_POT_CR
+		var shot_streak_cr: int = ProgressionManager.STREAK_SHOT_CR if streak >= 2 else 0
+		var raw_cr_total: int = shot_balls_cr + shot_bank_cr + shot_multi_cr + shot_streak_cr
 
-		var shot_streak_cr: int = mini(ProgressionManager.STREAK_CAP_CR, (streak - 1) * ProgressionManager.STREAK_STEP_CR) if streak >= 2 else 0
-
-		var raw_total: int = shot_balls_cr + shot_bank_cr + shot_multi_cr + shot_streak_cr
-
-		# Oracle Charge mirrors shot CR 1:1 on normal shots; skill-assisted shots earn 0 Charge.
+		# In-match Oracle Charge accrual (calibrated to 3-5 good shots for Rank 1 skills)
+		var charge_delta: int = (
+			counted_ids.size() * ProgressionManager.BALL_POCKET_CHARGE
+			+ shot_bank_count * ProgressionManager.BANK_SHOT_CHARGE
+			+ shot_multi_count * ProgressionManager.MULTI_POT_CHARGE
+			+ (mini(ProgressionManager.STREAK_CAP_CHARGE, (streak - 1) * ProgressionManager.STREAK_STEP_CHARGE) if streak >= 2 else 0)
+		)
 		if not is_2p_local and not used_skill:
 			var prev_charge: int = charge
-			charge = mini(SkillCatalog.MAX_CHARGE, charge + raw_total)
+			charge = mini(SkillCatalog.MAX_CHARGE, charge + charge_delta)
 			result["charge_gained"] = charge - prev_charge
 
 		# Accumulate into match Credit ledger if mode/rack is Credit-eligible
@@ -469,9 +484,9 @@ class MatchSession extends RefCounted:
 			var extra_midas: int = 0
 			if midas_rank >= 1:
 				var mult: float = SkillCatalog.get_midas_multiplier(midas_rank)
-				extra_midas = int(roundf(float(raw_total) * (mult - 1.0)))
+				extra_midas = int(roundf(float(raw_cr_total) * (mult - 1.0)))
 				midas_bonus_cr += extra_midas
-			result["shot_cr"] = raw_total + extra_midas
+			result["shot_cr"] = raw_cr_total + extra_midas
 
 		shot_active_skills.clear()
 		return result

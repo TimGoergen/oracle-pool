@@ -15,6 +15,7 @@ func run() -> Array[String]:
 	_test_progression_defaults_and_persistence(failures)
 	_test_shop_escalating_pricing_and_2tap_confirm(failures)
 	_test_charge_accrual_stacking_and_momentum(failures)
+	_test_bank_shot_exclusions_jaw_and_rail_runner(failures)
 	_test_economy_modes_arcade_2p_and_sandbox(failures)
 	_test_active_skills_table_and_scratch_shield(failures)
 	_test_solo_lives_and_second_wind(failures)
@@ -193,67 +194,128 @@ func _test_charge_accrual_stacking_and_momentum(failures: Array[String]) -> void
 	if sess.activate_skill("oracle_sight") or sess.activate_skill("vibrio_overdrive"):
 		failures.append("Skill commit guard: double-activate or activating beyond available Charge must fail.")
 
-	# Strike consumes reserved Charge -> 10 remaining; shot uses Midas R2 (2.5x) on 1 ball + streak 5 (+20) = 30 base -> +45 midas bonus, +0 Charge!
+	# Strike consumes reserved Charge -> 10 remaining; shot uses Midas R2 (2.5x) on 1 ball (+1 CR) + streak 5 (+1 CR) = 2 base CR -> +3 midas bonus = 5 total CR, +0 Charge!
 	sess.on_strike_started(0)
 	if sess.charge != 10 or sess.reserved_charge != 0:
 		failures.append("Strike spend: expected 10 Charge remaining and 0 reserved after strike, got %d/%d." % [sess.charge, sess.reserved_charge])
-	var res: Dictionary = sess.record_shot(0, false, 0, {"pocketed_ids": [6], "rail_contact_ball_ids": [], "cue_scratched": false}, ok_out)
+	var res: Dictionary = sess.record_shot(0, false, 0, {"pocketed_ids": [6], "bank_shot_ball_ids": [], "cue_scratched": false}, ok_out)
 	if int(res["charge_gained"]) != 0 or sess.charge != 10:
 		failures.append("Momentum rule: skill-assisted shot must earn 0 Charge (charge=%d)." % sess.charge)
-	if int(res["shot_cr"]) != 75 or sess.midas_bonus_cr != 45:
-		failures.append("Midas R2 (2.5x): expected 75 total shot CR (45 bonus) on 30 base CR shot, got %d (%d bonus)." % [int(res["shot_cr"]), sess.midas_bonus_cr])
+	if int(res["shot_cr"]) != 5 or sess.midas_bonus_cr != 3:
+		failures.append("Midas R2 (2.5x): expected 5 total shot CR (3 bonus) on 2 base CR shot, got %d (%d bonus)." % [int(res["shot_cr"]), sess.midas_bonus_cr])
+
+
+func _test_bank_shot_exclusions_jaw_and_rail_runner(failures: Array[String]) -> void:
+	# 1. Verify Table.is_rail_adjacent_to_pocket() geometry
+	if not Table.is_rail_adjacent_to_pocket(Vector2.RIGHT, 0) or not Table.is_rail_adjacent_to_pocket(Vector2.RIGHT, 2):
+		failures.append("Bank filter: Left rail (RIGHT normal) must be adjacent to Top-Left (0) and Mid-Left (2).")
+	if Table.is_rail_adjacent_to_pocket(Vector2.RIGHT, 1) or Table.is_rail_adjacent_to_pocket(Vector2.RIGHT, 3):
+		failures.append("Bank filter: Left rail (RIGHT normal) must NOT be adjacent to Right pockets (1, 3).")
+	if not Table.is_rail_adjacent_to_pocket(Vector2.DOWN, 0) or Table.is_rail_adjacent_to_pocket(Vector2.DOWN, 4):
+		failures.append("Bank filter: Top rail adjacency mismatch.")
+
+	var table = TableScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+	table.start_mode(Table.GameMode.SOLO_CLEAR, 0)
+
+	# 2. Pocket jaw / facing rattle into pocket 0 -> NOT a bank shot
+	table._shot_pocketed_ids = [1]
+	table._shot_pocketed_map = {1: 0}
+	table._shot_ball_cushion_impacts = {} # Pocket-facing collisions are excluded before insertion
+	if not table._compute_true_bank_ball_ids().is_empty():
+		failures.append("Bank filter: pocket-facing jaw rattle must not count as a bank shot.")
+
+	# 3. Rail-runner skimming down Left rail (normal=RIGHT) into Top-Left (pk 0) -> NOT a bank shot
+	table._shot_ball_cushion_impacts = {1: [{"normal": Vector2.RIGHT, "is_obstacle": false}]}
+	if not table._compute_true_bank_ball_ids().is_empty():
+		failures.append("Bank filter: rail-runner along Left rail into Top-Left pocket must NOT count as a bank shot.")
+
+	# 4. True cross-table bank off Left rail (normal=RIGHT) into Mid-Right (pk 3) -> IS a bank shot
+	table._shot_pocketed_map = {1: 3}
+	var cross_bank: Array[int] = table._compute_true_bank_ball_ids()
+	if cross_bank.size() != 1 or cross_bank[0] != 1:
+		failures.append("Bank filter: cross-table bank off Left rail into Mid-Right pocket must count as a bank shot.")
+
+	# 5. Arcade obstacle bumper bank into any pocket -> IS a bank shot
+	table._shot_pocketed_map = {1: 0}
+	table._shot_ball_cushion_impacts = {1: [{"normal": Vector2.UP, "is_obstacle": true}]}
+	var obs_bank: Array[int] = table._compute_true_bank_ball_ids()
+	if obs_bank.size() != 1 or obs_bank[0] != 1:
+		failures.append("Bank filter: Arcade bumper obstacle rebound into pocket must count as a bank shot.")
+
+	# 6. Live 480Hz physics verification: rail-runner along Left rail into Top-Left pocket (pk 0)
+	var b0 := BallState.new(0, Vector2(0.16, 0.88))
+	var b1 := BallState.new(1, Vector2(0.10, 0.50))
+	var rr_balls: Array[BallState] = [b0, b1]
+	table.load_balls(rr_balls)
+	# Aim slightly left-of-center so ball 1 hits Left rail before gliding into Top-Left pocket
+	var rr_dir: Vector2 = (Vector2(0.06, 0.34) - b1.position).normalized()
+	b0.position = b1.position - rr_dir * 0.22
+	table.load_balls(rr_balls)
+	table.set_aim_angle(rr_dir.angle())
+	table.execute_strike(5.2)
+	for _f in range(420):
+		table._physics_process(1.0 / 60.0)
+		if not table.is_simulating:
+			break
+	if b1.is_pocketed and table.progression_session.bank_shots != 0:
+		failures.append("Live rail-runner: skimming Left rail into Top-Left pocket falsely awarded %d bank shot(s)." % table.progression_session.bank_shots)
+
+	tree.root.remove_child(table)
+	table.free()
 
 
 func _test_economy_modes_arcade_2p_and_sandbox(failures: Array[String]) -> void:
 	var prog: Dictionary = ProgressionManager.default_progression()
 	var sess := ProgressionManager.MatchSession.new()
 
-	# 1. Solo Clear efficiency bonus (<=18 shots: +60 clear +40 efficiency)
+	# 1. Solo Clear efficiency bonus (<=18 shots: 2 balls=2 + 12 clear + 8 efficiency = 22 CR)
 	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 0, prog, false)
 	var win_out := BaseRuleset.ShotOutcome.new()
 	win_out.match_over = true
 	win_out.winner = 0
-	sess.record_shot(0, true, 0, {"pocketed_ids": [1, 2], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	sess.record_shot(0, true, 0, {"pocketed_ids": [1, 2], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
 	var solo_rec: Dictionary = sess.finalize_match(17, win_out, prog)
-	if int(solo_rec["earned_total"]) != 120 or int(prog["credits"]) != 120:
-		failures.append("Solo Clear economy: expected 20 balls + 60 clear + 40 efficiency = 120 CR, got %d." % int(solo_rec["earned_total"]))
+	if int(solo_rec["earned_total"]) != 22 or int(prog["credits"]) != 22:
+		failures.append("Solo Clear economy: expected 2 balls + 12 clear + 8 efficiency = 22 CR, got %d." % int(solo_rec["earned_total"]))
 
 	# 2. 8-Ball vs AI: AI shots pay 0 CR/0 Charge; assigned Solids ignores opponent Stripes; loss keeps consolation CR
 	sess.begin_match(Table.GameMode.EIGHT_BALL, true, 0, prog, false)
-	sess.record_shot(1, false, EightBallRules.Group.STRIPES, {"pocketed_ids": [9, 10], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	sess.record_shot(1, false, EightBallRules.Group.STRIPES, {"pocketed_ids": [9, 10], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
 	if sess.balls_cr != 0 or sess.charge != 0:
 		failures.append("8-Ball AI isolation: AI shots must never grant human CR or Charge.")
-	# Human (Solids) pots ball 2 (own) and ball 11 (opponent) -> only ball 2 counts (+10 CR)
-	sess.record_shot(0, false, EightBallRules.Group.SOLIDS, {"pocketed_ids": [2, 11], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
-	if sess.balls_cr != 10 or sess.multi_pot_cr != 0:
+	# Human (Solids) pots ball 2 (own) and ball 11 (opponent) -> only ball 2 counts (+1 CR)
+	sess.record_shot(0, false, EightBallRules.Group.SOLIDS, {"pocketed_ids": [2, 11], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	if sess.balls_cr != 1 or sess.multi_pot_cr != 0:
 		failures.append("8-Ball group filter: only own group balls should count for CR/multi-pot (got %d/%d)." % [sess.balls_cr, sess.multi_pot_cr])
 	var lose_out := BaseRuleset.ShotOutcome.new()
 	lose_out.match_over = true
 	lose_out.winner = 1
 	var loss_rec: Dictionary = sess.finalize_match(8, lose_out, prog)
-	if int(loss_rec["earned_total"]) != 10:
-		failures.append("8-Ball consolation: expected 10 CR consolation shot earnings on loss, got %d." % int(loss_rec["earned_total"]))
+	if int(loss_rec["earned_total"]) != 1:
+		failures.append("8-Ball consolation: expected 1 CR consolation shot earnings on loss, got %d." % int(loss_rec["earned_total"]))
 
 	# 3. 2P Local earns 0 CR & reports status note
 	sess.begin_match(Table.GameMode.EIGHT_BALL, false, 0, prog, false)
-	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "rail_contact_ball_ids": [1], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "bank_shot_ball_ids": [1], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
 	var local_rec: Dictionary = sess.finalize_match(10, win_out, prog)
 	if int(local_rec["earned_total"]) != 0 or String(local_rec["status_note"]).find("2P Local") == -1:
 		failures.append("2P Local policy: expected 0 CR and 2P Local status note.")
 
 	# 4. Arcade: Failed attempt = 0 CR; First Clear = shot CR + stage bonus; Replay of cleared stage = 0 CR
 	sess.begin_match(Table.GameMode.ARCADE_CAMPAIGN, true, 1, prog, false)
-	sess.record_shot(0, false, 0, {"pocketed_ids": [1], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	sess.record_shot(0, false, 0, {"pocketed_ids": [1], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
 	var arc_fail: Dictionary = sess.finalize_match(2, lose_out, prog)
 	if int(arc_fail["earned_total"]) != 0 or ProgressionManager.is_stage_cleared(prog, 1):
 		failures.append("Arcade fail: failed stage attempt must pay 0 CR and not mark stage cleared.")
 
 	sess.begin_match(Table.GameMode.ARCADE_CAMPAIGN, true, 1, prog, false)
-	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
 	var arc_fc: Dictionary = sess.finalize_match(1, win_out, prog)
-	# 2 balls (20) + multi-pot (15) + Stage 1 First-Clear (150) = 185 CR
-	if int(arc_fc["earned_total"]) != 185 or not ProgressionManager.is_stage_cleared(prog, 1):
-		failures.append("Arcade first clear: expected 185 CR and stage 1 marked cleared, got %d." % int(arc_fc["earned_total"]))
+	# 2 balls (2) + multi-pot (4) + Stage 1 First-Clear (30) = 36 CR
+	if int(arc_fc["earned_total"]) != 36 or not ProgressionManager.is_stage_cleared(prog, 1):
+		failures.append("Arcade first clear: expected 36 CR and stage 1 marked cleared, got %d." % int(arc_fc["earned_total"]))
 
 	sess.begin_match(Table.GameMode.ARCADE_CAMPAIGN, true, 1, prog, false)
 	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())

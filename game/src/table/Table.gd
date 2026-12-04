@@ -84,6 +84,7 @@ var _shot_rail_hit_after_contact: bool = false
 var _shot_pocketed_ids: Array[int] = []
 var _shot_pocketed_map: Dictionary = {}
 var _shot_rail_ball_ids: Array[int] = []
+var _shot_ball_cushion_impacts: Dictionary = {} # int ball_id -> Array[Dictionary] (non-facing impacts)
 const TAP_MAX_DURATION_MS: int = 250
 const TAP_MAX_MOVE_PX: float = 12.0
 const AIM_DRAG_DAMPING: float = 0.24 # Weighted drag damping for fluid, steady aiming
@@ -666,6 +667,7 @@ func execute_strike(power_mps: float) -> void:
 	_shot_pocketed_ids.clear()
 	_shot_pocketed_map.clear()
 	_shot_rail_ball_ids.clear()
+	_shot_ball_cushion_impacts.clear()
 	_shot_lowest_ball_before = _find_lowest_active_ball_id()
 	is_ball_in_hand = false
 	_ai_turn_timer = -1.0
@@ -685,6 +687,46 @@ func _find_lowest_active_ball_id() -> int:
 		if b.id >= 1 and b.is_active and not b.is_pocketed and b.id < lowest:
 			lowest = b.id
 	return -1 if lowest == 999 else lowest
+
+
+## Returns true if a flat main cushion rail (identified by its inward unit normal)
+## borders `pocket_id`. Used to exclude rail-runners skimming along a rail into an
+## adjacent pocket on that same rail from counting as true Bank Shots.
+static func is_rail_adjacent_to_pocket(rail_normal: Vector2, pocket_id: int) -> bool:
+	if rail_normal.x > 0.5: # Left rail -> Top-Left (0), Mid-Left (2), Bottom-Left (4)
+		return pocket_id == 0 or pocket_id == 2 or pocket_id == 4
+	if rail_normal.x < -0.5: # Right rail -> Top-Right (1), Mid-Right (3), Bottom-Right (5)
+		return pocket_id == 1 or pocket_id == 3 or pocket_id == 5
+	if rail_normal.y > 0.5: # Top rail -> Top-Left (0), Top-Right (1)
+		return pocket_id == 0 or pocket_id == 1
+	if rail_normal.y < -0.5: # Bottom rail -> Bottom-Left (4), Bottom-Right (5)
+		return pocket_id == 4 or pocket_id == 5
+	return false
+
+
+## Filters pocketed object balls to genuine Bank Shots only:
+## - Excludes all pocket-facing / jaw corner bounces (is_pocket_facing == true)
+## - Excludes rail-runners that only brushed a cushion rail bordering the pocket they entered
+## - Counts rebounds off any non-adjacent main cushion rail or Arcade bumper obstacle
+func _compute_true_bank_ball_ids() -> Array[int]:
+	var banked: Array[int] = []
+	for bid in _shot_pocketed_ids:
+		if bid == 0 or banked.has(bid):
+			continue
+		if not _shot_ball_cushion_impacts.has(bid):
+			continue
+		var pk_id: int = int(_shot_pocketed_map.get(bid, -1))
+		var impacts: Array = _shot_ball_cushion_impacts[bid] as Array
+		for imp in impacts:
+			var imp_d: Dictionary = imp as Dictionary
+			if bool(imp_d.get("is_obstacle", false)):
+				banked.append(bid)
+				break
+			var n: Vector2 = imp_d.get("normal", Vector2.ZERO) as Vector2
+			if pk_id < 0 or not is_rail_adjacent_to_pocket(n, pk_id):
+				banked.append(bid)
+				break
+	return banked
 
 
 func _physics_process(delta: float) -> void:
@@ -722,8 +764,16 @@ func _physics_process(delta: float) -> void:
 		var rbid: int = rail["ball"]
 		if _shot_first_contact_id != -1:
 			_shot_rail_hit_after_contact = true
-		if rbid != 0 and not _shot_rail_ball_ids.has(rbid):
-			_shot_rail_ball_ids.append(rbid)
+		if rbid != 0:
+			if not _shot_rail_ball_ids.has(rbid):
+				_shot_rail_ball_ids.append(rbid)
+			if not bool(rail.get("is_pocket_facing", false)):
+				if not _shot_ball_cushion_impacts.has(rbid):
+					_shot_ball_cushion_impacts[rbid] = []
+				(_shot_ball_cushion_impacts[rbid] as Array).append({
+					"normal": rail.get("normal", Vector2.ZERO),
+					"is_obstacle": bool(rail.get("is_obstacle", false)),
+				})
 		if sound_fx != null:
 			sound_fx.play_rail_impact(rail["speed"])
 		rail_hit.emit(rbid, rail["speed"])
@@ -753,6 +803,7 @@ func _physics_process(delta: float) -> void:
 			"pocketed_ids": _shot_pocketed_ids.duplicate(),
 			"pocketed_pockets": _shot_pocketed_map.duplicate(),
 			"rail_contact_ball_ids": _shot_rail_ball_ids.duplicate(),
+			"bank_shot_ball_ids": _compute_true_bank_ball_ids(),
 			"lowest_ball_before_shot": _shot_lowest_ball_before,
 			"cue_scratched": _shot_pocketed_ids.has(0),
 		}

@@ -354,7 +354,7 @@ static func step_substep(
 								var fdist: float = sqrt(fdsq)
 								var fn: Vector2 = Vector2(fdx / fdist, fdy / fdist) if fdist > 1e-8 else Vector2.RIGHT
 								ball.position = Vector2(cx + fn.x * BALL_RADIUS, cy + fn.y * BALL_RADIUS)
-								_apply_rail_impulse(ball, fn, events)
+								_apply_rail_impulse(ball, fn, events, true, false)
 				else:
 					# No pockets (bare rectangular physics test table)
 					if p.x < min_x:
@@ -591,10 +591,16 @@ static func _resolve_obstacle_collisions(ball: BallState, obstacles: Array[Rect2
 				normal = Vector2.UP
 				overlap = BALL_RADIUS
 			ball.position += normal * overlap
-			_apply_rail_impulse(ball, normal, events)
+			_apply_rail_impulse(ball, normal, events, false, true)
 
 
-static func _apply_rail_impulse(ball: BallState, normal: Vector2, events: StepEvents) -> void:
+static func _apply_rail_impulse(
+	ball: BallState,
+	normal: Vector2,
+	events: StepEvents,
+	is_pocket_facing: bool = false,
+	is_obstacle: bool = false
+) -> void:
 	var v_n: float = ball.velocity.dot(normal)
 	if v_n >= 0.0:
 		return
@@ -624,6 +630,8 @@ static func _apply_rail_impulse(ball: BallState, normal: Vector2, events: StepEv
 			"pos": ball.position - normal * BALL_RADIUS,
 			"normal": normal,
 			"speed": -v_n,
+			"is_pocket_facing": is_pocket_facing,
+			"is_obstacle": is_obstacle,
 		})
 
 
