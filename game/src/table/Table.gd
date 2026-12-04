@@ -60,6 +60,7 @@ var game_mode: int = GameMode.SOLO_CLEAR
 var vs_ai: bool = true
 var ai_difficulty: int = BilliardAI.Difficulty.INTERMEDIATE
 var current_solo_layout_id: String = ""
+var current_solo_ball_visuals: Dictionary = {}
 var ruleset: BaseRuleset = SoloClearRules.new()
 var is_ball_in_hand: bool = false
 var _bih_position_valid: bool = true
@@ -136,7 +137,7 @@ func _ready() -> void:
 	queue_redraw()
 
 
-func start_mode(mode: int, forced_solo_layout_id: String = "") -> void:
+func start_mode(mode: int, forced_solo_layout_id: String = "", preserve_ball_visuals: bool = false) -> void:
 	game_mode = clampi(mode, GameMode.SOLO_CLEAR, GameMode.NINE_BALL)
 	obstacles = []
 	_ai_turn_timer = -1.0
@@ -150,6 +151,14 @@ func start_mode(mode: int, forced_solo_layout_id: String = "") -> void:
 			)
 			current_solo_layout_id = lid
 			var solo_balls: Array[BallState] = SoloLayoutCatalog.build_ball_states(lid, table_bounds)
+			if not preserve_ball_visuals or current_solo_ball_visuals.is_empty():
+				var prev_sig: String = String(current_solo_ball_visuals.get("signature", ""))
+				current_solo_ball_visuals = BallStyleCatalog.generate_solo_theme(
+					solo_balls,
+					table_bounds,
+					SoloLayoutCatalog.is_symmetrical_setup(lid),
+					prev_sig
+				)
 			var sr := SoloClearRules.new()
 			sr.setup_layout(
 				lid,
@@ -162,10 +171,12 @@ func start_mode(mode: int, forced_solo_layout_id: String = "") -> void:
 			load_balls(solo_balls)
 		GameMode.EIGHT_BALL:
 			current_solo_layout_id = ""
+			current_solo_ball_visuals = {}
 			ruleset = EightBallRules.new()
 			setup_eight_ball_rack()
 		GameMode.NINE_BALL:
 			current_solo_layout_id = ""
+			current_solo_ball_visuals = {}
 			ruleset = NineBallRules.new()
 			setup_nine_ball_rack()
 
@@ -260,12 +271,15 @@ func restore_saved_game(data: Dictionary) -> bool:
 
 	match game_mode:
 		GameMode.SOLO_CLEAR:
+			current_solo_ball_visuals = BallStyleCatalog.sanitize_theme(data.get("solo_ball_visuals", {}))
 			ruleset = SoloClearRules.new()
 		GameMode.EIGHT_BALL:
 			current_solo_layout_id = ""
+			current_solo_ball_visuals = {}
 			ruleset = EightBallRules.new()
 		GameMode.NINE_BALL:
 			current_solo_layout_id = ""
+			current_solo_ball_visuals = {}
 			ruleset = NineBallRules.new()
 
 	var rules_dict: Dictionary = data.get("ruleset", {}) as Dictionary
@@ -380,7 +394,7 @@ func update_playfield_layout(playfield_rect: Rect2) -> void:
 	for id in _ball_nodes.keys():
 		var node: Ball = _ball_nodes[id]
 		if is_instance_valid(node):
-			node.setup(id, radius_px)
+			node.setup(id, radius_px, _get_ball_visual_spec(id))
 
 	_sync_all_ball_nodes()
 	refresh_foresight()
@@ -482,6 +496,30 @@ func load_balls(new_balls: Array[BallState]) -> void:
 	refresh_foresight()
 
 
+func apply_solo_ball_visuals(theme: Dictionary) -> void:
+	if game_mode != GameMode.SOLO_CLEAR:
+		return
+	current_solo_ball_visuals = BallStyleCatalog.sanitize_theme(theme)
+	var radius_px: float = get_ball_radius_px()
+	for id in _ball_nodes.keys():
+		var node: Ball = _ball_nodes[id]
+		if is_instance_valid(node):
+			node.setup(id, radius_px, _get_ball_visual_spec(id))
+	queue_redraw()
+
+
+func _get_ball_visual_spec(ball_id: int) -> Dictionary:
+	if ball_id == 0 or game_mode != GameMode.SOLO_CLEAR or current_solo_ball_visuals.is_empty():
+		return {}
+	if bool(current_solo_ball_visuals.get("is_standard", true)):
+		return {}
+	var balls_map: Variant = current_solo_ball_visuals.get("balls", {})
+	if typeof(balls_map) != TYPE_DICTIONARY:
+		return {}
+	var entry: Variant = (balls_map as Dictionary).get(str(ball_id), {})
+	return entry as Dictionary if typeof(entry) == TYPE_DICTIONARY else {}
+
+
 func _rebuild_ball_nodes() -> void:
 	for child in _balls_container.get_children():
 		child.queue_free()
@@ -491,7 +529,7 @@ func _rebuild_ball_nodes() -> void:
 	for state in balls:
 		var node: Ball = BALL_SCENE.instantiate()
 		_balls_container.add_child(node)
-		node.setup(state.id, radius_px)
+		node.setup(state.id, radius_px, _get_ball_visual_spec(state.id))
 		_ball_nodes[state.id] = node
 
 

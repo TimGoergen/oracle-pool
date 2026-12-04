@@ -26,11 +26,13 @@ const BALL_COLORS: Array[Color] = [
 	Color(0.54, 0.12, 0.18), # 15: Maroon Stripe
 ]
 
-static var _texture_cache: Dictionary = {} # int -> ImageTexture
+static var _texture_cache: Dictionary = {} # String -> ImageTexture
 static var _quad_texture: ImageTexture = null
+const MAX_TEXTURE_CACHE_ENTRIES: int = 128
 
 @export var ball_id: int = 0
 @export var ball_radius_px: float = 13.7
+var visual_spec: Dictionary = {}
 
 @onready var _sprite: Sprite2D = $Sprite
 var _shader_mat: ShaderMaterial = null
@@ -52,9 +54,10 @@ func _ready() -> void:
 	_setup_visuals()
 
 
-func setup(p_ball_id: int, p_radius_px: float) -> void:
+func setup(p_ball_id: int, p_radius_px: float, p_visual_spec: Dictionary = {}) -> void:
 	ball_id = p_ball_id
 	ball_radius_px = p_radius_px
+	visual_spec = p_visual_spec.duplicate() if p_ball_id != 0 else {}
 	if is_node_ready():
 		_setup_visuals()
 
@@ -139,7 +142,7 @@ func _setup_visuals() -> void:
 
 	_shader_mat = ShaderMaterial.new()
 	_shader_mat.shader = BALL_SPIN_SHADER
-	_shader_mat.set_shader_parameter("u_albedo_atlas", _get_or_create_ball_texture(ball_id))
+	_shader_mat.set_shader_parameter("u_albedo_atlas", _get_or_create_ball_texture(ball_id, visual_spec))
 	_shader_mat.set_shader_parameter("u_quaternion", Vector4(0.0, 0.0, 0.0, 1.0))
 	_sprite.material = _shader_mat
 	queue_redraw()
@@ -165,17 +168,35 @@ func sync_from_state(state: BallState, meters_to_local: Callable) -> void:
 		_shader_mat.set_shader_parameter("u_quaternion", Vector4(q.x, q.y, q.z, q.w))
 
 
-static func _get_or_create_ball_texture(id: int) -> ImageTexture:
-	if _texture_cache.has(id):
-		return _texture_cache[id]
+static func _get_or_create_ball_texture(id: int, spec: Dictionary = {}) -> ImageTexture:
+	var style: String = ""
+	var color_hex: String = ""
+	var accent_hex: String = ""
+	if id != 0 and not spec.is_empty():
+		style = String(spec.get("style", ""))
+		color_hex = String(spec.get("color", ""))
+		accent_hex = String(spec.get("accent", "#f5f2e8"))
+
+	var use_custom: bool = (id != 0 and style != "" and style != BallStyleCatalog.STYLE_STANDARD and color_hex != "")
+	var cache_key: String = (
+		"%s_%s_%s" % [style, color_hex, accent_hex]
+		if use_custom
+		else "std_%d" % id
+	)
+	if _texture_cache.has(cache_key):
+		return _texture_cache[cache_key]
+
+	if _texture_cache.size() >= MAX_TEXTURE_CACHE_ENTRIES:
+		_texture_cache.clear()
 
 	var w: int = 128
 	var h: int = 64
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	var base_color: Color = BALL_COLORS[clampi(id, 0, BALL_COLORS.size() - 1)]
 	var ivory := Color(0.96, 0.95, 0.91)
 	var dot_red := Color(0.86, 0.14, 0.18)
-	var is_stripe: bool = id >= 9
+	var base_color: Color = Color.from_string(color_hex, BALL_COLORS[1]) if use_custom else BALL_COLORS[clampi(id, 0, BALL_COLORS.size() - 1)]
+	var accent_color: Color = Color.from_string(accent_hex, ivory) if use_custom else ivory
+	var is_stripe: bool = (id >= 9) if not use_custom else (style == BallStyleCatalog.STYLE_STRIPE)
 
 	for y in range(h):
 		var v: float = (float(y) + 0.5) / float(h)
@@ -188,31 +209,122 @@ static func _get_or_create_ball_texture(id: int) -> ImageTexture:
 			var lon: float = (u - 0.5) * TAU # [-PI, PI]
 			var dir := Vector3(sin(lon) * cos_lat, sin_lat, -cos(lon) * cos_lat)
 
-			var col: Color = ivory if is_stripe else base_color
-
+			var col: Color
 			if id == 0:
+				col = ivory
 				# Cue ball: 6 cardinal red Vibrio spin-tracking dots
 				var max_axis: float = maxf(absf(dir.x), maxf(absf(dir.y), absf(dir.z)))
 				if max_axis > 0.975:
 					col = dot_red
-			else:
-				if is_stripe:
-					# Colored equatorial stripe band
-					if absf(dir.y) < 0.48:
-						col = base_color
-
+			elif not use_custom:
+				col = ivory if is_stripe else base_color
+				if is_stripe and absf(dir.y) < 0.48:
+					col = base_color
 				# Two white number medallions on opposite equatorial poles (+Z and -Z)
 				var pole_dot: float = absf(dir.z)
 				if pole_dot > 0.90:
 					col = ivory
-					# Subtle dark ring / inner dot for visual rotation readability
-					if pole_dot > 0.90 and pole_dot < 0.92:
+					if pole_dot < 0.92:
 						col = Color(0.15, 0.15, 0.18)
 					elif pole_dot > 0.975:
 						col = Color(0.12, 0.12, 0.15)
+			else:
+				col = _sample_custom_style_pixel(style, dir, base_color, accent_color, ivory)
 
 			img.set_pixel(x, y, col)
 
 	var tex := ImageTexture.create_from_image(img)
-	_texture_cache[id] = tex
+	_texture_cache[cache_key] = tex
 	return tex
+
+
+static func _sample_custom_style_pixel(
+	style: String,
+	dir: Vector3,
+	base_color: Color,
+	accent_color: Color,
+	ivory: Color
+) -> Color:
+	var dark_trim := Color(0.12, 0.13, 0.16)
+	match style:
+		BallStyleCatalog.STYLE_SOLID:
+			var col: Color = base_color
+			var pole_dot: float = absf(dir.z)
+			if pole_dot > 0.91:
+				col = ivory
+				if pole_dot < 0.928:
+					col = dark_trim
+				elif pole_dot > 0.978:
+					col = base_color.darkened(0.35)
+			return col
+
+		BallStyleCatalog.STYLE_STRIPE:
+			var col: Color = ivory
+			var ay: float = absf(dir.y)
+			if ay < 0.47:
+				col = base_color
+			elif ay < 0.505:
+				col = dark_trim
+			var pole_dot: float = absf(dir.z)
+			if pole_dot > 0.91:
+				col = ivory
+				if pole_dot < 0.928:
+					col = dark_trim
+				elif pole_dot > 0.978:
+					col = base_color.darkened(0.30)
+			return col
+
+		BallStyleCatalog.STYLE_RINGS:
+			var col: Color = base_color
+			var ay: float = absf(dir.y)
+			if ay > 0.25 and ay < 0.37:
+				col = accent_color
+			elif (ay >= 0.22 and ay <= 0.25) or (ay >= 0.37 and ay <= 0.40):
+				col = dark_trim
+			if absf(dir.z) > 0.945:
+				col = accent_color
+			return col
+
+		BallStyleCatalog.STYLE_SWIRL:
+			# Continuous 3D cartesian swirl (seam-free across poles and meridians)
+			var w1: float = sin(dir.x * 5.4 + dir.y * 4.2 + sin(dir.z * 4.6) * 1.4)
+			var w2: float = cos(dir.y * 6.2 - dir.x * 3.6 + dir.z * 3.2)
+			var t: float = clampf(0.5 + 0.36 * w1 + 0.22 * w2, 0.0, 1.0)
+			var deep_tone: Color = base_color.darkened(0.42)
+			var highlight_target: Color = accent_color if accent_color.get_luminance() > 0.45 else ivory
+			var ribbon_tone: Color = base_color.lerp(highlight_target, 0.72)
+			if t < 0.38:
+				return deep_tone.lerp(base_color, t / 0.38)
+			elif t < 0.72:
+				return base_color.lerp(base_color.lightened(0.18), (t - 0.38) / 0.34)
+			else:
+				return base_color.lightened(0.18).lerp(ribbon_tone, (t - 0.72) / 0.28)
+
+		BallStyleCatalog.STYLE_SPLIT:
+			var ay: float = absf(dir.y)
+			if ay < 0.075:
+				return Color(0.95, 0.84, 0.42) # Crisp metallic gold equator band
+			if ay < 0.105:
+				return dark_trim
+			var top_half: Color = base_color
+			var bot_half: Color = accent_color
+			return top_half if dir.y >= 0.0 else bot_half
+
+		BallStyleCatalog.STYLE_DOTS:
+			var col: Color = base_color
+			var max_axis: float = maxf(absf(dir.x), maxf(absf(dir.y), absf(dir.z)))
+			if max_axis > 0.915:
+				col = accent_color
+				if max_axis < 0.932:
+					col = dark_trim
+				elif max_axis > 0.986:
+					col = base_color.darkened(0.25)
+			else:
+				# 8 subtle constellation pips at diagonal octants
+				var oct_prod: float = absf(dir.x * dir.y * dir.z)
+				if oct_prod > 0.168:
+					col = accent_color.lerp(base_color, 0.18)
+			return col
+
+		_:
+			return base_color

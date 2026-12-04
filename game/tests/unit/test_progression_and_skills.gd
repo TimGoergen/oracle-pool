@@ -18,6 +18,7 @@ func run() -> Array[String]:
 	_test_bank_shot_exclusions_jaw_and_rail_runner(failures)
 	_test_economy_modes_solo_scaled_2p_and_sandbox(failures)
 	_test_solo_layout_catalog_and_flow(failures)
+	_test_solo_ball_color_and_style_variety(failures)
 	_test_active_skills_table_and_scratch_shield(failures)
 	_test_solo_lives_and_second_wind(failures)
 	_test_hud_split_right_lane_and_start_screen(failures)
@@ -499,6 +500,145 @@ func _test_solo_layout_catalog_and_flow(failures: Array[String]) -> void:
 	hud._on_result_action_pressed()
 	if table.current_solo_layout_id == "hourglass" or not SoloLayoutCatalog.is_valid_layout(table.current_solo_layout_id):
 		failures.append("Solo NEW RACK: must pick a fresh non-repeating layout after clear, got '%s'." % table.current_solo_layout_id)
+
+	tree.root.remove_child(table)
+	table.free()
+
+
+func _test_solo_ball_color_and_style_variety(failures: Array[String]) -> void:
+	var bounds: Rect2 = BilliardsPhysicsScript.get_default_table_bounds()
+	var cx: float = bounds.get_center().x
+
+	# 1. Verify >= 2 balls-per-color rule & mirror symmetry across all 12 layouts and K = 1..5
+	for lid in SoloLayoutCatalog.LAYOUT_IDS:
+		var bs_list: Array[BallState] = SoloLayoutCatalog.build_ball_states(lid, bounds)
+		var obj_count: int = bs_list.size() - 1
+		var is_sym: bool = SoloLayoutCatalog.is_symmetrical_setup(lid)
+		var max_k: int = mini(5, int(obj_count / 2))
+
+		for k in range(1, max_k + 1):
+			var theme: Dictionary = BallStyleCatalog.generate_solo_theme(bs_list, bounds, is_sym, "", 0, k, "")
+			if bool(theme.get("is_standard", true)):
+				failures.append("BallStyleCatalog (%s, K=%d): forced custom theme returned standard." % [lid, k])
+				continue
+			var bmap: Dictionary = theme.get("balls", {}) as Dictionary
+			if bmap.has("0"):
+				failures.append("BallStyleCatalog (%s): cue ball (0) must never receive a custom object visual." % lid)
+			if bmap.size() != obj_count:
+				failures.append("BallStyleCatalog (%s, K=%d): expected %d ball entries, got %d." % [lid, k, obj_count, bmap.size()])
+
+			var counts_by_color: Dictionary = {}
+			for b in bs_list:
+				if b.id == 0:
+					continue
+				var spec: Dictionary = bmap.get(str(b.id), {}) as Dictionary
+				var cid: String = String(spec.get("color_id", ""))
+				var st: String = String(spec.get("style", ""))
+				if cid == "" or not BallStyleCatalog.is_valid_custom_style(st):
+					failures.append("BallStyleCatalog (%s): invalid spec for ball %d: %s" % [lid, b.id, str(spec)])
+				counts_by_color[cid] = int(counts_by_color.get(cid, 0)) + 1
+
+			if counts_by_color.size() != k:
+				failures.append("BallStyleCatalog (%s, K=%d): expected %d distinct colors, got %d (%s)." % [lid, k, k, counts_by_color.size(), str(counts_by_color)])
+			for cid in counts_by_color.keys():
+				if int(counts_by_color[cid]) < 2:
+					failures.append("BallStyleCatalog (%s, K=%d): color '%s' appeared only %d time(s) (minimum is 2)." % [lid, k, str(cid), int(counts_by_color[cid])])
+
+			# Mirror symmetry check on symmetrical layouts
+			if is_sym:
+				for i in range(1, bs_list.size()):
+					var p: Vector2 = bs_list[i].position
+					var mirror := Vector2(cx * 2.0 - p.x, p.y)
+					for j in range(i + 1, bs_list.size()):
+						if bs_list[j].position.distance_to(mirror) <= 0.001:
+							var spec_a: Dictionary = bmap[str(bs_list[i].id)] as Dictionary
+							var spec_b: Dictionary = bmap[str(bs_list[j].id)] as Dictionary
+							if String(spec_a["color_id"]) != String(spec_b["color_id"]) or String(spec_a["style"]) != String(spec_b["style"]):
+								failures.append("BallStyleCatalog symmetry (%s, K=%d): mirrored balls %d & %d differed (%s vs %s)." % [
+									lid, k, bs_list[i].id, bs_list[j].id, str(spec_a), str(spec_b)
+								])
+
+	# 2. Verify random distribution includes standard balls AND varied custom counts/styles, always honoring >= 2 rule
+	var sample_balls: Array[BallState] = SoloLayoutCatalog.build_ball_states("cosmic_ring", bounds)
+	var saw_standard: bool = false
+	var saw_custom: bool = false
+	var seen_k: Dictionary = {}
+	var seen_styles: Dictionary = {}
+	var prev_sig: String = ""
+	for _trial in range(120):
+		var t: Dictionary = BallStyleCatalog.generate_solo_theme(sample_balls, bounds, true, prev_sig)
+		prev_sig = String(t.get("signature", ""))
+		if bool(t.get("is_standard", false)):
+			saw_standard = true
+		else:
+			saw_custom = true
+			seen_k[int(t.get("color_count", 0))] = true
+			var bmap2: Dictionary = t.get("balls", {}) as Dictionary
+			var c_counts: Dictionary = {}
+			for bk in bmap2.keys():
+				var sp: Dictionary = bmap2[bk] as Dictionary
+				seen_styles[String(sp["style"])] = true
+				var ck: String = String(sp["color_id"])
+				c_counts[ck] = int(c_counts.get(ck, 0)) + 1
+			for ck in c_counts.keys():
+				if int(c_counts[ck]) < 2:
+					failures.append("BallStyleCatalog random draw violated >=2 balls per color: %s" % str(c_counts))
+	if not saw_standard or not saw_custom:
+		failures.append("BallStyleCatalog random mix: expected both standard and custom themes over 120 draws.")
+	if seen_k.size() < 4 or seen_styles.size() < 5:
+		failures.append("BallStyleCatalog variety: expected >=4 color counts & >=5 styles, got k=%s styles=%s." % [str(seen_k.keys()), str(seen_styles.keys())])
+
+	# 3. Verify Ball procedural texture generation for all 6 custom styles
+	for st_name in BallStyleCatalog.CUSTOM_STYLES:
+		var tex: ImageTexture = Ball._get_or_create_ball_texture(1, {
+			"style": st_name,
+			"color": "#dc242e",
+			"accent": "#f5f2e8",
+			"color_id": "crimson",
+		})
+		if tex == null or tex.get_width() != 128 or tex.get_height() != 64:
+			failures.append("Ball texture (%s): expected 128x64 ImageTexture." % st_name)
+
+	# 4. Verify Table integration: 8-Ball/9-Ball stay standard; Solo persists visuals on Save/Continue & RETRY RACK
+	var table = TableScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+	var hud = table.get_node("HUDLayer/HUD")
+
+	for comp_mode in [Table.GameMode.EIGHT_BALL, Table.GameMode.NINE_BALL]:
+		table.start_mode(comp_mode)
+		if not table.current_solo_ball_visuals.is_empty():
+			failures.append("Ball styles mode guard: competitive mode %d must keep standard balls." % comp_mode)
+
+	table.start_mode(Table.GameMode.SOLO_CLEAR, "cosmic_ring")
+	var custom_theme: Dictionary = BallStyleCatalog.generate_solo_theme(table.balls, table.table_bounds, true, "", 0, 2, BallStyleCatalog.STYLE_RINGS)
+	table.apply_solo_ball_visuals(custom_theme)
+	var saved_sig: String = String(table.current_solo_ball_visuals.get("signature", ""))
+
+	var vis_save: String = "user://test_m6_ball_visuals.json"
+	GameStateStore.save_game(table, 1, vis_save)
+	var table2 = TableScene.instantiate()
+	tree.root.add_child(table2)
+	table2.restore_saved_game(GameStateStore.load_game(vis_save))
+	if String(table2.current_solo_ball_visuals.get("signature", "")) != saved_sig:
+		failures.append("Ball visuals Continue: expected restored signature '%s', got '%s'." % [saved_sig, String(table2.current_solo_ball_visuals.get("signature", ""))])
+	GameStateStore.clear_saved_game(vis_save)
+	tree.root.remove_child(table2)
+	table2.free()
+
+	# RETRY RACK preserves exact Solo layout AND ball theme
+	var fail_out := BaseRuleset.ShotOutcome.new()
+	fail_out.match_over = true
+	fail_out.winner = BaseRuleset.PlayerId.PLAYER_2
+	fail_out.message = "OUT OF TURNS!"
+	table.ruleset.winner = BaseRuleset.PlayerId.PLAYER_2
+	table.ruleset.turn_state = BaseRuleset.TurnState.MATCH_OVER
+	hud._on_table_rules_updated(fail_out)
+	hud._on_result_action_pressed()
+	if table.current_solo_layout_id != "cosmic_ring" or String(table.current_solo_ball_visuals.get("signature", "")) != saved_sig:
+		failures.append("Solo RETRY RACK: expected preserved layout & ball theme signature '%s', got '%s'/'%s'." % [
+			saved_sig, table.current_solo_layout_id, String(table.current_solo_ball_visuals.get("signature", ""))
+		])
 
 	tree.root.remove_child(table)
 	table.free()

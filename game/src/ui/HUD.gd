@@ -434,11 +434,11 @@ func _on_result_action_pressed() -> void:
 			and _table.ruleset.winner != BaseRuleset.PlayerId.PLAYER_1
 		)
 		if failed_solo:
-			# Replay the exact rack/setup that was just failed
-			_table.start_mode(Table.GameMode.SOLO_CLEAR, _table.current_solo_layout_id)
+			# Replay the exact rack/setup and ball color/style theme that was just failed
+			_table.start_mode(Table.GameMode.SOLO_CLEAR, _table.current_solo_layout_id, true)
 		else:
-			# Fresh random rack or symmetrical setup (never repeating back-to-back)
-			_table.start_mode(Table.GameMode.SOLO_CLEAR, "")
+			# Fresh random rack or symmetrical setup with fresh ball style variety
+			_table.start_mode(Table.GameMode.SOLO_CLEAR, "", false)
 	else:
 		_table.start_mode(_table.game_mode)
 	_sync_mode_buttons()

@@ -93,6 +93,7 @@ static func save_game(table: Table, shots_taken: int = 0, save_path: String = SA
 		"game_mode": table.game_mode,
 		"vs_ai": table.vs_ai,
 		"solo_layout_id": table.current_solo_layout_id,
+		"solo_ball_visuals": table.current_solo_ball_visuals.duplicate(true),
 		"aim_angle": table.aim_angle,
 		"is_ball_in_hand": table.is_ball_in_hand,
 		"shots_taken": shots_taken,
