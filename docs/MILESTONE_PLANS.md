@@ -1,4 +1,4 @@
-# Oracle Pool — Upcoming Milestone Plans (Milestones 6–9)
+# Oracle Pool — Upcoming Milestone Plans (Milestones 6–11)
 
 > **MANDATORY GATE — PLANNING REQUIRED BEFORE IMPLEMENTATION**
 >
@@ -117,4 +117,53 @@ Unify the in-game visual presentation with the neon cosmic identity of `Neon Ora
 ### Planned Verification Gates
 - Visual screenshot verification of every table theme, cue style, and HUD ball tray at 16:9 and 20:9 portrait resolutions.
 - Unit tests for theme/cosmetic persistence, HUD safe-area compliance with the ball tray, and callout trigger logic.
+- Full `tools/run_gates.ps1` pass.
+
+---
+
+## Milestone 10: Grounded Table Physics, Spin Settling & Real Impact Dynamics
+
+**Status:** `[ ] Ready for Implementation — Full-Scale Plan Approved`  
+**Full-Scale Blueprint:** [`docs/MILESTONE_10_PHYSICS_REALISM.md`](MILESTONE_10_PHYSICS_REALISM.md)
+
+### Objective
+Eliminate the "floaty" table travel and lingering spin feel by upgrading Oracle Pool’s 480Hz solver and `TrajectoryPredictor` in lockstep — combining grounded cloth/cushion tuning (Phase 1) with 3D cushion-nose roll interaction, realistic ball-to-ball friction/throw (CIT & SIT), and cue-strike energy coupling (Phase 2).
+
+### Approved Scope Summary
+- **Grounded Cloth & Spin Settling:** Raise `MU_ROLLING` (`0.015 → 0.028`) with a smooth low-speed cloth-nap settling ramp (`< 0.18 m/s`), raise `MU_SPINNER` (`0.044 → 0.12`) with stationary spin-down boost (`1.75×`), tighten sleep thresholds (`0.006 m/s`, `0.15 rad/s`), and recalibrate shot power tiers (`8.5 m/s` Tier 3 default, `4.6 m/s` preview).
+- **Speed-Dependent Cushions & 3D Nose Roll:** Viscoelastic rail restitution (`0.80` soft → `0.68` hard) plus simplified Mathavan cushion-nose height (`0.27 R` above equator) so rail hits properly reverse/damp stale roll instead of skating sideways; close the pocket-facing/obstacle rail friction parity gap in `TrajectoryPredictor.gd`.
+- **Realistic Ball-to-Ball Throw & Spin Transfer:** Clamped Coulomb tangential friction (`MU_BB = 0.05`) at ball-ball contact for authentic CIT/SIT throw, object-ball spin transfer, and cue-ball spin damping — mirrored bit-for-bit in `TrajectoryPredictor.gd`.
+- **Cue-Strike Energy Coupling:** Mild rotational-inertia velocity coupling on off-center tip hits without adding squirt or miscues.
+
+### Planning Decisions Resolved
+- [x] **Ball Scale:** Keep `BALL_RADIUS = 0.061 m` for mobile readability; compensate in friction/spin constants.
+- [x] **Throw Realism:** Enable realistic subtle CIT/SIT throw (`MU_BB = 0.05`), reflected accurately in the Oracle Sight line.
+- [x] **Cue Accessibility:** Keep aiming free of squirt and random miscues.
+
+### Planned Verification Gates
+- Unit tests for stationary spin-down time, 3D rail roll reversal, ball-to-ball throw/spin transfer, `<= 0.1 mm` predictor parity, `< 1.5 ms` local / `< 3.0 ms` CI perf budget, and 100-run determinism.
+- Full `tools/run_gates.ps1` pass.
+
+---
+
+## Milestone 11: Visual Grounding & Familiar Ball Roll Cadence
+
+**Status:** `[ ] Ready for Implementation — Full-Scale Plan Approved`  
+**Full-Scale Blueprint:** [`docs/MILESTONE_11_VISUAL_GROUNDING.md`](MILESTONE_11_VISUAL_GROUNDING.md)
+
+### Objective
+Anchor the 2.5D balls visually onto the felt and make rolling motion look immediately familiar to real pool players — with zero impact on deterministic physics or `TrajectoryPredictor` performance.
+
+### Approved Scope Summary
+- **Familiar Visual Roll Cadence:** Apply a visual-only `VISUAL_ROLL_SCALE = 1.75` inside `BilliardsPhysics._integrate_orientation()` (compensating for the 2.13× arcade ball radius without touching physical `angular_velocity` or `TrajectoryPredictor`).
+- **Grounded Contact Shadows:** Upgrade `Ball.gd._draw()` to a radius-proportional 3-layer shadow with a tight dark contact ambient-occlusion core directly beneath the ball.
+- **Subtle Procedural Felt Grain & Lamp Vignette:** Cache a deterministic tileable worsted-wool felt texture and gentle overhead lamp vignette inside `Table.gd._draw()` to give the eye a crisp stationary surface reference frame.
+
+### Planning Decisions Resolved
+- [x] **Visual Roll Speed:** Maximize visual familiarity via `VISUAL_ROLL_SCALE = 1.75` (tunable `1.65–1.85` during 60fps check) while keeping physics strictly unchanged.
+- [x] **Physics Isolation:** Zero changes to `BallState.velocity` / `angular_velocity` or lookahead math.
+
+### Planned Verification Gates
+- Physics invariance & determinism check (`test_physics_determinism.gd`, `test_trajectory_predictor.gd`).
+- Visual screenshot verification at 16:9 (`1080×1920`) and 20:9 (`1080×2400`) + 60fps motion check.
 - Full `tools/run_gates.ps1` pass.
