@@ -271,6 +271,14 @@ focus_mode = 0
 theme_override_font_sizes/font_size = 40
 text = "NEXT STAGE"
 
+[node name="ResultStartScreenButton" type="Button" parent="ResultBanner/ResultVBox"]
+custom_minimum_size = Vector2(658, 76)
+layout_mode = 2
+size_flags_horizontal = 4
+focus_mode = 0
+theme_override_font_sizes/font_size = 36
+text = "START SCREEN"
+
 [node name="SkillShopPanel" type="PanelContainer" parent="."]
 visible = false
 layout_mode = 1

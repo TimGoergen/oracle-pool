@@ -607,6 +607,8 @@ func _test_hud_split_right_lane_and_start_screen(failures: Array[String]) -> voi
 		failures.append("SkillBar visibility: must be hidden in 2P Local.")
 	if hud.power_plunger.position != pp_pos_1p:
 		failures.append("Muscle memory: PowerPlunger position must remain fixed in bottom half during 2P Local.")
+	if hud.result_start_screen_button == null or hud.result_start_screen_button.text != "START SCREEN":
+		failures.append("ResultBanner: expected ResultStartScreenButton ('START SCREEN') to be present.")
 
 	# StartScreen 3-row BottomThird + SkillsButton + Settings Reset Progression
 	if start.skills_button == null or start.skill_shop_panel == null:

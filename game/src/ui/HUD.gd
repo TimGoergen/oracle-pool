@@ -7,6 +7,7 @@ extends Control
 ## UpgradeData hot-swapping without resetting Table state.
 
 const DEFAULT_UPGRADE_TREE := preload("res://src/data/upgrades/UpgradeTree.tres")
+const START_SCREEN_SCENE_PATH: String = "res://src/ui/StartScreen.tscn"
 const DEFAULT_TOP_SAFE_INSET_PX: float = 132.0
 const DEFAULT_BOTTOM_SAFE_INSET_PX: float = 96.0
 const TOP_HEADER_BASE_HEIGHT_PX: float = 228.0
@@ -46,6 +47,7 @@ var _last_receipt: Dictionary = {}
 @onready var reward_breakdown_box: VBoxContainer = $ResultBanner/ResultVBox/RewardBreakdownBox
 @onready var result_skills_button: Button = $ResultBanner/ResultVBox/ResultButtonRow/ResultSkillsButton
 @onready var result_action_button: Button = $ResultBanner/ResultVBox/ResultButtonRow/ResultActionButton
+@onready var result_start_screen_button: Button = $ResultBanner/ResultVBox/ResultStartScreenButton
 
 
 func _ready() -> void:
@@ -255,6 +257,8 @@ func _wire_controls() -> void:
 	if result_skills_button != null:
 		result_skills_button.pressed.connect(_on_result_skills_pressed)
 	result_action_button.pressed.connect(_on_result_action_pressed)
+	if result_start_screen_button != null:
+		result_start_screen_button.pressed.connect(_on_result_start_screen_pressed)
 
 
 func _apply_upgrade_data() -> void:
@@ -493,6 +497,18 @@ func _on_result_skills_pressed() -> void:
 	skill_shop_panel.open_panel(_table.progression, true)
 
 
+func _on_result_start_screen_pressed() -> void:
+	result_banner.visible = false
+	_last_receipt = {}
+	if skill_shop_panel != null:
+		skill_shop_panel.close_panel()
+	if DisplayServer.get_name() != "headless":
+		GameStateStore.clear_saved_game()
+	GameStateStore.clear_pending_launch()
+	if get_tree() != null:
+		get_tree().change_scene_to_file(START_SCREEN_SCENE_PATH)
+
+
 func _on_skill_shop_progression_changed(updated_prog: Dictionary, did_purchase: bool) -> void:
 	if _table == null:
 		return
@@ -562,6 +578,17 @@ func _refresh_result_skills_button() -> void:
 		result_action_button.add_theme_stylebox_override("normal", act_st)
 		result_action_button.add_theme_stylebox_override("hover", act_st)
 		result_action_button.add_theme_color_override("font_color", Color(0.96, 1.0, 0.98))
+
+	if result_start_screen_button != null:
+		var menu_st := StyleBoxFlat.new()
+		menu_st.bg_color = Color(0.06, 0.10, 0.14, 0.92)
+		menu_st.border_color = Color(0.42, 0.60, 0.64, 0.72)
+		menu_st.set_border_width_all(2)
+		menu_st.set_corner_radius_all(12)
+		menu_st.set_content_margin_all(10)
+		result_start_screen_button.add_theme_stylebox_override("normal", menu_st)
+		result_start_screen_button.add_theme_stylebox_override("hover", menu_st)
+		result_start_screen_button.add_theme_color_override("font_color", Color(0.84, 0.92, 0.94))
 
 
 func _populate_reward_breakdown(receipt: Dictionary) -> void:
