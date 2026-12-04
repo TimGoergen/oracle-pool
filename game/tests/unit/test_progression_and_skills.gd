@@ -345,6 +345,12 @@ func _test_economy_modes_solo_scaled_2p_and_sandbox(failures: Array[String]) -> 
 	if int(sb_rec["earned_total"]) != 0:
 		failures.append("Sandbox payout: tainted rack must pay 0 CR on completion.")
 
+	# Sandbox credit grant adds CR for testing & taints active rack
+	var bal_before: int = int(table.progression.get("credits", 0))
+	var bal_after: int = table.grant_credits_for_sandbox(1000)
+	if bal_after != bal_before + 1000 or not table.progression_session.sandbox_tainted:
+		failures.append("Sandbox credit grant: expected balance +1000 and sandbox_tainted=true.")
+
 	# 5. Legacy Arcade save (game_mode=3) is rejected cleanly by has_saved_game() and restore_saved_game()
 	var legacy_save: String = "user://test_m6_legacy_arcade.json"
 	var lf := FileAccess.open(legacy_save, FileAccess.WRITE)

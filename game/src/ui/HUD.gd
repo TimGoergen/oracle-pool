@@ -251,6 +251,7 @@ func _wire_controls() -> void:
 	settings_panel.forfeit_requested.connect(_on_settings_forfeit_requested)
 	settings_panel.volume_changed.connect(_on_settings_volume_changed)
 	sandbox_panel.fill_charge_requested.connect(_on_sandbox_fill_charge_requested)
+	sandbox_panel.grant_credits_requested.connect(_on_sandbox_grant_credits_requested)
 	if skill_bar != null:
 		skill_bar.skill_activated.connect(_on_skill_bar_activated)
 	if skill_shop_panel != null:
@@ -474,6 +475,13 @@ func _on_skill_bar_activated(skill_id: String) -> void:
 func _on_sandbox_fill_charge_requested() -> void:
 	if _table != null:
 		_table.fill_charge_for_sandbox()
+		sandbox_panel.set_status_feedback("Oracle Charge filled to 150/150!")
+
+
+func _on_sandbox_grant_credits_requested(amount: int) -> void:
+	if _table != null:
+		var new_bal: int = _table.grant_credits_for_sandbox(amount)
+		sandbox_panel.set_status_feedback("Granted +%d CR · Balance: ✦ %d CR" % [amount, new_bal])
 
 
 func _on_settings_skills_requested() -> void:

@@ -249,6 +249,23 @@ func fill_charge_for_sandbox() -> void:
 	skills_state_changed.emit()
 
 
+func grant_credits_for_sandbox(amount: int = 1000) -> int:
+	var grant: int = maxi(0, amount)
+	if grant <= 0:
+		return int(progression.get("credits", 0))
+	progression["credits"] = int(progression.get("credits", 0)) + grant
+	progression = ProgressionManager.sanitize_progression(progression)
+	if progression_session != null:
+		progression_session.mark_sandbox_tainted()
+	if DisplayServer.get_name() != "headless":
+		GameStateStore.save_progression(progression)
+	if sound_fx != null:
+		sound_fx.play_upgrade_chime()
+	_auto_save_game()
+	skills_state_changed.emit()
+	return int(progression.get("credits", 0))
+
+
 func restore_saved_game(data: Dictionary) -> bool:
 	if data.is_empty() or not data.has("balls") or not data.has("game_mode"):
 		return false

@@ -32,25 +32,25 @@ Use this document as a hands-on testing checklist and exact numeric reference fo
 - [x] **Cleared Rack Result Screen:** Clearing all balls shows **`NEW RACK`** (which rolls a fresh non-repeating layout and ball theme) alongside **`SKILLS`** and **`START SCREEN`**.
 
 ### 3. Right-Lane Ergonomics & Plunger Haptics
-- [ ] **Table-Aligned Right Lane:** Verify `SkillBar` (top ~35%), the `40 px` gap, and `PowerPlunger` (bottom ~65%) stay strictly aligned with the table's outer top and bottom edges.
-- [ ] **Skill Icon Margins:** Verify comfortable vertical margins above the top skill icon and below the bottom skill icon inside `SkillBar`.
-- [ ] **Clean Plunger:** Confirm there is no `"PULL"` text label on `PowerPlunger`.
-- [ ] **Detent-Only Haptics:** Drag `PowerPlunger` slowly across its full range — haptic ticks should fire **only** at **`0%`, `25%`, `50%`, `75%`, and `100%`** (silent between detents).
-- [ ] **2P Local Muscle Memory:** Launch a 2P Local 8-Ball or 9-Ball game and verify `SkillBar` hides while `PowerPlunger` stays locked in the exact same lower position.
+- [x] **Table-Aligned Right Lane:** Verify `SkillBar` (top ~35%), the `40 px` gap, and `PowerPlunger` (bottom ~65%) stay strictly aligned with the table's outer top and bottom edges.
+- [x] **Skill Icon Margins:** Verify comfortable vertical margins above the top skill icon and below the bottom skill icon inside `SkillBar`.
+- [x] **Clean Plunger:** Confirm there is no `"PULL"` text label on `PowerPlunger`.
+- [x] **Detent-Only Haptics:** Drag `PowerPlunger` slowly across its full range — haptic ticks should fire **only** at **`0%`, `25%`, `50%`, `75%`, and `100%`** (silent between detents).
+- [x] **2P Local Muscle Memory:** Launch a 2P Local 8-Ball or 9-Ball game and verify `SkillBar` hides while `PowerPlunger` stays locked in the exact same lower position.
 
 ### 4. Credit Economy, Bank-Shot Filter & Oracle Charge
-- [ ] **Credit Pacing:** Play a couple full Solo racks and 1P 8-Ball/9-Ball matches vs. AI — verify a strong game earns roughly **25–60 CR** (so the first `150 CR` skill takes ~3–5 good games rather than 1).
-- [ ] **Bank-Shot Exclusions:**
+- [x] **Credit Pacing:** Play a couple full Solo racks and 1P 8-Ball/9-Ball matches vs. AI — verify a strong game earns roughly **25–60 CR** (so the first `150 CR` skill takes ~3–5 good games rather than 1).
+- [x] **Bank-Shot Exclusions:**
   - A ball rattling off a pocket corner/jaw into that pocket must **not** count as a Bank Shot.
   - A rail-runner skimming along a cushion into a pocket bordering that same rail must **not** count as a Bank Shot.
   - A true cross-table bank off a non-adjacent rail into a pocket **must** award `+5 CR` and `+15 Charge`.
-- [ ] **Oracle Charge (`0..150`):** Confirm Charge fills briskly over ~3–5 good shots, resets to `0` at the start of every rack, and earns **`0` Charge** on shots where a 1-shot active skill was used.
-- [ ] **Sandbox Credit Lockout:** Toggle **Settings → Toy Sandbox** on:
+- [x] **Oracle Charge (`0..150`):** Confirm Charge fills briskly over ~3–5 good shots, resets to `0` at the start of every rack, and earns **`0` Charge** on shots where a 1-shot active skill was used.
+- [x] **Sandbox Credit Lockout:** Toggle **Settings → Toy Sandbox** on:
   - Top-right HUD switches from `✦ CR` to amber **`SANDBOX`**.
   - Finishing the rack pays **`0 CR`** (`Sandbox Active — No Credits`), even if you tap *Reset Standard* or Continue the saved match later.
 
 ### 5. Skill Shop & All 7 Active Skills
-> **Quick Testing Tip:** After unlocking any skill, use **Settings → Toy Sandbox → Fill Oracle Charge (150)** to test Rank effects and skill stacking immediately without grinding.
+> **Quick Testing Tip:** Use **Settings → Toy Sandbox → `+1,000 Credits`** to fund unlocks/upgrades immediately and **`Fill Charge (150)`** to test Rank effects and skill stacking without grinding.
 
 - [ ] **Shop Access & 2-Tap Confirm:** Open **SKILLS** from Start Screen, Result Banner, and in-game Settings. Confirm:
   - Rank 1 unlock costs step up by `+50 CR` per unlocked skill (`150 → 200 → 250 → 300 → 350 → 400 → 450 CR`).

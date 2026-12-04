@@ -7,13 +7,17 @@ extends PanelContainer
 
 signal closed
 signal fill_charge_requested
+signal grant_credits_requested(amount: int)
 
 const BOUNCE_CHOICES: Array[int] = [0, 1, 2, 3, 5, -1] # -1 = Unlimited
+const SANDBOX_CREDIT_GRANT: int = 1000
+const DEFAULT_NOTICE_TEXT: String = "Sandbox pauses Credit rewards for the active rack."
 
 var _upgrade_data: UpgradeData = null
 var _bounce_idx: int = 2
 var _syncing_ui: bool = false
 
+var _notice_label: Label
 var _length_slider: HSlider
 var _length_val_label: Label
 var _bounce_val_label: Label
@@ -39,7 +43,16 @@ func bind_upgrade_data(data: UpgradeData) -> void:
 func open_panel() -> void:
 	if _upgrade_data != null:
 		sync_from_upgrade_data()
+	if _notice_label != null:
+		_notice_label.text = DEFAULT_NOTICE_TEXT
+		_notice_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.34))
 	visible = true
+
+
+func set_status_feedback(msg: String) -> void:
+	if _notice_label != null and msg != "":
+		_notice_label.text = msg
+		_notice_label.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
 
 
 func close_panel() -> void:
@@ -85,13 +98,13 @@ func _build_ui() -> void:
 	title.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
 	vbox.add_child(title)
 
-	var notice := Label.new()
-	notice.text = "Sandbox pauses Credit rewards for the active rack."
-	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	notice.add_theme_font_size_override("font_size", 30)
-	notice.add_theme_color_override("font_color", Color(1.0, 0.78, 0.34))
-	vbox.add_child(notice)
+	_notice_label = Label.new()
+	_notice_label.text = DEFAULT_NOTICE_TEXT
+	_notice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice_label.add_theme_font_size_override("font_size", 30)
+	_notice_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.34))
+	vbox.add_child(_notice_label)
 
 	# 1. Foresight Line Length
 	var len_row := _make_slider_row("Foresight Line Length", 0.5, 4.5, 0.1, 2.2)
@@ -151,12 +164,16 @@ func _build_ui() -> void:
 	_snap_toggle.toggled.connect(func(_v: bool) -> void: _on_any_control_changed(0.0))
 	vbox.add_child(_snap_toggle)
 
-	# 5b. Fill Oracle Charge for free skill testing
+	# 5b. Quick Sandbox Skill Testing Controls (Fill Charge + Grant Credits)
+	var test_row := HBoxContainer.new()
+	test_row.add_theme_constant_override("separation", 16)
+
 	var fill_btn := Button.new()
-	fill_btn.text = "Fill Oracle Charge (150)"
+	fill_btn.text = "Fill Charge (150)"
+	fill_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fill_btn.custom_minimum_size = Vector2(0, 74)
 	fill_btn.focus_mode = Control.FOCUS_NONE
-	fill_btn.add_theme_font_size_override("font_size", 36)
+	fill_btn.add_theme_font_size_override("font_size", 34)
 	var fill_style := StyleBoxFlat.new()
 	fill_style.bg_color = Color(0.10, 0.32, 0.30, 0.95)
 	fill_style.border_color = Color(0.31, 0.94, 0.78, 0.92)
@@ -165,7 +182,25 @@ func _build_ui() -> void:
 	fill_btn.add_theme_stylebox_override("normal", fill_style)
 	fill_btn.add_theme_stylebox_override("hover", fill_style)
 	fill_btn.pressed.connect(func() -> void: fill_charge_requested.emit())
-	vbox.add_child(fill_btn)
+	test_row.add_child(fill_btn)
+
+	var grant_btn := Button.new()
+	grant_btn.text = "+1,000 Credits"
+	grant_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grant_btn.custom_minimum_size = Vector2(0, 74)
+	grant_btn.focus_mode = Control.FOCUS_NONE
+	grant_btn.add_theme_font_size_override("font_size", 34)
+	var grant_style := StyleBoxFlat.new()
+	grant_style.bg_color = Color(0.28, 0.22, 0.08, 0.95)
+	grant_style.border_color = Color(1.0, 0.84, 0.30, 0.95)
+	grant_style.set_border_width_all(2)
+	grant_style.set_corner_radius_all(10)
+	grant_btn.add_theme_stylebox_override("normal", grant_style)
+	grant_btn.add_theme_stylebox_override("hover", grant_style)
+	grant_btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.74))
+	grant_btn.pressed.connect(func() -> void: grant_credits_requested.emit(SANDBOX_CREDIT_GRANT))
+	test_row.add_child(grant_btn)
+	vbox.add_child(test_row)
 
 	# 6. Action buttons
 	var btn_row := HBoxContainer.new()
