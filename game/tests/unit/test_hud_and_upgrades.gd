@@ -416,9 +416,32 @@ func _test_start_screen_and_save_restore(failures: Array[String]) -> void:
 	start._on_settings_button_pressed()
 	if not start.settings_panel.visible or not start.settings_panel.start_screen_mode:
 		failures.append("StartScreen: pressing SettingsButton must open SettingsPanel in start_screen_mode.")
+	if start.settings_panel._forfeit_btn.visible:
+		failures.append("StartScreen: Forfeit button must stay hidden in start_screen_mode.")
 	start.settings_panel.close_panel()
 	if start.settings_panel.visible or start.settings_button.button_pressed:
 		failures.append("StartScreen: closing SettingsPanel must hide it and untoggle SettingsButton.")
+
+	# Settings dialog in active-game mode: Forfeit button visible + 2-tap confirmation emits forfeit_requested
+	if not hud.settings_panel.forfeit_requested.is_connected(hud._on_settings_forfeit_requested):
+		failures.append("HUD: settings_panel.forfeit_requested must be wired to _on_settings_forfeit_requested.")
+	var sp_test := SettingsPanel.new()
+	tree.root.add_child(sp_test)
+	var forfeit_count := [0]
+	sp_test.forfeit_requested.connect(func() -> void: forfeit_count[0] += 1)
+	sp_test.open_panel(Table.GameMode.SOLO_CLEAR, true, 1.0, false)
+	if not sp_test._forfeit_btn.visible:
+		failures.append("SettingsPanel: Forfeit button must be visible during an active game.")
+	if sp_test._forfeit_confirm_box.visible:
+		failures.append("SettingsPanel: Forfeit confirmation box must start hidden.")
+	sp_test._on_forfeit_clicked()
+	if not sp_test._forfeit_confirm_box.visible or forfeit_count[0] != 0:
+		failures.append("SettingsPanel: clicking Forfeit must reveal confirmation box before emitting forfeit_requested.")
+	sp_test._on_forfeit_confirmed()
+	if forfeit_count[0] != 1 or sp_test.visible:
+		failures.append("SettingsPanel: confirming Forfeit must emit forfeit_requested and close SettingsPanel.")
+	tree.root.remove_child(sp_test)
+	sp_test.free()
 
 	# Save & Continue round-trip
 	var test_save_path: String = "user://test_start_save.json"

@@ -248,6 +248,7 @@ func _wire_controls() -> void:
 	settings_panel.skills_requested.connect(_on_settings_skills_requested)
 	settings_panel.sandbox_requested.connect(_on_settings_sandbox_requested)
 	settings_panel.restart_requested.connect(_on_settings_restart_requested)
+	settings_panel.forfeit_requested.connect(_on_settings_forfeit_requested)
 	settings_panel.volume_changed.connect(_on_settings_volume_changed)
 	sandbox_panel.fill_charge_requested.connect(_on_sandbox_fill_charge_requested)
 	if skill_bar != null:
@@ -745,6 +746,22 @@ func _on_settings_restart_requested(new_mode: int, new_vs_ai: bool) -> void:
 		_refresh_shot_label()
 		_refresh_skill_bar()
 		_refresh_credit_label()
+
+
+func _on_settings_forfeit_requested() -> void:
+	result_banner.visible = false
+	_last_receipt = {}
+	sandbox_panel.close_panel()
+	spin_dialog.close_dialog()
+	if skill_shop_panel != null:
+		skill_shop_panel.close_panel()
+	if _table != null:
+		_table.is_simulating = false
+	if DisplayServer.get_name() != "headless":
+		GameStateStore.clear_saved_game()
+	GameStateStore.clear_pending_launch()
+	if get_tree() != null:
+		get_tree().change_scene_to_file(START_SCREEN_SCENE_PATH)
 
 
 func _on_settings_volume_changed(vol_linear: float, is_muted: bool) -> void:
