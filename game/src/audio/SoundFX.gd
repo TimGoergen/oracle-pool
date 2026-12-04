@@ -7,7 +7,14 @@ extends Node
 ## with zero external audio asset dependencies.
 
 const SAMPLE_RATE: int = 22050
-const POOL_SIZE: int = 6
+const POOL_SIZE: int = 10
+
+const BALL_CLACK_SAMPLES: Array[AudioStreamWAV] = [
+	preload("res://assets/audio/clack_1.wav"),
+	preload("res://assets/audio/clack_2.wav"),
+	preload("res://assets/audio/clack_3.wav"),
+	preload("res://assets/audio/clack_4.wav"),
+]
 
 static var _sample_cache: Dictionary = {} # String -> AudioStreamWAV
 
@@ -17,9 +24,12 @@ var trigger_log: Array[Dictionary] = [] # Audit log for automated verification
 
 var _players: Array[AudioStreamPlayer] = []
 var _next_player_idx: int = 0
+var _last_clack_variant: int = -1
+var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
+	_rng.randomize()
 	_ensure_samples_built()
 	for _i in range(POOL_SIZE):
 		var p := AudioStreamPlayer.new()
@@ -36,7 +46,28 @@ func play_cue_strike(speed_mps: float) -> void:
 func play_ball_collision(speed_mps: float) -> void:
 	var intensity: float = clampf(speed_mps / 8.0, 0.1, 1.0)
 	var haptic_ms: int = int(roundf(lerpf(4.0, 18.0, intensity)))
-	_trigger("ball_clack", lerpf(-20.0, -1.0, intensity), lerpf(0.94, 1.08, intensity), haptic_ms)
+	var variant_idx: int = _pick_clack_variant()
+	var pitch_jitter: float = _rng.randf_range(-0.025, 0.025)
+	var pitch_scale: float = clampf(lerpf(0.95, 1.06, intensity) + pitch_jitter, 0.88, 1.14)
+	_trigger(
+		"ball_clack",
+		lerpf(-18.0, 0.0, intensity),
+		pitch_scale,
+		haptic_ms,
+		BALL_CLACK_SAMPLES[variant_idx],
+		variant_idx
+	)
+
+
+func _pick_clack_variant() -> int:
+	var count: int = BALL_CLACK_SAMPLES.size()
+	if count <= 1:
+		return 0
+	var idx: int = _rng.randi_range(0, count - 1)
+	if idx == _last_clack_variant:
+		idx = (idx + 1 + _rng.randi_range(0, count - 2)) % count
+	_last_clack_variant = idx
+	return idx
 
 
 func play_rail_impact(speed_mps: float) -> void:
@@ -65,15 +96,25 @@ func set_volume_linear(val: float) -> void:
 	volume_linear = clampf(val, 0.0, 1.0)
 
 
-func _trigger(cue_name: String, volume_db: float, pitch_scale: float, haptic_ms: int) -> void:
+func _trigger(
+	cue_name: String,
+	volume_db: float,
+	pitch_scale: float,
+	haptic_ms: int,
+	stream_override: AudioStreamWAV = null,
+	variant_idx: int = -1
+) -> void:
 	_ensure_samples_built()
 	var effective_db: float = volume_db + linear_to_db(maxf(volume_linear, 0.001))
-	trigger_log.append({
+	var entry: Dictionary = {
 		"cue": cue_name,
 		"volume_db": effective_db,
 		"pitch_scale": pitch_scale,
 		"haptic_ms": haptic_ms,
-	})
+	}
+	if variant_idx >= 0:
+		entry["variant"] = variant_idx
+	trigger_log.append(entry)
 	if trigger_log.size() > 64:
 		trigger_log.remove_at(0)
 
@@ -83,10 +124,11 @@ func _trigger(cue_name: String, volume_db: float, pitch_scale: float, haptic_ms:
 	if DisplayServer.get_name() != "headless":
 		if haptic_ms > 0:
 			Input.vibrate_handheld(haptic_ms)
-		if not _players.is_empty() and _sample_cache.has(cue_name):
+		var stream: AudioStreamWAV = stream_override if stream_override != null else _sample_cache.get(cue_name, null)
+		if not _players.is_empty() and stream != null:
 			var player: AudioStreamPlayer = _players[_next_player_idx]
 			_next_player_idx = (_next_player_idx + 1) % _players.size()
-			player.stream = _sample_cache[cue_name]
+			player.stream = stream
 			player.volume_db = effective_db
 			player.pitch_scale = pitch_scale
 			player.play()
@@ -97,11 +139,15 @@ static func get_sample(cue_name: String) -> AudioStreamWAV:
 	return _sample_cache.get(cue_name, null)
 
 
+static func get_ball_clack_samples() -> Array[AudioStreamWAV]:
+	return BALL_CLACK_SAMPLES
+
+
 static func _ensure_samples_built() -> void:
 	if not _sample_cache.is_empty():
 		return
 	_sample_cache["cue_strike"] = _synth_cue_strike()
-	_sample_cache["ball_clack"] = _synth_ball_clack()
+	_sample_cache["ball_clack"] = BALL_CLACK_SAMPLES[0]
 	_sample_cache["rail_thud"] = _synth_rail_thud()
 	_sample_cache["pocket_drop"] = _synth_pocket_drop()
 	_sample_cache["win_chime"] = _synth_win_chime()

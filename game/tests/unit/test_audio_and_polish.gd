@@ -57,6 +57,15 @@ func _test_sound_fx_synthesis_and_proportional_haptics(failures: Array[String]) 
 		if wav == null or wav.data.size() < 200:
 			failures.append("SoundFX: sample '%s' is missing or too short." % cue)
 
+	var clacks: Array[AudioStreamWAV] = SoundFXScript.get_ball_clack_samples()
+	if clacks.size() < 4:
+		failures.append("SoundFX: expected at least 4 ball clack WAV variants, got %d." % clacks.size())
+	else:
+		for idx in range(clacks.size()):
+			var cw: AudioStreamWAV = clacks[idx]
+			if cw == null or cw.data.size() < 4000 or cw.mix_rate != 44100:
+				failures.append("SoundFX: clack variant %d is missing, too short, or unexpected sample rate." % idx)
+
 	var sfx = SoundFXScript.new()
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	tree.root.add_child(sfx)
@@ -90,6 +99,25 @@ func _test_sound_fx_synthesis_and_proportional_haptics(failures: Array[String]) 
 		var hard_rail: Dictionary = sfx.trigger_log[5]
 		if float(hard_rail["volume_db"]) <= float(soft_rail["volume_db"]) or int(hard_rail["haptic_ms"]) <= int(soft_rail["haptic_ms"]):
 			failures.append("SoundFX: hard rail impact must produce louder dB & longer haptics than soft impact.")
+
+	# Verify clack variant selection never repeats back-to-back
+	sfx.trigger_log.clear()
+	sfx.set_volume_linear(1.0)
+	var prev_variant: int = -1
+	var seen_variants: Dictionary = {}
+	for _k in range(16):
+		sfx.play_ball_collision(4.0)
+		var v: int = int(sfx.trigger_log[-1].get("variant", -1))
+		if v < 0 or v >= 4:
+			failures.append("SoundFX: invalid ball clack variant index %d." % v)
+			break
+		if v == prev_variant:
+			failures.append("SoundFX: ball clack repeated variant %d back-to-back." % v)
+			break
+		prev_variant = v
+		seen_variants[v] = true
+	if seen_variants.size() < 2:
+		failures.append("SoundFX: expected ball clack to cycle across multiple variants.")
 
 	# Verify volume scaling attenuates effective_db
 	sfx.trigger_log.clear()
