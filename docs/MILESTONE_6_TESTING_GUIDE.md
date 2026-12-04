@@ -1,7 +1,7 @@
 # Oracle Pool — Milestone 6 Testing & Reference Guide
 
 **Branch:** `feature/milestone-6-progression`  
-**Verified Mobile Build:** `0.0.0.0076` (commit `ed8294a`)
+**Verified Mobile Build:** `0.0.0.0080` (commit `95679f9`)
 
 Use this document as a hands-on testing checklist and exact numeric reference for everything implemented in **Milestone 6** (Progression, Credits, Chargeable Active Skills, Expanded Solo Mode, and Random Ball Colors & Styles).
 
@@ -10,26 +10,26 @@ Use this document as a hands-on testing checklist and exact numeric reference fo
 ## Part 1 — Mobile Testing Checklist
 
 ### 1. Start Screen & 3-Mode Menus
-- [ ] **3-Row Start Screen Dock:** Verify `[CONTINUE]`, `[SKILLS ✦ CR]`, and `[START | Settings]` fit cleanly above the bottom safe-area inset, and that `SKILLS` lights up with a gold border + `●` dot whenever you can afford a purchase.
-- [ ] **Clean 3-Mode Selector:** Tap **START** and confirm the modal shows only **`SOLO | 8-BALL | 9-BALL`** (no Arcade/Adventure option), and shows the `1P (vs AI)` / `2P (Local)` row only for 8-Ball and 9-Ball.
-- [ ] **In-Game Settings:** Open Settings mid-match and confirm the mode selector shows only **`SOLO | 8-BALL | 9-BALL`**.
-- [ ] **Reset Progression** *(test last)*: From **Start Screen → Settings → RESET PROGRESSION**, confirm the inline confirmation dialog wipes Credits, Skills, unlocked Slots, and disables `CONTINUE`.
+- [x] **3-Row Start Screen Dock:** Verify `[CONTINUE]`, `[SKILLS ✦ CR]`, and `[START | Settings]` fit cleanly above the bottom safe-area inset, and that `SKILLS` lights up with a gold border + `●` dot whenever you can afford a purchase.
+- [x] **Clean 3-Mode Selector:** Tap **START** and confirm the modal shows only **`SOLO | 8-BALL | 9-BALL`** (no Arcade/Adventure option), and shows the `1P (vs AI)` / `2P (Local)` row only for 8-Ball and 9-Ball.
+- [x] **In-Game Settings:** Open Settings mid-match and confirm the mode selector shows only **`SOLO | 8-BALL | 9-BALL`**.
+- [x] **Reset Progression** *(test last)*: From **Start Screen → Settings → RESET PROGRESSION**, confirm the inline confirmation dialog wipes Credits, Skills, unlocked Slots, and disables `CONTINUE`.
 
-### 2. Solo Mode: Random Layouts, 3-Life Limit & Ball Variety
-- [ ] **Layout Variety:** Start Solo and play/restart multiple racks to verify you see a mix of the 5 classic racks and 7 symmetrical setups (never repeating back-to-back) and that the layout name displays in the top HUD (e.g., `COSMIC RING — 10 BALLS LEFT`, `7-BALL HEXAGON — BREAK (7 BALLS)`).
-- [ ] **Ball Color & Style Variety:** Check both classic standard racks and custom color/style themes (*Solid, Stripe, Rings, Swirl, Split, Dots*):
+### 2. Solo Mode: Random Layouts, Scaled Lives & Ball Variety
+- [x] **Layout Variety:** Start Solo and play/restart multiple racks to verify you see a mix of the 5 classic racks and 7 symmetrical setups (never repeating back-to-back) and that the layout name displays in the top HUD (e.g., `COSMIC RING — 10 BALLS LEFT`, `7-BALL HEXAGON — BREAK (7 BALLS)`).
+- [x] **Ball Color & Style Variety:** Check both classic standard racks and custom color/style themes (*Solid, Stripe, Rings, Swirl, Split, Dots*):
   - Every custom ball contrasts clearly against the emerald felt and is unmistakably distinct from the ivory cue ball.
   - Symmetrical setups mirror colors and styles left-to-right.
   - No non-standard color ever appears on fewer than 2 balls.
   - 3D rolling spin reads smoothly across *Swirl*, *Rings*, *Split*, and *Dots*.
-- [ ] **8-Ball & 9-Ball Isolation:** Confirm 8-Ball and 9-Ball always use classic standard racks and standard pool balls.
-- [ ] **Scaled Starting Lives (`LIVES: N`):** Confirm Solo starts at **`LIVES: 3`** for `<= 10`-ball layouts, **`LIVES: 4`** for `11–15`-ball racks (e.g., *8-Ball Rack*), and **`LIVES: 5`** for `16+` balls, and that every dry shot (including the Break) or scratch deducts 1 life (color shifts white → gold at `2` → red at `1`).
-- [ ] **Out-of-Lives Result Screen:** At `0` lives, confirm:
+- [x] **8-Ball & 9-Ball Isolation:** Confirm 8-Ball and 9-Ball always use classic standard racks and standard pool balls.
+- [x] **Scaled Starting Lives (`LIVES: N`):** Confirm Solo starts at **`LIVES: 3`** for `<= 10`-ball layouts, **`LIVES: 4`** for `11–15`-ball racks (e.g., *8-Ball Rack*), and **`LIVES: 5`** for `16+` balls, and that every dry shot (including the Break) or scratch deducts 1 life (color shifts white → gold at `2` → red at `1`).
+- [x] **Out-of-Lives Result Screen:** At `0` lives, confirm:
   - Strict **`0 CR`** payout (`Rack Failed — 0 CR`).
   - **`RETRY RACK`** replays the **exact same layout and ball theme**.
   - **`START SCREEN`** returns to the title screen cleanly.
   - **`SKILLS`** opens the Skill Shop.
-- [ ] **Cleared Rack Result Screen:** Clearing all balls shows **`NEW RACK`** (which rolls a fresh non-repeating layout and ball theme) alongside **`SKILLS`** and **`START SCREEN`**.
+- [x] **Cleared Rack Result Screen:** Clearing all balls shows **`NEW RACK`** (which rolls a fresh non-repeating layout and ball theme) alongside **`SKILLS`** and **`START SCREEN`**.
 
 ### 3. Right-Lane Ergonomics & Plunger Haptics
 - [ ] **Table-Aligned Right Lane:** Verify `SkillBar` (top ~35%), the `40 px` gap, and `PowerPlunger` (bottom ~65%) stay strictly aligned with the table's outer top and bottom edges.
