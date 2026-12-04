@@ -759,19 +759,31 @@ func _test_active_skills_table_and_scratch_shield(failures: Array[String]) -> vo
 
 
 func _test_solo_lives_and_second_wind(failures: Array[String]) -> void:
+	# Verify Option B starting lives scaling by ball count (<=10 -> 3, 11-15 -> 4, 16+ -> 5)
+	if (
+		SoloClearRules.get_starting_lives_for_ball_count(6) != 3
+		or SoloClearRules.get_starting_lives_for_ball_count(10) != 3
+		or SoloClearRules.get_starting_lives_for_ball_count(11) != 4
+		or SoloClearRules.get_starting_lives_for_ball_count(15) != 4
+		or SoloClearRules.get_starting_lives_for_ball_count(16) != 5
+		or SoloClearRules.get_starting_lives_for_ball_count(18) != 5
+	):
+		failures.append("SoloClearRules scaled lives: expected 3 (<=10), 4 (11-15), 5 (16+).")
+
 	var sr := SoloClearRules.new()
+	sr.setup_layout("cosmic_ring", "Cosmic Ring", 10, false)
 	var dummy_balls: Array[BallState] = [
 		BallState.new(0, Vector2(0.6, 1.8)),
 		BallState.new(1, Vector2(0.4, 0.7)),
 		BallState.new(2, Vector2(0.8, 0.7)),
 	]
 	if sr.lives_remaining != 3:
-		failures.append("SoloClearRules default: expected 3 lives, got %d." % sr.lives_remaining)
+		failures.append("SoloClearRules 10-ball: expected 3 lives, got %d." % sr.lives_remaining)
 
-	# Shot 1: dry Break (0 pocketed) costs 1 life (3 -> 2)
+	# Shot 1: dry shot (0 pocketed) costs 1 life (3 -> 2)
 	var out1: BaseRuleset.ShotOutcome = sr.evaluate_shot({"pocketed_ids": [], "cue_scratched": false}, dummy_balls)
 	if out1.match_over or sr.lives_remaining != 2:
-		failures.append("SoloClearRules dry break: expected 2 lives left, got %d (over=%s)." % [sr.lives_remaining, str(out1.match_over)])
+		failures.append("SoloClearRules dry shot: expected 2 lives left, got %d (over=%s)." % [sr.lives_remaining, str(out1.match_over)])
 
 	# Shot 2: legal pocket keeps lives at 2
 	dummy_balls[1].is_pocketed = true
@@ -810,34 +822,36 @@ func _test_solo_lives_and_second_wind(failures: Array[String]) -> void:
 	sw_prog["equipped_skills"] = ["second_wind", "oracle_sight"]
 	table.progression = sw_prog
 	table.start_mode(Table.GameMode.SOLO_CLEAR, "eight_ball_rack")
-	if hud.shot_label.text != "LIVES: 3":
-		failures.append("Solo HUD label: expected 'LIVES: 3', got '%s'." % hud.shot_label.text)
+	if hud.shot_label.text != "LIVES: 4":
+		failures.append("Solo HUD label (15-ball rack): expected 'LIVES: 4', got '%s'." % hud.shot_label.text)
 
 	table.progression_session.charge = 120
 	if not table.activate_skill("second_wind"):
 		failures.append("Second Wind R1: failed to activate in Solo with 120 Charge.")
 	var solo_r: SoloClearRules = table.ruleset as SoloClearRules
-	if solo_r.lives_remaining != 4 or table.progression_session.charge != 55 or hud.shot_label.text != "LIVES: 4":
-		failures.append("Second Wind R1 Solo: expected 4 lives & 55 Charge left, got lives=%d charge=%d label='%s'." % [
+	if solo_r.lives_remaining != 5 or table.progression_session.charge != 55 or hud.shot_label.text != "LIVES: 5":
+		failures.append("Second Wind R1 Solo (15-ball): expected 5 lives & 55 Charge left, got lives=%d charge=%d label='%s'." % [
 			solo_r.lives_remaining, table.progression_session.charge, hud.shot_label.text
 		])
 
-	# Save & restore preserves lives_remaining = 4
+	# Save & restore preserves lives_remaining = 5
 	var sw_save: String = "user://test_m6_solo_lives.json"
 	GameStateStore.save_game(table, 2, sw_save)
 	var table2 = TableScene.instantiate()
 	tree.root.add_child(table2)
 	table2.restore_saved_game(GameStateStore.load_game(sw_save))
-	if (table2.ruleset as SoloClearRules).lives_remaining != 4:
-		failures.append("Solo lives persistence: expected restored lives_remaining=4, got %d." % (table2.ruleset as SoloClearRules).lives_remaining)
+	if (table2.ruleset as SoloClearRules).lives_remaining != 5:
+		failures.append("Solo lives persistence: expected restored lives_remaining=5, got %d." % (table2.ruleset as SoloClearRules).lives_remaining)
 	GameStateStore.clear_saved_game(sw_save)
 	tree.root.remove_child(table2)
 	table2.free()
 
-	# Second Wind R3 (+2 lives @ 45 Charge) in Solo (3 -> 5 lives)
+	# Second Wind R3 (+2 lives @ 45 Charge) in 10-ball Solo (starts at 3 -> 5 lives)
 	sw_prog["skill_ranks"]["second_wind"] = 3
 	table.progression = sw_prog
 	table.start_mode(Table.GameMode.SOLO_CLEAR, "cosmic_ring")
+	if hud.shot_label.text != "LIVES: 3":
+		failures.append("Solo HUD label (10-ball Cosmic Ring): expected 'LIVES: 3', got '%s'." % hud.shot_label.text)
 	table.progression_session.charge = 90
 	if not table.activate_skill("second_wind"):
 		failures.append("Second Wind R3: failed to activate in Solo.")

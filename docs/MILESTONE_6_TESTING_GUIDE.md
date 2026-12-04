@@ -23,7 +23,7 @@ Use this document as a hands-on testing checklist and exact numeric reference fo
   - No non-standard color ever appears on fewer than 2 balls.
   - 3D rolling spin reads smoothly across *Swirl*, *Rings*, *Split*, and *Dots*.
 - [ ] **8-Ball & 9-Ball Isolation:** Confirm 8-Ball and 9-Ball always use classic standard racks and standard pool balls.
-- [ ] **3-Life Limit (`LIVES: N`):** Confirm Solo starts at `LIVES: 3` and every dry shot (including the Break) or scratch deducts 1 life (color shifts white → gold at `2` → red at `1`).
+- [ ] **Scaled Starting Lives (`LIVES: N`):** Confirm Solo starts at **`LIVES: 3`** for `<= 10`-ball layouts, **`LIVES: 4`** for `11–15`-ball racks (e.g., *8-Ball Rack*), and **`LIVES: 5`** for `16+` balls, and that every dry shot (including the Break) or scratch deducts 1 life (color shifts white → gold at `2` → red at `1`).
 - [ ] **Out-of-Lives Result Screen:** At `0` lives, confirm:
   - Strict **`0 CR`** payout (`Rack Failed — 0 CR`).
   - **`RETRY RACK`** replays the **exact same layout and ball theme**.
@@ -75,20 +75,22 @@ Use this document as a hands-on testing checklist and exact numeric reference fo
 ## Part 2 — Solo Layouts, Ball Colors & Style Logic Reference
 
 ### 1. Solo Layout Catalog (12 Total)
-| Category | Layout Name | Object Balls (`N`) | Starting Turn State |
-| :--- | :--- | :---: | :--- |
-| **Classic Rack** | 8-Ball Rack | 15 | Break |
-| **Classic Rack** | 10-Ball Rack | 10 | Break |
-| **Classic Rack** | 9-Ball Diamond | 9 | Break |
-| **Classic Rack** | 7-Ball Hexagon | 7 | Break |
-| **Classic Rack** | 6-Ball Sprint | 6 | Break |
-| **Symmetrical Setup** | Cosmic Ring | 10 | Play |
-| **Symmetrical Setup** | Hourglass | 10 | Play |
-| **Symmetrical Setup** | Rail Corridor | 10 | Play |
-| **Symmetrical Setup** | Pocket Guards | 10 | Play |
-| **Symmetrical Setup** | Crosshair | 9 | Play |
-| **Symmetrical Setup** | X-Formation | 9 | Play |
-| **Symmetrical Setup** | Twin Diamonds | 8 | Play |
+| Category | Layout Name | Object Balls (`N`) | Starting Lives | Starting Turn State |
+| :--- | :--- | :---: | :---: | :--- |
+| **Classic Rack** | 8-Ball Rack | 15 | 4 | Break |
+| **Classic Rack** | 10-Ball Rack | 10 | 3 | Break |
+| **Classic Rack** | 9-Ball Diamond | 9 | 3 | Break |
+| **Classic Rack** | 7-Ball Hexagon | 7 | 3 | Break |
+| **Classic Rack** | 6-Ball Sprint | 6 | 3 | Break |
+| **Symmetrical Setup** | Cosmic Ring | 10 | 3 | Play |
+| **Symmetrical Setup** | Hourglass | 10 | 3 | Play |
+| **Symmetrical Setup** | Rail Corridor | 10 | 3 | Play |
+| **Symmetrical Setup** | Pocket Guards | 10 | 3 | Play |
+| **Symmetrical Setup** | Crosshair | 9 | 3 | Play |
+| **Symmetrical Setup** | X-Formation | 9 | 3 | Play |
+| **Symmetrical Setup** | Twin Diamonds | 8 | 3 | Play |
+
+- **Starting lives rule:** `<= 10` balls → **`3` lives** · `11–15` balls → **`4` lives** · `16+` balls → **`5` lives**.
 
 - **First Solo game:** Uniform random across all 12 → **8.33%** each (**41.7%** classic rack / **58.3%** symmetrical setup).
 - **New Rack:** Excludes the layout just played → **9.09%** (1/11) across the remaining 11 (never repeats back-to-back).

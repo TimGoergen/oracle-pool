@@ -9,7 +9,7 @@ const TABLE_SCENE_PATH: String = "res://src/table/Table.tscn"
 const DEFAULT_BOTTOM_SAFE_INSET_PX: float = 96.0
 const MODE_LABELS: Array[String] = ["SOLO", "8-BALL", "9-BALL"]
 const MODE_DESCRIPTIONS: Array[String] = [
-	"Random pool racks & symmetrical setups — 3 misses or scratches ends the rack.",
+	"Random pool racks & symmetrical setups — misses & scratches cost a life.",
 	"Classic solids vs stripes — pocket the 8-ball to win.",
 	"Hit the lowest-numbered ball first to sink the 9-ball.",
 ]

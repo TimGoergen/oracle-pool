@@ -299,7 +299,7 @@ func restore_saved_game(data: Dictionary) -> bool:
 			sr.initial_ball_count = maxi(1, int(rules_dict.get("initial_ball_count", 15)))
 			sr.is_clustered_rack = bool(rules_dict.get("is_clustered_rack", SoloLayoutCatalog.is_clustered_rack(saved_lid)))
 			sr.balls_remaining = int(rules_dict.get("balls_remaining", sr.initial_ball_count))
-			sr.lives_remaining = maxi(0, int(rules_dict.get("lives_remaining", SoloClearRules.DEFAULT_LIVES)))
+			sr.lives_remaining = maxi(0, int(rules_dict.get("lives_remaining", SoloClearRules.get_starting_lives_for_ball_count(sr.initial_ball_count))))
 		elif ruleset is EightBallRules:
 			var er: EightBallRules = ruleset as EightBallRules
 			var groups: Array = rules_dict.get("player_groups", [0, 0]) as Array

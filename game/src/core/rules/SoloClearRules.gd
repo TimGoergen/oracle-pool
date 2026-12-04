@@ -2,9 +2,9 @@ class_name SoloClearRules
 extends BaseRuleset
 
 ## Single-player Solo Clear mode with random pool racks and symmetrical table setups.
-## Starts each rack with 3 lives (misses/scratches). Every shot — including the Break —
-## that fails to pocket an object ball or scratches costs 1 life. Running out of lives
-## ends the rack as a loss.
+## Starting lives scale by layout size (3 lives for <=10 balls, 4 for 11-15, 5 for 16+).
+## Every shot — including the Break — that fails to pocket an object ball or scratches
+## costs 1 life. Running out of lives ends the rack as a loss.
 
 const DEFAULT_LIVES: int = 3
 
@@ -13,7 +13,15 @@ var layout_name: String = "8-Ball Rack"
 var initial_ball_count: int = 15
 var is_clustered_rack: bool = true
 var balls_remaining: int = 15
-var lives_remaining: int = DEFAULT_LIVES
+var lives_remaining: int = 4
+
+
+static func get_starting_lives_for_ball_count(ball_count: int) -> int:
+	if ball_count >= 16:
+		return 5
+	if ball_count >= 11:
+		return 4
+	return DEFAULT_LIVES
 
 
 func get_mode_name() -> String:
@@ -33,7 +41,7 @@ func reset_match() -> void:
 	turn_state = TurnState.BREAK if is_clustered_rack else TurnState.PLAY
 	current_player = PlayerId.PLAYER_1
 	balls_remaining = initial_ball_count
-	lives_remaining = DEFAULT_LIVES
+	lives_remaining = get_starting_lives_for_ball_count(initial_ball_count)
 
 
 func add_lives(amount: int) -> void:
