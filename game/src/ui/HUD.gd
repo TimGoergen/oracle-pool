@@ -331,16 +331,10 @@ func _format_turn_context() -> String:
 	var r: BaseRuleset = _table.ruleset
 	if r is SoloClearRules:
 		var sr: SoloClearRules = r as SoloClearRules
+		var lname: String = sr.get_mode_name().to_upper()
 		if sr.turn_state == BaseRuleset.TurnState.BREAK:
-			return "SOLO CLEAR — BREAK (%d BALLS)" % sr.balls_remaining
-		return "SOLO CLEAR — %d BALL%s LEFT" % [sr.balls_remaining, "" if sr.balls_remaining == 1 else "S"]
-
-	if r is ArcadeRules:
-		var ar: ArcadeRules = r as ArcadeRules
-		if ar.stage_data != null and ar.stage_data.stage_type == StageData.StageType.RIVAL_DUEL:
-			var who: String = "YOUR TURN" if ar.current_player == 0 else "RIVAL AI'S TURN"
-			return "%s — %s" % [ar.get_mode_name().to_upper(), who]
-		return "%s — %d SHOTS LEFT" % [ar.get_mode_name().to_upper(), ar.shots_remaining]
+			return "%s — BREAK (%d BALLS)" % [lname, sr.balls_remaining]
+		return "%s — %d BALL%s LEFT" % [lname, sr.balls_remaining, "" if sr.balls_remaining == 1 else "S"]
 
 	var player_name: String = "PLAYER 1" if r.current_player == 0 else ("AI" if _table.vs_ai else "PLAYER 2")
 	if r is EightBallRules:
@@ -414,10 +408,7 @@ func _on_table_rules_updated(outcome: BaseRuleset.ShotOutcome) -> void:
 
 	if outcome != null and outcome.match_over:
 		result_title.text = outcome.message
-		if _table != null and _table.game_mode == Table.GameMode.ARCADE_CAMPAIGN:
-			var ar: ArcadeRules = _table.ruleset as ArcadeRules
-			result_action_button.text = "NEXT STAGE" if (ar != null and ar.stage_cleared) else "RETRY STAGE"
-		elif _table != null and _table.game_mode == Table.GameMode.SOLO_CLEAR and outcome.winner != BaseRuleset.PlayerId.PLAYER_1:
+		if _table != null and _table.game_mode == Table.GameMode.SOLO_CLEAR and outcome.winner != BaseRuleset.PlayerId.PLAYER_1:
 			result_action_button.text = "RETRY RACK"
 		else:
 			result_action_button.text = "NEW RACK"
@@ -437,14 +428,19 @@ func _on_result_action_pressed() -> void:
 		return
 	_shots_taken = 0
 	spin_widget.reset_spin()
-	if _table.game_mode == Table.GameMode.ARCADE_CAMPAIGN:
-		var ar: ArcadeRules = _table.ruleset as ArcadeRules
-		if ar != null and ar.stage_cleared:
-			_table.advance_arcade_stage()
+	if _table.game_mode == Table.GameMode.SOLO_CLEAR:
+		var failed_solo: bool = (
+			_table.ruleset != null
+			and _table.ruleset.winner != BaseRuleset.PlayerId.PLAYER_1
+		)
+		if failed_solo:
+			# Replay the exact rack/setup that was just failed
+			_table.start_mode(Table.GameMode.SOLO_CLEAR, _table.current_solo_layout_id)
 		else:
-			_table.start_mode(Table.GameMode.ARCADE_CAMPAIGN, _table.current_stage_index)
+			# Fresh random rack or symmetrical setup (never repeating back-to-back)
+			_table.start_mode(Table.GameMode.SOLO_CLEAR, "")
 	else:
-		_table.start_mode(_table.game_mode, 0)
+		_table.start_mode(_table.game_mode)
 	_sync_mode_buttons()
 	_refresh_shot_label()
 	_refresh_skill_bar()
@@ -681,10 +677,6 @@ func _refresh_shot_label() -> void:
 		elif sr.lives_remaining == 2:
 			life_col = Color(1.0, 0.84, 0.34)
 		shot_label.add_theme_color_override("font_color", life_col)
-	elif _table != null and _table.ruleset is ArcadeRules:
-		var ar: ArcadeRules = _table.ruleset as ArcadeRules
-		shot_label.text = "LEFT: %d" % ar.shots_remaining
-		shot_label.add_theme_color_override("font_color", Color(0.86, 0.92, 0.90))
 	else:
 		shot_label.text = "SHOTS: %d" % _shots_taken
 		shot_label.add_theme_color_override("font_color", Color(0.86, 0.92, 0.90))
@@ -748,7 +740,7 @@ func _on_settings_restart_requested(new_mode: int, new_vs_ai: bool) -> void:
 	spin_widget.reset_spin()
 	if _table != null:
 		_table.vs_ai = new_vs_ai
-		_table.start_mode(new_mode, 0)
+		_table.start_mode(new_mode)
 		_sync_mode_buttons()
 		_refresh_shot_label()
 		_refresh_skill_bar()

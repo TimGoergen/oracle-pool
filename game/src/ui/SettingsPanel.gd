@@ -12,7 +12,7 @@ signal restart_requested(game_mode: int, vs_ai: bool)
 signal volume_changed(volume_linear: float, muted: bool)
 signal reset_progression_requested
 
-const MODE_LABELS: Array[String] = ["SOLO", "8-BALL", "9-BALL", "ARCADE"]
+const MODE_LABELS: Array[String] = ["SOLO", "8-BALL", "9-BALL"]
 
 var selected_mode: int = 0
 var selected_vs_ai: bool = true
@@ -42,7 +42,7 @@ func _ready() -> void:
 
 func open_panel(mode: int, vs_ai: bool, vol: float = 1.0, muted: bool = false) -> void:
 	_syncing = true
-	selected_mode = mode
+	selected_mode = clampi(mode, 0, MODE_LABELS.size() - 1)
 	selected_vs_ai = vs_ai
 	current_volume = clampf(vol, 0.0, 1.0)
 	is_muted = muted
@@ -255,7 +255,7 @@ func _build_ui() -> void:
 	_reset_confirm_box.add_theme_constant_override("separation", 12)
 	_reset_confirm_box.visible = false
 	var warn_lbl := Label.new()
-	warn_lbl.text = "Reset all Credits, Skills, Slots, Arcade progress, and saved match?"
+	warn_lbl.text = "Reset all Credits, Skills, Slots, and saved match?"
 	warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	warn_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	warn_lbl.add_theme_font_size_override("font_size", 32)

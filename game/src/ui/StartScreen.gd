@@ -7,12 +7,11 @@ extends Control
 
 const TABLE_SCENE_PATH: String = "res://src/table/Table.tscn"
 const DEFAULT_BOTTOM_SAFE_INSET_PX: float = 96.0
-const MODE_LABELS: Array[String] = ["SOLO", "8-BALL", "9-BALL", "ARCADE"]
+const MODE_LABELS: Array[String] = ["SOLO", "8-BALL", "9-BALL"]
 const MODE_DESCRIPTIONS: Array[String] = [
-	"Clear all 15 balls — 3 misses or scratches ends the rack.",
+	"Random pool racks & symmetrical setups — 3 misses or scratches ends the rack.",
 	"Classic solids vs stripes — pocket the 8-ball to win.",
 	"Hit the lowest-numbered ball first to sink the 9-ball.",
-	"Tactical challenges, hazards, and rival duels.",
 ]
 
 var selected_mode: int = 0
@@ -277,9 +276,9 @@ func _build_mode_dialog() -> void:
 	title_row.add_child(close_btn)
 	vbox.add_child(title_row)
 
-	# 2x2 Mode grid
+	# 1x3 Mode selector row
 	var mode_grid := GridContainer.new()
-	mode_grid.columns = 2
+	mode_grid.columns = 3
 	mode_grid.add_theme_constant_override("h_separation", 14)
 	mode_grid.add_theme_constant_override("v_separation", 14)
 	_mode_buttons.clear()
@@ -290,7 +289,7 @@ func _build_mode_dialog() -> void:
 		btn.custom_minimum_size = Vector2(0, 96)
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.toggle_mode = true
-		btn.add_theme_font_size_override("font_size", 42)
+		btn.add_theme_font_size_override("font_size", 40)
 		var mode_idx: int = i
 		btn.pressed.connect(func() -> void: _select_mode(mode_idx))
 		mode_grid.add_child(btn)
@@ -430,7 +429,7 @@ func _on_skills_button_pressed() -> void:
 
 
 func _on_launch_new_round_pressed() -> void:
-	GameStateStore.request_new_game(selected_mode, selected_vs_ai, 0)
+	GameStateStore.request_new_game(selected_mode, selected_vs_ai)
 	get_tree().change_scene_to_file(TABLE_SCENE_PATH)
 
 

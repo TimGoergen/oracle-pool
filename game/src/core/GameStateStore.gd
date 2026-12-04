@@ -17,15 +17,13 @@ const PROGRESSION_PATH: String = "user://progression.json"
 static var pending_action: int = LaunchAction.DEFAULT
 static var pending_mode: int = 0
 static var pending_vs_ai: bool = true
-static var pending_stage_index: int = 0
 static var pending_restored_shots: int = -1
 
 
-static func request_new_game(mode: int, vs_ai: bool, stage_index: int = 0) -> void:
+static func request_new_game(mode: int, vs_ai: bool) -> void:
 	pending_action = LaunchAction.NEW_GAME
-	pending_mode = mode
+	pending_mode = clampi(mode, 0, 2)
 	pending_vs_ai = vs_ai
-	pending_stage_index = stage_index
 	pending_restored_shots = -1
 
 
@@ -42,7 +40,10 @@ static func has_saved_game(save_path: String = SAVE_PATH) -> bool:
 	if not FileAccess.file_exists(save_path):
 		return false
 	var data: Dictionary = load_game(save_path)
-	return not data.is_empty() and data.has("balls") and data.has("game_mode")
+	if data.is_empty() or not data.has("balls") or not data.has("game_mode"):
+		return false
+	var gm: int = int(data.get("game_mode", -1))
+	return gm >= 0 and gm <= 2
 
 
 static func save_game(table: Table, shots_taken: int = 0, save_path: String = SAVE_PATH) -> bool:
@@ -71,6 +72,10 @@ static func save_game(table: Table, shots_taken: int = 0, save_path: String = SA
 
 		if table.ruleset is SoloClearRules:
 			var sr: SoloClearRules = table.ruleset as SoloClearRules
+			rules_dict["layout_id"] = sr.layout_id
+			rules_dict["layout_name"] = sr.layout_name
+			rules_dict["initial_ball_count"] = sr.initial_ball_count
+			rules_dict["is_clustered_rack"] = sr.is_clustered_rack
 			rules_dict["balls_remaining"] = sr.balls_remaining
 			rules_dict["lives_remaining"] = sr.lives_remaining
 		elif table.ruleset is EightBallRules:
@@ -82,16 +87,12 @@ static func save_game(table: Table, shots_taken: int = 0, save_path: String = SA
 			rules_dict["consecutive_fouls"] = [nr.consecutive_fouls[0], nr.consecutive_fouls[1]]
 			rules_dict["push_out_available"] = nr.push_out_available
 			rules_dict["push_out_declared"] = nr.push_out_declared
-		elif table.ruleset is ArcadeRules:
-			var ar: ArcadeRules = table.ruleset as ArcadeRules
-			rules_dict["shots_remaining"] = ar.shots_remaining
-			rules_dict["stage_cleared"] = ar.stage_cleared
 
 	var payload: Dictionary = {
-		"version": 2,
+		"version": 3,
 		"game_mode": table.game_mode,
 		"vs_ai": table.vs_ai,
-		"current_stage_index": table.current_stage_index,
+		"solo_layout_id": table.current_solo_layout_id,
 		"aim_angle": table.aim_angle,
 		"is_ball_in_hand": table.is_ball_in_hand,
 		"shots_taken": shots_taken,

@@ -1,26 +1,38 @@
 class_name SoloClearRules
 extends BaseRuleset
 
-## Single-player Solo Table Clear mode (default play mode).
-## Uses the full 15-ball rack; the player starts with 3 lives (misses/scratches).
-## Every shot — including the Break — that fails to pocket an object ball or
-## scratches costs 1 life. Running out of lives ends the rack as a loss.
+## Single-player Solo Clear mode with random pool racks and symmetrical table setups.
+## Starts each rack with 3 lives (misses/scratches). Every shot — including the Break —
+## that fails to pocket an object ball or scratches costs 1 life. Running out of lives
+## ends the rack as a loss.
 
 const DEFAULT_LIVES: int = 3
 
+var layout_id: String = "eight_ball_rack"
+var layout_name: String = "8-Ball Rack"
+var initial_ball_count: int = 15
+var is_clustered_rack: bool = true
 var balls_remaining: int = 15
 var lives_remaining: int = DEFAULT_LIVES
 
 
 func get_mode_name() -> String:
-	return "Solo Clear"
+	return layout_name if layout_name != "" else "Solo Clear"
+
+
+func setup_layout(p_layout_id: String, p_layout_name: String, p_ball_count: int, p_clustered: bool) -> void:
+	layout_id = p_layout_id
+	layout_name = p_layout_name
+	initial_ball_count = maxi(1, p_ball_count)
+	is_clustered_rack = p_clustered
+	reset_match()
 
 
 func reset_match() -> void:
 	super.reset_match()
-	turn_state = TurnState.BREAK
+	turn_state = TurnState.BREAK if is_clustered_rack else TurnState.PLAY
 	current_player = PlayerId.PLAYER_1
-	balls_remaining = 15
+	balls_remaining = initial_ball_count
 	lives_remaining = DEFAULT_LIVES
 
 
@@ -70,7 +82,7 @@ func evaluate_shot(summary: Dictionary, balls: Array[BallState]) -> ShotOutcome:
 		out.winner = PlayerId.PLAYER_1
 		out.next_player = PlayerId.PLAYER_1
 		out.next_state = TurnState.MATCH_OVER
-		out.message = "TABLE CLEARED IN %d SHOTS!" % shot_count
+		out.message = "%s CLEARED IN %d SHOTS!" % [layout_name.to_upper(), shot_count]
 		return out
 
 	if cue_scratched:

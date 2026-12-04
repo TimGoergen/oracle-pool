@@ -17,13 +17,11 @@ signal skill_feedback_message(message: String)
 signal match_rewards_finalized(receipt: Dictionary)
 
 const BALL_SCENE := preload("res://src/table/Ball.tscn")
-const CAMPAIGN_RESOURCE := preload("res://src/data/stages/campaign_stages.tres")
 
 enum GameMode {
 	SOLO_CLEAR,
 	EIGHT_BALL,
 	NINE_BALL,
-	ARCADE_CAMPAIGN,
 }
 
 const RAIL_FRAME_WIDTH_M: float = 0.228
@@ -61,8 +59,7 @@ var is_simulating: bool = false
 var game_mode: int = GameMode.SOLO_CLEAR
 var vs_ai: bool = true
 var ai_difficulty: int = BilliardAI.Difficulty.INTERMEDIATE
-var current_stage_index: int = 0
-var campaign: StageCampaign = CAMPAIGN_RESOURCE
+var current_solo_layout_id: String = ""
 var ruleset: BaseRuleset = SoloClearRules.new()
 var is_ball_in_hand: bool = false
 var _bih_position_valid: bool = true
@@ -124,66 +121,62 @@ func _ready() -> void:
 	if action == GameStateStore.LaunchAction.CONTINUE_GAME:
 		GameStateStore.clear_pending_launch()
 		if not restore_saved_game(GameStateStore.load_game()):
-			start_mode(game_mode, current_stage_index)
+			start_mode(game_mode)
 	elif action == GameStateStore.LaunchAction.NEW_GAME:
 		vs_ai = GameStateStore.pending_vs_ai
 		var target_mode: int = GameStateStore.pending_mode
-		var target_stage: int = GameStateStore.pending_stage_index
 		GameStateStore.clear_pending_launch()
-		start_mode(target_mode, target_stage)
+		start_mode(target_mode)
 		_auto_save_game()
 	elif balls.is_empty():
-		start_mode(game_mode, current_stage_index)
+		start_mode(game_mode)
 
 	if _hud != null:
 		_hud.bind_table(self)
 	queue_redraw()
 
 
-func start_mode(mode: int, stage_idx: int = 0) -> void:
-	game_mode = mode
-	current_stage_index = stage_idx
+func start_mode(mode: int, forced_solo_layout_id: String = "") -> void:
+	game_mode = clampi(mode, GameMode.SOLO_CLEAR, GameMode.NINE_BALL)
 	obstacles = []
 	_ai_turn_timer = -1.0
 
 	match game_mode:
 		GameMode.SOLO_CLEAR:
-			ruleset = SoloClearRules.new()
-			setup_eight_ball_rack()
+			var lid: String = (
+				forced_solo_layout_id
+				if SoloLayoutCatalog.is_valid_layout(forced_solo_layout_id)
+				else SoloLayoutCatalog.pick_random_layout_id(current_solo_layout_id)
+			)
+			current_solo_layout_id = lid
+			var solo_balls: Array[BallState] = SoloLayoutCatalog.build_ball_states(lid, table_bounds)
+			var sr := SoloClearRules.new()
+			sr.setup_layout(
+				lid,
+				SoloLayoutCatalog.get_layout_name(lid),
+				maxi(1, solo_balls.size() - 1),
+				SoloLayoutCatalog.is_clustered_rack(lid)
+			)
+			ruleset = sr
+			is_ball_in_hand = false
+			load_balls(solo_balls)
 		GameMode.EIGHT_BALL:
+			current_solo_layout_id = ""
 			ruleset = EightBallRules.new()
 			setup_eight_ball_rack()
 		GameMode.NINE_BALL:
+			current_solo_layout_id = ""
 			ruleset = NineBallRules.new()
 			setup_nine_ball_rack()
-		GameMode.ARCADE_CAMPAIGN:
-			var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
-			load_stage(stage)
 
-	var active_stage_id: int = _get_current_stage_id()
+	var initial_obj_count: int = maxi(1, balls.size() - 1)
 	var sb_active: bool = (_hud != null and _hud.upgrade_data != null and _hud.upgrade_data.sandbox_override_enabled)
-	var allow_sw: int = 1 if _does_mode_support_second_wind() else 0
-	progression_session.begin_match(game_mode, vs_ai, active_stage_id, progression, sb_active, allow_sw)
+	progression_session.begin_match(game_mode, vs_ai, initial_obj_count, progression, sb_active)
 	_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 	skills_state_changed.emit()
+	rules_updated.emit(null)
 	aim_at_closest_ball()
 	queue_redraw()
-
-
-func _get_current_stage_id() -> int:
-	if game_mode != GameMode.ARCADE_CAMPAIGN or campaign == null:
-		return 0
-	var stage: StageData = campaign.get_stage(current_stage_index)
-	return stage.stage_id if stage != null else 0
-
-
-func _does_mode_support_second_wind() -> bool:
-	if ruleset is SoloClearRules:
-		return true
-	if ruleset is ArcadeRules:
-		var ar: ArcadeRules = ruleset as ArcadeRules
-		return ar.stage_data != null and ar.stage_data.stage_type != StageData.StageType.RIVAL_DUEL
-	return false
 
 
 func get_effective_pocket_radius() -> float:
@@ -210,12 +203,6 @@ func activate_skill(skill_id: String) -> bool:
 			sr.add_lives(bonus)
 			skill_feedback_message.emit("SECOND WIND! +%d %s (%d LEFT)" % [
 				bonus, "LIFE" if bonus == 1 else "LIVES", sr.lives_remaining
-			])
-		elif ruleset is ArcadeRules:
-			var ar: ArcadeRules = ruleset as ArcadeRules
-			ar.add_shots(bonus)
-			skill_feedback_message.emit("SECOND WIND! +%d %s (%d LEFT)" % [
-				bonus, "SHOT" if bonus == 1 else "SHOTS", ar.shots_remaining
 			])
 	if sound_fx != null:
 		sound_fx.play_skill_activate()
@@ -258,9 +245,13 @@ func restore_saved_game(data: Dictionary) -> bool:
 	if typeof(saved_balls) != TYPE_ARRAY or (saved_balls as Array).is_empty():
 		return false
 
-	game_mode = int(data.get("game_mode", GameMode.SOLO_CLEAR))
+	var saved_mode: int = int(data.get("game_mode", -1))
+	if saved_mode < GameMode.SOLO_CLEAR or saved_mode > GameMode.NINE_BALL:
+		return false
+
+	game_mode = saved_mode
 	vs_ai = bool(data.get("vs_ai", true))
-	current_stage_index = int(data.get("current_stage_index", 0))
+	current_solo_layout_id = String(data.get("solo_layout_id", ""))
 	aim_angle = float(data.get("aim_angle", -PI * 0.5))
 	is_ball_in_hand = bool(data.get("is_ball_in_hand", false))
 	_bih_position_valid = true
@@ -271,17 +262,11 @@ func restore_saved_game(data: Dictionary) -> bool:
 		GameMode.SOLO_CLEAR:
 			ruleset = SoloClearRules.new()
 		GameMode.EIGHT_BALL:
+			current_solo_layout_id = ""
 			ruleset = EightBallRules.new()
 		GameMode.NINE_BALL:
+			current_solo_layout_id = ""
 			ruleset = NineBallRules.new()
-		GameMode.ARCADE_CAMPAIGN:
-			var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
-			var arcade := ArcadeRules.new()
-			arcade.setup_stage(stage)
-			ruleset = arcade
-			if stage != null:
-				obstacles = stage.obstacles.duplicate()
-				ai_difficulty = stage.ai_difficulty
 
 	var rules_dict: Dictionary = data.get("ruleset", {}) as Dictionary
 	if ruleset != null and not rules_dict.is_empty():
@@ -291,7 +276,15 @@ func restore_saved_game(data: Dictionary) -> bool:
 		ruleset.shot_count = int(rules_dict.get("shot_count", 0))
 		if ruleset is SoloClearRules:
 			var sr: SoloClearRules = ruleset as SoloClearRules
-			sr.balls_remaining = int(rules_dict.get("balls_remaining", 15))
+			var saved_lid: String = String(rules_dict.get("layout_id", current_solo_layout_id))
+			if not SoloLayoutCatalog.is_valid_layout(saved_lid):
+				saved_lid = "eight_ball_rack"
+			current_solo_layout_id = saved_lid
+			sr.layout_id = saved_lid
+			sr.layout_name = String(rules_dict.get("layout_name", SoloLayoutCatalog.get_layout_name(saved_lid)))
+			sr.initial_ball_count = maxi(1, int(rules_dict.get("initial_ball_count", 15)))
+			sr.is_clustered_rack = bool(rules_dict.get("is_clustered_rack", SoloLayoutCatalog.is_clustered_rack(saved_lid)))
+			sr.balls_remaining = int(rules_dict.get("balls_remaining", sr.initial_ball_count))
 			sr.lives_remaining = maxi(0, int(rules_dict.get("lives_remaining", SoloClearRules.DEFAULT_LIVES)))
 		elif ruleset is EightBallRules:
 			var er: EightBallRules = ruleset as EightBallRules
@@ -306,10 +299,12 @@ func restore_saved_game(data: Dictionary) -> bool:
 				nr.consecutive_fouls = [int(fouls[0]), int(fouls[1])]
 			nr.push_out_available = bool(rules_dict.get("push_out_available", false))
 			nr.push_out_declared = bool(rules_dict.get("push_out_declared", false))
-		elif ruleset is ArcadeRules:
-			var ar: ArcadeRules = ruleset as ArcadeRules
-			ar.shots_remaining = int(rules_dict.get("shots_remaining", ar.shots_remaining))
-			ar.stage_cleared = bool(rules_dict.get("stage_cleared", false))
+	elif ruleset is SoloClearRules:
+		var sr_def: SoloClearRules = ruleset as SoloClearRules
+		var fallback_lid: String = current_solo_layout_id if SoloLayoutCatalog.is_valid_layout(current_solo_layout_id) else "eight_ball_rack"
+		current_solo_layout_id = fallback_lid
+		sr_def.layout_id = fallback_lid
+		sr_def.layout_name = SoloLayoutCatalog.get_layout_name(fallback_lid)
 
 	var restored_balls: Array[BallState] = []
 	for item in (saved_balls as Array):
@@ -329,11 +324,14 @@ func restore_saved_game(data: Dictionary) -> bool:
 	GameStateStore.pending_restored_shots = int(data.get("shots_taken", 0))
 	var saved_session: Variant = data.get("progression_session", {})
 	var session_dict: Dictionary = saved_session as Dictionary if typeof(saved_session) == TYPE_DICTIONARY else {}
-	var allow_sw: int = 1 if _does_mode_support_second_wind() else 0
-	progression_session.from_dict(session_dict, game_mode, vs_ai, _get_current_stage_id(), progression, allow_sw)
+	var initial_obj_count: int = maxi(1, restored_balls.size() - 1)
+	if ruleset is SoloClearRules:
+		initial_obj_count = (ruleset as SoloClearRules).initial_ball_count
+	progression_session.from_dict(session_dict, game_mode, vs_ai, initial_obj_count, progression)
 	_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 	load_balls(restored_balls)
 	skills_state_changed.emit()
+	rules_updated.emit(null)
 	queue_redraw()
 	if is_ai_turn():
 		_ai_turn_timer = 0.65
@@ -352,39 +350,11 @@ func _notification(what: int) -> void:
 		_auto_save_game()
 
 
-func load_stage(stage: StageData) -> void:
-	if stage == null:
-		setup_eight_ball_rack()
-		return
-	var arcade := ArcadeRules.new()
-	arcade.setup_stage(stage)
-	ruleset = arcade
-	obstacles = stage.obstacles.duplicate()
-	ai_difficulty = stage.ai_difficulty
-	_ai_turn_timer = -1.0
-	is_ball_in_hand = false
-	load_balls(stage.build_ball_states())
-	aim_at_closest_ball()
-	queue_redraw()
-
-
-func advance_arcade_stage() -> void:
-	if campaign == null or campaign.get_stage_count() == 0:
-		return
-	current_stage_index = (current_stage_index + 1) % campaign.get_stage_count()
-	start_mode(GameMode.ARCADE_CAMPAIGN, current_stage_index)
-
-
 func is_ai_turn() -> bool:
 	if ruleset == null or ruleset.turn_state == BaseRuleset.TurnState.MATCH_OVER:
 		return false
 	if game_mode == GameMode.SOLO_CLEAR:
 		return false
-	if game_mode == GameMode.ARCADE_CAMPAIGN:
-		var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
-		if stage == null or stage.stage_type != StageData.StageType.RIVAL_DUEL:
-			return false
-		return ruleset.current_player == BaseRuleset.PlayerId.PLAYER_2
 	return vs_ai and ruleset.current_player == BaseRuleset.PlayerId.PLAYER_2
 
 
@@ -707,7 +677,7 @@ static func is_rail_adjacent_to_pocket(rail_normal: Vector2, pocket_id: int) -> 
 ## Filters pocketed object balls to genuine Bank Shots only:
 ## - Excludes all pocket-facing / jaw corner bounces (is_pocket_facing == true)
 ## - Excludes rail-runners that only brushed a cushion rail bordering the pocket they entered
-## - Counts rebounds off any non-adjacent main cushion rail or Arcade bumper obstacle
+## - Counts rebounds off any non-adjacent main cushion rail or bumper obstacle
 func _compute_true_bank_ball_ids() -> Array[int]:
 	var banked: Array[int] = []
 	for bid in _shot_pocketed_ids:
@@ -827,15 +797,7 @@ func _physics_process(delta: float) -> void:
 
 			var outcome: BaseRuleset.ShotOutcome = ruleset.evaluate_shot(eval_summary, balls)
 			if shield_triggered:
-				var is_vs_opponent: bool = (
-					ruleset is EightBallRules
-					or ruleset is NineBallRules
-					or (
-						ruleset is ArcadeRules
-						and (ruleset as ArcadeRules).stage_data != null
-						and (ruleset as ArcadeRules).stage_data.stage_type == StageData.StageType.RIVAL_DUEL
-					)
-				)
+				var is_vs_opponent: bool = (ruleset is EightBallRules or ruleset is NineBallRules)
 				if shield_rank == 1 and is_vs_opponent and not outcome.match_over and outcome.turn_continues:
 					var opp_id: int = ruleset.get_opponent(_shot_shooter_id)
 					ruleset.current_player = opp_id
@@ -1187,7 +1149,7 @@ func _draw() -> void:
 	draw_circle(foot_spot, 4.5, Color(0.92, 0.96, 0.94, 0.42))
 	draw_circle(head_spot, 4.5, Color(0.92, 0.96, 0.94, 0.42))
 
-	# 8. Hazard Bumper Blocks (Arcade Campaign)
+	# 8. Custom Obstacle Blocks (if any)
 	for rect_m in obstacles:
 		var tl: Vector2 = meters_to_local(rect_m.position)
 		var br: Vector2 = meters_to_local(rect_m.end)

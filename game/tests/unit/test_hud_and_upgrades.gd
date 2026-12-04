@@ -430,7 +430,7 @@ func _test_start_screen_and_save_restore(failures: Array[String]) -> void:
 	var table = TableScene.instantiate()
 	tree.root.add_child(table)
 	table.vs_ai = false
-	table.start_mode(Table.GameMode.NINE_BALL, 0)
+	table.start_mode(Table.GameMode.NINE_BALL)
 	table.balls[0].position = Vector2(0.42, 0.77)
 	table.balls[1].is_pocketed = true
 	table.balls[1].pocketed_in_id = 2
@@ -453,7 +453,7 @@ func _test_start_screen_and_save_restore(failures: Array[String]) -> void:
 
 	# Default aim on new game points directly at the closest object ball
 	table2.set_aim_angle(0.4)
-	table2.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	table2.start_mode(Table.GameMode.EIGHT_BALL)
 	var cue_b = table2.balls[0]
 	var closest_b = table2.balls[1]
 	for b in table2.balls:

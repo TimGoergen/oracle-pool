@@ -10,19 +10,12 @@ const BANK_SHOT_CR: int = 5
 const MULTI_POT_CR: int = 4
 const STREAK_SHOT_CR: int = 1
 
-const SOLO_CLEAR_BONUS_CR: int = 12
-const SOLO_EFFICIENCY_FAST_SHOTS: int = 18
-const SOLO_EFFICIENCY_FAST_CR: int = 8
-const SOLO_EFFICIENCY_GOOD_SHOTS: int = 22
-const SOLO_EFFICIENCY_GOOD_CR: int = 4
+const SOLO_CLEAR_BONUS_PER_BALL: float = 0.8 # 15 balls -> +12 CR, 6 balls -> +5 CR
+const SOLO_EFFICIENCY_FAST_SLACK: int = 3    # shots <= N + 3 (<=18 for 15-ball)
+const SOLO_EFFICIENCY_FAST_PER_BALL: float = 0.5334 # 15 balls -> +8 CR, 6 balls -> +3 CR
+const SOLO_EFFICIENCY_GOOD_SLACK: int = 6    # shots <= N + 6 (<=21 for 15-ball)
+const SOLO_EFFICIENCY_GOOD_PER_BALL: float = 0.2667 # 15 balls -> +4 CR, 6 balls -> +2 CR
 const COMPETITIVE_WIN_BONUS_CR: int = 20
-const ARCADE_FIRST_CLEAR_BY_STAGE: Dictionary = {
-	1: 30,
-	2: 30,
-	3: 45,
-	4: 45,
-	5: 60,
-}
 
 # In-match Oracle Charge (0..150) accrual (~3-5 good shots to activate Rank 1 skills)
 const BALL_POCKET_CHARGE: int = 10
@@ -39,7 +32,6 @@ static func default_progression() -> Dictionary:
 		"unlocked_slots": 1,
 		"skill_ranks": {},
 		"equipped_skills": [],
-		"cleared_stage_ids": [],
 	}
 
 
@@ -65,22 +57,12 @@ static func sanitize_progression(raw: Dictionary) -> Dictionary:
 			if clean_ranks.has(sid) and not clean_equipped.has(sid) and clean_equipped.size() < unlocked_slots:
 				clean_equipped.append(sid)
 
-	var clean_stages: Array[int] = []
-	var raw_stages: Variant = raw.get("cleared_stage_ids", [])
-	if typeof(raw_stages) == TYPE_ARRAY:
-		for item in (raw_stages as Array):
-			var st_id: int = int(item)
-			if st_id > 0 and not clean_stages.has(st_id):
-				clean_stages.append(st_id)
-	clean_stages.sort()
-
 	return {
 		"version": 1,
 		"credits": credits,
 		"unlocked_slots": unlocked_slots,
 		"skill_ranks": clean_ranks,
 		"equipped_skills": clean_equipped,
-		"cleared_stage_ids": clean_stages,
 	}
 
 
@@ -115,11 +97,6 @@ static func get_next_slot_cost(prog: Dictionary) -> int:
 static func is_skill_equipped(prog: Dictionary, skill_id: String) -> bool:
 	var eq: Array = prog.get("equipped_skills", []) as Array
 	return eq.has(skill_id)
-
-
-static func is_stage_cleared(prog: Dictionary, stage_id: int) -> bool:
-	var cleared: Array = prog.get("cleared_stage_ids", []) as Array
-	return cleared.has(stage_id)
 
 
 static func has_affordable_purchase(prog: Dictionary) -> bool:
@@ -214,20 +191,25 @@ static func unequip_skill(prog: Dictionary, skill_id: String) -> bool:
 	return true
 
 
-static func get_arcade_first_clear_bonus(stage_id: int) -> int:
-	if ARCADE_FIRST_CLEAR_BY_STAGE.has(stage_id):
-		return int(ARCADE_FIRST_CLEAR_BY_STAGE[stage_id])
-	return 45 if stage_id >= 3 else 30
+static func get_solo_clear_bonus(initial_balls: int) -> int:
+	return maxi(4, int(roundf(float(maxi(1, initial_balls)) * SOLO_CLEAR_BONUS_PER_BALL)))
 
 
-## Tracks one active rack/stage's Credit ledger, Oracle Charge pool (0..150),
+static func get_solo_fast_efficiency_bonus(initial_balls: int) -> int:
+	return maxi(3, int(roundf(float(maxi(1, initial_balls)) * SOLO_EFFICIENCY_FAST_PER_BALL)))
+
+
+static func get_solo_good_efficiency_bonus(initial_balls: int) -> int:
+	return maxi(2, int(roundf(float(maxi(1, initial_balls)) * SOLO_EFFICIENCY_GOOD_PER_BALL)))
+
+
+## Tracks one active rack's Credit ledger, Oracle Charge pool (0..150),
 ## snapshotted 3-slot skill loadout, active 1-shot skills, and Sandbox taint.
 class MatchSession extends RefCounted:
 	var game_mode: int = 0 # Table.GameMode
 	var vs_ai: bool = true
-	var stage_id: int = 0
+	var initial_ball_count: int = 15
 	var is_2p_local: bool = false
-	var already_cleared_stage: bool = false
 	var sandbox_tainted: bool = false
 	var match_finalized: bool = false
 	var supports_second_wind: bool = false
@@ -237,7 +219,7 @@ class MatchSession extends RefCounted:
 	var match_loadout: Array[String] = []
 	var match_ranks: Dictionary = {} # skill_id -> int (1..3)
 
-	# Shared Oracle Charge pool (resets to 0 on every new rack/stage)
+	# Shared Oracle Charge pool (resets to 0 on every new rack)
 	var charge: int = 0
 	var reserved_charge: int = 0
 	var active_skills: Array[String] = [] # Armed before strike fires (non-refundable)
@@ -257,22 +239,17 @@ class MatchSession extends RefCounted:
 	func begin_match(
 		mode: int,
 		is_vs_ai: bool,
-		arcade_stage_id: int,
+		ball_count: int,
 		prog: Dictionary,
-		sandbox_active_at_start: bool = false,
-		allow_second_wind: int = -1
+		sandbox_active_at_start: bool = false
 	) -> void:
 		game_mode = mode
 		vs_ai = is_vs_ai
-		stage_id = arcade_stage_id
+		initial_ball_count = maxi(1, ball_count)
 		is_2p_local = (mode == 1 or mode == 2) and not is_vs_ai
-		already_cleared_stage = (mode == 3 and arcade_stage_id > 0 and ProgressionManager.is_stage_cleared(prog, arcade_stage_id))
 		sandbox_tainted = sandbox_active_at_start
 		match_finalized = false
-		if allow_second_wind >= 0:
-			supports_second_wind = (allow_second_wind == 1)
-		else:
-			supports_second_wind = (mode == 0) or (mode == 3 and arcade_stage_id != 5)
+		supports_second_wind = (mode == 0)
 
 		unlocked_slots = clampi(int(prog.get("unlocked_slots", 1)), 1, SkillCatalog.MAX_SLOTS)
 		match_loadout.clear()
@@ -383,7 +360,7 @@ class MatchSession extends RefCounted:
 		active_skills.clear()
 
 	func _is_credit_eligible() -> bool:
-		return not is_2p_local and not sandbox_tainted and not already_cleared_stage
+		return not is_2p_local and not sandbox_tainted
 
 	## Evaluates shot Credits and Oracle Charge deterministically from post-shot summary & outcome.
 	func record_shot(
@@ -491,7 +468,7 @@ class MatchSession extends RefCounted:
 		shot_active_skills.clear()
 		return result
 
-	## Computes end-of-match mode bonuses, enforces Arcade/2P/Sandbox rules,
+	## Computes end-of-match mode bonuses, enforces Solo fail / 2P / Sandbox rules,
 	## and banks total earned Credits directly into `prog`.
 	func finalize_match(shots_taken: int, outcome: BaseRuleset.ShotOutcome, prog: Dictionary) -> Dictionary:
 		if match_finalized:
@@ -499,7 +476,6 @@ class MatchSession extends RefCounted:
 				"earned_total": 0,
 				"lines": [],
 				"status_note": "",
-				"newly_cleared_stage_id": 0,
 				"new_balance": int(prog.get("credits", 0)),
 			}
 		match_finalized = true
@@ -515,7 +491,6 @@ class MatchSession extends RefCounted:
 				"earned_total": 0,
 				"lines": [],
 				"status_note": "2P Local — No Credits",
-				"newly_cleared_stage_id": 0,
 				"new_balance": balance,
 			}
 
@@ -524,25 +499,6 @@ class MatchSession extends RefCounted:
 				"earned_total": 0,
 				"lines": [],
 				"status_note": "Sandbox Active — No Credits",
-				"newly_cleared_stage_id": 0,
-				"new_balance": balance,
-			}
-
-		if game_mode == 3 and already_cleared_stage:
-			return {
-				"earned_total": 0,
-				"lines": [],
-				"status_note": "Stage Already Cleared — No Credits",
-				"newly_cleared_stage_id": 0,
-				"new_balance": balance,
-			}
-
-		if game_mode == 3 and not won:
-			return {
-				"earned_total": 0,
-				"lines": [],
-				"status_note": "Stage Failed — 0 CR",
-				"newly_cleared_stage_id": 0,
 				"new_balance": balance,
 			}
 
@@ -551,7 +507,6 @@ class MatchSession extends RefCounted:
 				"earned_total": 0,
 				"lines": [],
 				"status_note": "Rack Failed — 0 CR",
-				"newly_cleared_stage_id": 0,
 				"new_balance": balance,
 			}
 
@@ -573,18 +528,22 @@ class MatchSession extends RefCounted:
 			lines.append({"label": "Midas Shot Bonus", "amount": midas_bonus_cr})
 			total += midas_bonus_cr
 
-		var newly_cleared: int = 0
 		var status_note: String = ""
 
 		if game_mode == 0 and won:
-			lines.append({"label": "Rack Clear Bonus", "amount": ProgressionManager.SOLO_CLEAR_BONUS_CR})
-			total += ProgressionManager.SOLO_CLEAR_BONUS_CR
-			if shots_taken > 0 and shots_taken <= ProgressionManager.SOLO_EFFICIENCY_FAST_SHOTS:
-				lines.append({"label": "Efficiency (<=%d shots)" % ProgressionManager.SOLO_EFFICIENCY_FAST_SHOTS, "amount": ProgressionManager.SOLO_EFFICIENCY_FAST_CR})
-				total += ProgressionManager.SOLO_EFFICIENCY_FAST_CR
-			elif shots_taken > 0 and shots_taken <= ProgressionManager.SOLO_EFFICIENCY_GOOD_SHOTS:
-				lines.append({"label": "Efficiency (<=%d shots)" % ProgressionManager.SOLO_EFFICIENCY_GOOD_SHOTS, "amount": ProgressionManager.SOLO_EFFICIENCY_GOOD_CR})
-				total += ProgressionManager.SOLO_EFFICIENCY_GOOD_CR
+			var clear_bonus: int = ProgressionManager.get_solo_clear_bonus(initial_ball_count)
+			lines.append({"label": "Rack Clear Bonus", "amount": clear_bonus})
+			total += clear_bonus
+			var fast_limit: int = initial_ball_count + ProgressionManager.SOLO_EFFICIENCY_FAST_SLACK
+			var good_limit: int = initial_ball_count + ProgressionManager.SOLO_EFFICIENCY_GOOD_SLACK
+			if shots_taken > 0 and shots_taken <= fast_limit:
+				var fast_bonus: int = ProgressionManager.get_solo_fast_efficiency_bonus(initial_ball_count)
+				lines.append({"label": "Efficiency (<=%d shots)" % fast_limit, "amount": fast_bonus})
+				total += fast_bonus
+			elif shots_taken > 0 and shots_taken <= good_limit:
+				var good_bonus: int = ProgressionManager.get_solo_good_efficiency_bonus(initial_ball_count)
+				lines.append({"label": "Efficiency (<=%d shots)" % good_limit, "amount": good_bonus})
+				total += good_bonus
 		elif (game_mode == 1 or game_mode == 2):
 			if won:
 				lines.append({"label": "Match Win Bonus", "amount": ProgressionManager.COMPETITIVE_WIN_BONUS_CR})
@@ -593,34 +552,19 @@ class MatchSession extends RefCounted:
 				status_note = "Consolation Shot Earnings"
 			else:
 				status_note = "No Credits Earned"
-		elif game_mode == 3 and won:
-			var fc_bonus: int = ProgressionManager.get_arcade_first_clear_bonus(stage_id)
-			lines.append({"label": "First-Clear Bonus", "amount": fc_bonus})
-			total += fc_bonus
-			if stage_id > 0:
-				var cleared: Array = (prog.get("cleared_stage_ids", []) as Array).duplicate()
-				if not cleared.has(stage_id):
-					cleared.append(stage_id)
-					cleared.sort()
-					var typed_cleared: Array[int] = []
-					for s_id in cleared:
-						typed_cleared.append(int(s_id))
-					prog["cleared_stage_ids"] = typed_cleared
-					newly_cleared = stage_id
 
 		prog["credits"] = balance + total
 		return {
 			"earned_total": total,
 			"lines": lines,
 			"status_note": status_note,
-			"newly_cleared_stage_id": newly_cleared,
 			"new_balance": int(prog["credits"]),
 		}
 
 	func to_dict() -> Dictionary:
 		return {
+			"initial_ball_count": initial_ball_count,
 			"sandbox_tainted": sandbox_tainted,
-			"already_cleared_stage": already_cleared_stage,
 			"streak": streak,
 			"balls_pocketed": balls_pocketed,
 			"balls_cr": balls_cr,
@@ -640,15 +584,14 @@ class MatchSession extends RefCounted:
 		d: Dictionary,
 		mode: int,
 		is_vs_ai: bool,
-		arcade_stage_id: int,
-		prog: Dictionary,
-		allow_second_wind: int = -1
+		ball_count: int,
+		prog: Dictionary
 	) -> void:
-		begin_match(mode, is_vs_ai, arcade_stage_id, prog, false, allow_second_wind)
+		var saved_balls: int = maxi(1, int(d.get("initial_ball_count", ball_count)))
+		begin_match(mode, is_vs_ai, saved_balls, prog, false)
 		if d.is_empty():
 			return
 		sandbox_tainted = bool(d.get("sandbox_tainted", false))
-		already_cleared_stage = bool(d.get("already_cleared_stage", already_cleared_stage))
 		streak = maxi(0, int(d.get("streak", 0)))
 		balls_pocketed = maxi(0, int(d.get("balls_pocketed", 0)))
 		balls_cr = maxi(0, int(d.get("balls_cr", 0)))

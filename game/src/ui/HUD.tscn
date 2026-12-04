@@ -269,7 +269,7 @@ custom_minimum_size = Vector2(360, 88)
 layout_mode = 2
 focus_mode = 0
 theme_override_font_sizes/font_size = 40
-text = "NEXT STAGE"
+text = "NEW RACK"
 
 [node name="ResultStartScreenButton" type="Button" parent="ResultBanner/ResultVBox"]
 custom_minimum_size = Vector2(658, 76)

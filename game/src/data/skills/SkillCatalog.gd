@@ -108,9 +108,9 @@ const SKILL_DEFS: Dictionary = {
 		"charge_costs": [65, 55, 45],
 		"extra_turns": [1, 1, 2],
 		"rank_desc": [
-			"+1 Life in Solo / +1 Shot in Arcade",
-			"+1 Life in Solo / +1 Shot in Arcade",
-			"+2 Lives in Solo / +2 Shots in Arcade",
+			"+1 Life in Solo mode",
+			"+1 Life in Solo mode",
+			"+2 Lives in Solo mode",
 		],
 	},
 }

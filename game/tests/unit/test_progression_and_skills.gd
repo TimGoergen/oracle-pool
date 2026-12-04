@@ -16,7 +16,8 @@ func run() -> Array[String]:
 	_test_shop_escalating_pricing_and_2tap_confirm(failures)
 	_test_charge_accrual_stacking_and_momentum(failures)
 	_test_bank_shot_exclusions_jaw_and_rail_runner(failures)
-	_test_economy_modes_arcade_2p_and_sandbox(failures)
+	_test_economy_modes_solo_scaled_2p_and_sandbox(failures)
+	_test_solo_layout_catalog_and_flow(failures)
 	_test_active_skills_table_and_scratch_shield(failures)
 	_test_solo_lives_and_second_wind(failures)
 	_test_hud_split_right_lane_and_start_screen(failures)
@@ -57,9 +58,8 @@ func _test_progression_defaults_and_persistence(failures: Array[String]) -> void
 	var eq: Array = loaded["equipped_skills"] as Array
 	if eq.size() != 2 or eq[0] != "oracle_sight" or eq[1] != "vibrio_overdrive":
 		failures.append("Progression sanitize: equipped_skills did not deduplicate & filter unlocked skills: %s" % str(eq))
-	var stages: Array = loaded["cleared_stage_ids"] as Array
-	if stages.size() != 2 or int(stages[0]) != 1 or int(stages[1]) != 3:
-		failures.append("Progression sanitize: cleared_stage_ids not deduplicated/sorted: %s" % str(stages))
+	if loaded.has("cleared_stage_ids"):
+		failures.append("Progression sanitize: legacy cleared_stage_ids should be stripped cleanly.")
 
 	# Write dummy save_game file and verify reset_progression wipes BOTH files
 	var f := FileAccess.open(test_save_path, FileAccess.WRITE)
@@ -169,7 +169,7 @@ func _test_charge_accrual_stacking_and_momentum(failures: Array[String]) -> void
 	prog["equipped_skills"] = ["oracle_sight", "vibrio_overdrive", "midas_shot"]
 
 	var sess := ProgressionManager.MatchSession.new()
-	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 0, prog, false)
+	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 15, prog, false)
 	if sess.charge != 0:
 		failures.append("Charge start: new rack must start at 0 Charge.")
 
@@ -217,10 +217,10 @@ func _test_bank_shot_exclusions_jaw_and_rail_runner(failures: Array[String]) -> 
 	var table = TableScene.instantiate()
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	tree.root.add_child(table)
-	table.start_mode(Table.GameMode.SOLO_CLEAR, 0)
+	table.start_mode(Table.GameMode.SOLO_CLEAR, "eight_ball_rack")
 
 	# 2. Pocket jaw / facing rattle into pocket 0 -> NOT a bank shot
-	table._shot_pocketed_ids = [1]
+	table._shot_pocketed_ids.assign([1])
 	table._shot_pocketed_map = {1: 0}
 	table._shot_ball_cushion_impacts = {} # Pocket-facing collisions are excluded before insertion
 	if not table._compute_true_bank_ball_ids().is_empty():
@@ -237,12 +237,12 @@ func _test_bank_shot_exclusions_jaw_and_rail_runner(failures: Array[String]) -> 
 	if cross_bank.size() != 1 or cross_bank[0] != 1:
 		failures.append("Bank filter: cross-table bank off Left rail into Mid-Right pocket must count as a bank shot.")
 
-	# 5. Arcade obstacle bumper bank into any pocket -> IS a bank shot
+	# 5. Obstacle bumper bank into any pocket -> IS a bank shot
 	table._shot_pocketed_map = {1: 0}
 	table._shot_ball_cushion_impacts = {1: [{"normal": Vector2.UP, "is_obstacle": true}]}
 	var obs_bank: Array[int] = table._compute_true_bank_ball_ids()
 	if obs_bank.size() != 1 or obs_bank[0] != 1:
-		failures.append("Bank filter: Arcade bumper obstacle rebound into pocket must count as a bank shot.")
+		failures.append("Bank filter: bumper obstacle rebound into pocket must count as a bank shot.")
 
 	# 6. Live 480Hz physics verification: rail-runner along Left rail into Top-Left pocket (pk 0)
 	var b0 := BallState.new(0, Vector2(0.16, 0.88))
@@ -266,22 +266,37 @@ func _test_bank_shot_exclusions_jaw_and_rail_runner(failures: Array[String]) -> 
 	table.free()
 
 
-func _test_economy_modes_arcade_2p_and_sandbox(failures: Array[String]) -> void:
+func _test_economy_modes_solo_scaled_2p_and_sandbox(failures: Array[String]) -> void:
 	var prog: Dictionary = ProgressionManager.default_progression()
 	var sess := ProgressionManager.MatchSession.new()
 
-	# 1. Solo Clear efficiency bonus (<=18 shots: 2 balls=2 + 12 clear + 8 efficiency = 22 CR)
-	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 0, prog, false)
+	# 1. Solo Clear scaled efficiency bonuses:
+	# 15-ball rack (<=18 shots: 2 balls=2 + 12 clear + 8 efficiency = 22 CR)
+	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 15, prog, false)
 	var win_out := BaseRuleset.ShotOutcome.new()
 	win_out.match_over = true
 	win_out.winner = 0
 	sess.record_shot(0, true, 0, {"pocketed_ids": [1, 2], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
 	var solo_rec: Dictionary = sess.finalize_match(17, win_out, prog)
 	if int(solo_rec["earned_total"]) != 22 or int(prog["credits"]) != 22:
-		failures.append("Solo Clear economy: expected 2 balls + 12 clear + 8 efficiency = 22 CR, got %d." % int(solo_rec["earned_total"]))
+		failures.append("Solo Clear 15-ball economy: expected 2 balls + 12 clear + 8 efficiency = 22 CR, got %d." % int(solo_rec["earned_total"]))
+
+	# 6-ball sprint (<=9 shots: 1 ball=1 + 5 clear + 3 fast = 9 CR)
+	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 6, prog, false)
+	sess.record_shot(0, false, 0, {"pocketed_ids": [1], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	var solo6_rec: Dictionary = sess.finalize_match(8, win_out, prog)
+	if int(solo6_rec["earned_total"]) != 9:
+		failures.append("Solo Clear 6-ball economy: expected 1 ball + 5 clear + 3 fast = 9 CR, got %d." % int(solo6_rec["earned_total"]))
+
+	# 9-ball diamond (good tier <=15 shots: 1 ball=1 + 7 clear + 2 good = 10 CR)
+	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 9, prog, false)
+	sess.record_shot(0, false, 0, {"pocketed_ids": [1], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
+	var solo9_rec: Dictionary = sess.finalize_match(14, win_out, prog)
+	if int(solo9_rec["earned_total"]) != 10:
+		failures.append("Solo Clear 9-ball good tier economy: expected 1 ball + 7 clear + 2 good = 10 CR, got %d." % int(solo9_rec["earned_total"]))
 
 	# 2. 8-Ball vs AI: AI shots pay 0 CR/0 Charge; assigned Solids ignores opponent Stripes; loss keeps consolation CR
-	sess.begin_match(Table.GameMode.EIGHT_BALL, true, 0, prog, false)
+	sess.begin_match(Table.GameMode.EIGHT_BALL, true, 15, prog, false)
 	sess.record_shot(1, false, EightBallRules.Group.STRIPES, {"pocketed_ids": [9, 10], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
 	if sess.balls_cr != 0 or sess.charge != 0:
 		failures.append("8-Ball AI isolation: AI shots must never grant human CR or Charge.")
@@ -297,38 +312,18 @@ func _test_economy_modes_arcade_2p_and_sandbox(failures: Array[String]) -> void:
 		failures.append("8-Ball consolation: expected 1 CR consolation shot earnings on loss, got %d." % int(loss_rec["earned_total"]))
 
 	# 3. 2P Local earns 0 CR & reports status note
-	sess.begin_match(Table.GameMode.EIGHT_BALL, false, 0, prog, false)
+	sess.begin_match(Table.GameMode.EIGHT_BALL, false, 15, prog, false)
 	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "bank_shot_ball_ids": [1], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
 	var local_rec: Dictionary = sess.finalize_match(10, win_out, prog)
 	if int(local_rec["earned_total"]) != 0 or String(local_rec["status_note"]).find("2P Local") == -1:
 		failures.append("2P Local policy: expected 0 CR and 2P Local status note.")
 
-	# 4. Arcade: Failed attempt = 0 CR; First Clear = shot CR + stage bonus; Replay of cleared stage = 0 CR
-	sess.begin_match(Table.GameMode.ARCADE_CAMPAIGN, true, 1, prog, false)
-	sess.record_shot(0, false, 0, {"pocketed_ids": [1], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
-	var arc_fail: Dictionary = sess.finalize_match(2, lose_out, prog)
-	if int(arc_fail["earned_total"]) != 0 or ProgressionManager.is_stage_cleared(prog, 1):
-		failures.append("Arcade fail: failed stage attempt must pay 0 CR and not mark stage cleared.")
-
-	sess.begin_match(Table.GameMode.ARCADE_CAMPAIGN, true, 1, prog, false)
-	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "bank_shot_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
-	var arc_fc: Dictionary = sess.finalize_match(1, win_out, prog)
-	# 2 balls (2) + multi-pot (4) + Stage 1 First-Clear (30) = 36 CR
-	if int(arc_fc["earned_total"]) != 36 or not ProgressionManager.is_stage_cleared(prog, 1):
-		failures.append("Arcade first clear: expected 36 CR and stage 1 marked cleared, got %d." % int(arc_fc["earned_total"]))
-
-	sess.begin_match(Table.GameMode.ARCADE_CAMPAIGN, true, 1, prog, false)
-	sess.record_shot(0, false, 0, {"pocketed_ids": [1, 2], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
-	var arc_replay: Dictionary = sess.finalize_match(1, win_out, prog)
-	if int(arc_replay["earned_total"]) != 0 or String(arc_replay["status_note"]).find("Already Cleared") == -1:
-		failures.append("Arcade replay: cleared stage replay must pay 0 CR.")
-
-	# 5. Sandbox taint persists past Reset Standard & Continue save round-trip
+	# 4. Sandbox taint persists past Reset Standard & Continue save round-trip
 	var table = TableScene.instantiate()
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	tree.root.add_child(table)
 	var hud = table.get_node("HUDLayer/HUD")
-	table.start_mode(Table.GameMode.SOLO_CLEAR, 0)
+	table.start_mode(Table.GameMode.SOLO_CLEAR, "eight_ball_rack")
 	hud.upgrade_data.set_sandbox_values(4.2, -1, 0.90, 12.0, false)
 	if not table.progression_session.sandbox_tainted:
 		failures.append("Sandbox taint: activating sandbox overrides must taint the active rack.")
@@ -349,9 +344,162 @@ func _test_economy_modes_arcade_2p_and_sandbox(failures: Array[String]) -> void:
 	if int(sb_rec["earned_total"]) != 0:
 		failures.append("Sandbox payout: tainted rack must pay 0 CR on completion.")
 
+	# 5. Legacy Arcade save (game_mode=3) is rejected cleanly by has_saved_game() and restore_saved_game()
+	var legacy_save: String = "user://test_m6_legacy_arcade.json"
+	var lf := FileAccess.open(legacy_save, FileAccess.WRITE)
+	lf.store_string("{\"version\":2,\"game_mode\":3,\"balls\":[{\"id\":0,\"px\":0.6,\"py\":1.8}]}")
+	lf.close()
+	if GameStateStore.has_saved_game(legacy_save):
+		failures.append("Legacy save guard: removed game_mode=3 must not report as valid saved game.")
+	if table2.restore_saved_game(GameStateStore.load_game(legacy_save)):
+		failures.append("Legacy save guard: Table.restore_saved_game() must return false for removed game_mode=3.")
+	GameStateStore.clear_saved_game(legacy_save)
+
 	GameStateStore.clear_saved_game(test_sb_save)
 	tree.root.remove_child(table2)
 	table2.free()
+	tree.root.remove_child(table)
+	table.free()
+
+
+func _test_solo_layout_catalog_and_flow(failures: Array[String]) -> void:
+	var bounds: Rect2 = BilliardsPhysicsScript.get_default_table_bounds()
+	var pockets: PackedVector2Array = BilliardsPhysicsScript.get_default_pockets(bounds)
+	var r: float = BilliardsPhysicsScript.BALL_RADIUS
+	var min_sep: float = r * 2.0 - 0.0001
+	var cx: float = bounds.get_center().x
+
+	if SoloLayoutCatalog.LAYOUT_IDS.size() != 12:
+		failures.append("SoloLayoutCatalog: expected 12 layouts, got %d." % SoloLayoutCatalog.LAYOUT_IDS.size())
+
+	var sym_count: int = 0
+	var rack_count: int = 0
+	for lid in SoloLayoutCatalog.LAYOUT_IDS:
+		var bs_list: Array[BallState] = SoloLayoutCatalog.build_ball_states(lid, bounds)
+		var obj_count: int = bs_list.size() - 1
+		if bs_list.is_empty() or bs_list[0].id != 0:
+			failures.append("SoloLayoutCatalog (%s): cue ball (id=0) must be at index 0." % lid)
+		if obj_count < 6 or obj_count > 15:
+			failures.append("SoloLayoutCatalog (%s): expected 6..15 object balls, got %d." % [lid, obj_count])
+
+		var seen_ids: Dictionary = {}
+		for i in range(bs_list.size()):
+			var b: BallState = bs_list[i]
+			if seen_ids.has(b.id):
+				failures.append("SoloLayoutCatalog (%s): duplicate ball id %d." % [lid, b.id])
+			seen_ids[b.id] = true
+
+			# Inside felt bounds with >= BALL_RADIUS margin
+			if (
+				b.position.x < bounds.position.x + r
+				or b.position.x > bounds.end.x - r
+				or b.position.y < bounds.position.y + r
+				or b.position.y > bounds.end.y - r
+			):
+				failures.append("SoloLayoutCatalog (%s): ball %d at %s violates rail clearance." % [lid, b.id, str(b.position)])
+
+			# Outside all 6 pockets
+			for pk in pockets:
+				if b.position.distance_to(pk) < BilliardsPhysicsScript.DEFAULT_POCKET_RADIUS + 0.01:
+					failures.append("SoloLayoutCatalog (%s): ball %d at %s starts inside/too close to pocket %s." % [lid, b.id, str(b.position), str(pk)])
+
+			# Zero ball-to-ball overlap
+			for j in range(i + 1, bs_list.size()):
+				var d: float = b.position.distance_to(bs_list[j].position)
+				if d < min_sep:
+					failures.append("SoloLayoutCatalog (%s): balls %d & %d overlap (dist=%.5f < %.5f)." % [lid, b.id, bs_list[j].id, d, min_sep])
+
+		if SoloLayoutCatalog.is_clustered_rack(lid):
+			rack_count += 1
+		if SoloLayoutCatalog.is_symmetrical_setup(lid):
+			sym_count += 1
+			# Verify strict horizontal mirror symmetry about cx for every object ball
+			for i in range(1, bs_list.size()):
+				var p: Vector2 = bs_list[i].position
+				var mirror := Vector2(cx * 2.0 - p.x, p.y)
+				var matched: bool = false
+				for j in range(1, bs_list.size()):
+					if bs_list[j].position.distance_to(mirror) <= 0.0005:
+						matched = true
+						break
+				if not matched:
+					failures.append("SoloLayoutCatalog (%s): ball %d at %s has no horizontal mirror partner at %s." % [lid, bs_list[i].id, str(p), str(mirror)])
+
+	if rack_count != 5 or sym_count != 7:
+		failures.append("SoloLayoutCatalog: expected 5 clustered racks & 7 symmetrical setups, got %d & %d." % [rack_count, sym_count])
+
+	# Random picker never repeats excluded layout back-to-back and covers variety
+	var seen_picks: Dictionary = {}
+	var prev_lid: String = "cosmic_ring"
+	for _k in range(60):
+		var picked: String = SoloLayoutCatalog.pick_random_layout_id(prev_lid)
+		if picked == prev_lid or not SoloLayoutCatalog.is_valid_layout(picked):
+			failures.append("SoloLayoutCatalog.pick_random_layout_id: returned invalid or back-to-back duplicate '%s'." % picked)
+		seen_picks[picked] = true
+		prev_lid = picked
+	if seen_picks.size() < 5:
+		failures.append("SoloLayoutCatalog.pick_random_layout_id: poor randomness (only %d distinct layouts in 60 picks)." % seen_picks.size())
+
+	# End-to-end Table + HUD Solo layout flow: BREAK vs PLAY, RETRY same layout, NEW RACK different layout, save/restore
+	var table = TableScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+	var hud = table.get_node("HUDLayer/HUD")
+
+	table.start_mode(Table.GameMode.SOLO_CLEAR, "cosmic_ring")
+	var sr_sym: SoloClearRules = table.ruleset as SoloClearRules
+	if sr_sym.turn_state != BaseRuleset.TurnState.PLAY or sr_sym.initial_ball_count != 10:
+		failures.append("Solo symmetrical start: Cosmic Ring should start in PLAY with 10 balls (got state=%d balls=%d)." % [sr_sym.turn_state, sr_sym.initial_ball_count])
+	if hud.mode_label.text.find("COSMIC RING") == -1:
+		failures.append("Solo HUD header: expected 'COSMIC RING' in mode_label, got '%s'." % hud.mode_label.text)
+
+	table.start_mode(Table.GameMode.SOLO_CLEAR, "nine_ball_diamond")
+	var sr_rack: SoloClearRules = table.ruleset as SoloClearRules
+	if sr_rack.turn_state != BaseRuleset.TurnState.BREAK or sr_rack.initial_ball_count != 9:
+		failures.append("Solo clustered rack start: 9-Ball Diamond should start in BREAK with 9 balls.")
+
+	# Save & restore preserves layout_id, layout_name, initial_ball_count, is_clustered_rack
+	var layout_save: String = "user://test_m6_solo_layout_save.json"
+	table.start_mode(Table.GameMode.SOLO_CLEAR, "hourglass")
+	GameStateStore.save_game(table, 3, layout_save)
+	var table2 = TableScene.instantiate()
+	tree.root.add_child(table2)
+	table2.restore_saved_game(GameStateStore.load_game(layout_save))
+	var sr2: SoloClearRules = table2.ruleset as SoloClearRules
+	if table2.current_solo_layout_id != "hourglass" or sr2.layout_name != "Hourglass" or sr2.initial_ball_count != 10 or sr2.is_clustered_rack:
+		failures.append("Solo layout save/restore: expected Hourglass (10 balls, non-clustered), got '%s'/%d/%s." % [sr2.layout_name, sr2.initial_ball_count, str(sr2.is_clustered_rack)])
+	GameStateStore.clear_saved_game(layout_save)
+	tree.root.remove_child(table2)
+	table2.free()
+
+	# RETRY RACK after Solo fail replays exact same layout ("hourglass")
+	var fail_out := BaseRuleset.ShotOutcome.new()
+	fail_out.match_over = true
+	fail_out.winner = BaseRuleset.PlayerId.PLAYER_2
+	fail_out.message = "OUT OF TURNS! (4 BALLS LEFT)"
+	table.ruleset.winner = BaseRuleset.PlayerId.PLAYER_2
+	table.ruleset.turn_state = BaseRuleset.TurnState.MATCH_OVER
+	hud._on_table_rules_updated(fail_out)
+	if hud.result_action_button.text != "RETRY RACK":
+		failures.append("Solo fail result button: expected 'RETRY RACK', got '%s'." % hud.result_action_button.text)
+	hud._on_result_action_pressed()
+	if table.current_solo_layout_id != "hourglass":
+		failures.append("Solo RETRY RACK: must replay exact failed layout 'hourglass', got '%s'." % table.current_solo_layout_id)
+
+	# NEW RACK after Solo win picks a different random layout
+	var win_out2 := BaseRuleset.ShotOutcome.new()
+	win_out2.match_over = true
+	win_out2.winner = BaseRuleset.PlayerId.PLAYER_1
+	win_out2.message = "HOURGLASS CLEARED IN 11 SHOTS!"
+	table.ruleset.winner = BaseRuleset.PlayerId.PLAYER_1
+	table.ruleset.turn_state = BaseRuleset.TurnState.MATCH_OVER
+	hud._on_table_rules_updated(win_out2)
+	if hud.result_action_button.text != "NEW RACK":
+		failures.append("Solo win result button: expected 'NEW RACK', got '%s'." % hud.result_action_button.text)
+	hud._on_result_action_pressed()
+	if table.current_solo_layout_id == "hourglass" or not SoloLayoutCatalog.is_valid_layout(table.current_solo_layout_id):
+		failures.append("Solo NEW RACK: must pick a fresh non-repeating layout after clear, got '%s'." % table.current_solo_layout_id)
+
 	tree.root.remove_child(table)
 	table.free()
 
@@ -374,7 +522,7 @@ func _test_active_skills_table_and_scratch_shield(failures: Array[String]) -> vo
 	}
 	prog["equipped_skills"] = ["oracle_sight", "vibrio_overdrive", "power_surge"]
 	table.progression = prog
-	table.start_mode(Table.GameMode.SOLO_CLEAR, 0)
+	table.start_mode(Table.GameMode.SOLO_CLEAR, "eight_ball_rack")
 	table.progression_session.charge = 150
 	table.skills_state_changed.emit()
 
@@ -397,7 +545,7 @@ func _test_active_skills_table_and_scratch_shield(failures: Array[String]) -> vo
 	# Test Gravity Well R3 (+30% pocket radius) & Scratch Shield R2 (saves 8-ball scratch-on-8!)
 	prog["equipped_skills"] = ["gravity_well", "scratch_shield"]
 	table.progression = prog
-	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	table.start_mode(Table.GameMode.EIGHT_BALL)
 	table.progression_session.charge = 150
 	table.activate_skill("gravity_well")
 	var expected_grav_r: float = BilliardsPhysicsScript.DEFAULT_POCKET_RADIUS * 1.30
@@ -405,7 +553,7 @@ func _test_active_skills_table_and_scratch_shield(failures: Array[String]) -> vo
 		failures.append("Gravity Well R3: expected effective pocket radius %.4f, got %.4f." % [expected_grav_r, table.get_effective_pocket_radius()])
 
 	# Setup 8-ball final shot where cue ball scratches straight into Top-Left pocket while potting 8-ball
-	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	table.start_mode(Table.GameMode.EIGHT_BALL)
 	var er: EightBallRules = table.ruleset as EightBallRules
 	er.turn_state = BaseRuleset.TurnState.PLAY
 	er.player_groups = [EightBallRules.Group.SOLIDS, EightBallRules.Group.STRIPES]
@@ -438,7 +586,7 @@ func _test_active_skills_table_and_scratch_shield(failures: Array[String]) -> vo
 	prog["skill_ranks"]["scratch_shield"] = 1
 	prog["equipped_skills"] = ["scratch_shield"]
 	table.progression = prog
-	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	table.start_mode(Table.GameMode.EIGHT_BALL)
 	var er1: EightBallRules = table.ruleset as EightBallRules
 	er1.turn_state = BaseRuleset.TurnState.PLAY
 	er1.player_groups = [EightBallRules.Group.SOLIDS, EightBallRules.Group.STRIPES]
@@ -504,13 +652,13 @@ func _test_solo_lives_and_second_wind(failures: Array[String]) -> void:
 	# Strict 0 CR on Solo failure
 	var prog: Dictionary = ProgressionManager.default_progression()
 	var sess := ProgressionManager.MatchSession.new()
-	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 0, prog, false, 1)
+	sess.begin_match(Table.GameMode.SOLO_CLEAR, true, 15, prog, false)
 	sess.record_shot(0, false, 0, {"pocketed_ids": [1], "rail_contact_ball_ids": [], "cue_scratched": false}, BaseRuleset.ShotOutcome.new())
 	var fail_rec: Dictionary = sess.finalize_match(4, out4, prog)
 	if int(fail_rec["earned_total"]) != 0 or int(prog["credits"]) != 0 or String(fail_rec["status_note"]).find("Rack Failed") == -1:
 		failures.append("Solo strict payout: failed Solo rack must award 0 CR, got %s." % str(fail_rec))
 
-	# End-to-end Second Wind in Solo, Arcade, and disabled in 8-Ball + save/restore of lives_remaining
+	# End-to-end Second Wind in Solo and disabled in 8-Ball / 9-Ball + save/restore of lives_remaining
 	var table = TableScene.instantiate()
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	tree.root.add_child(table)
@@ -521,7 +669,7 @@ func _test_solo_lives_and_second_wind(failures: Array[String]) -> void:
 	sw_prog["skill_ranks"] = {"second_wind": 1, "oracle_sight": 1}
 	sw_prog["equipped_skills"] = ["second_wind", "oracle_sight"]
 	table.progression = sw_prog
-	table.start_mode(Table.GameMode.SOLO_CLEAR, 0)
+	table.start_mode(Table.GameMode.SOLO_CLEAR, "eight_ball_rack")
 	if hud.shot_label.text != "LIVES: 3":
 		failures.append("Solo HUD label: expected 'LIVES: 3', got '%s'." % hud.shot_label.text)
 
@@ -546,22 +694,23 @@ func _test_solo_lives_and_second_wind(failures: Array[String]) -> void:
 	tree.root.remove_child(table2)
 	table2.free()
 
-	# Second Wind R3 (+2 shots @ 45 Charge) in Arcade Stage 1 (starts at 2 shots -> 4 shots)
+	# Second Wind R3 (+2 lives @ 45 Charge) in Solo (3 -> 5 lives)
 	sw_prog["skill_ranks"]["second_wind"] = 3
 	table.progression = sw_prog
-	table.start_mode(Table.GameMode.ARCADE_CAMPAIGN, 0)
+	table.start_mode(Table.GameMode.SOLO_CLEAR, "cosmic_ring")
 	table.progression_session.charge = 90
 	if not table.activate_skill("second_wind"):
-		failures.append("Second Wind R3: failed to activate in Arcade Stage 1.")
-	var arc_r: ArcadeRules = table.ruleset as ArcadeRules
-	if arc_r.shots_remaining != 4 or table.progression_session.charge != 45:
-		failures.append("Second Wind R3 Arcade: expected 4 shots & 45 Charge left, got shots=%d charge=%d." % [arc_r.shots_remaining, table.progression_session.charge])
+		failures.append("Second Wind R3: failed to activate in Solo.")
+	var solo_r3: SoloClearRules = table.ruleset as SoloClearRules
+	if solo_r3.lives_remaining != 5 or table.progression_session.charge != 45:
+		failures.append("Second Wind R3 Solo: expected 5 lives & 45 Charge left, got lives=%d charge=%d." % [solo_r3.lives_remaining, table.progression_session.charge])
 
-	# Second Wind must be blocked in 8-Ball (cannot waste Charge where there is no life/shot limit)
-	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
-	table.progression_session.charge = 150
-	if table.activate_skill("second_wind") or table.progression_session.charge != 150:
-		failures.append("Second Wind 8-Ball guard: must not activate or spend Charge in 8-Ball.")
+	# Second Wind must be blocked in 8-Ball & 9-Ball (cannot waste Charge where there is no life limit)
+	for comp_mode in [Table.GameMode.EIGHT_BALL, Table.GameMode.NINE_BALL]:
+		table.start_mode(comp_mode)
+		table.progression_session.charge = 150
+		if table.activate_skill("second_wind") or table.progression_session.charge != 150:
+			failures.append("Second Wind competitive guard: must not activate or spend Charge in mode %d." % comp_mode)
 
 	tree.root.remove_child(table)
 	table.free()
@@ -598,17 +747,21 @@ func _test_hud_split_right_lane_and_start_screen(failures: Array[String]) -> voi
 	# 1P mode shows SkillBar; 2P Local hides SkillBar while keeping PowerPlunger stationary
 	var pp_pos_1p: Vector2 = hud.power_plunger.position
 	table.vs_ai = true
-	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	table.start_mode(Table.GameMode.EIGHT_BALL)
 	if not hud.skill_bar.visible:
 		failures.append("SkillBar visibility: must be visible in 1P 8-Ball vs AI.")
 	table.vs_ai = false
-	table.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	table.start_mode(Table.GameMode.EIGHT_BALL)
 	if hud.skill_bar.visible:
 		failures.append("SkillBar visibility: must be hidden in 2P Local.")
 	if hud.power_plunger.position != pp_pos_1p:
 		failures.append("Muscle memory: PowerPlunger position must remain fixed in bottom half during 2P Local.")
 	if hud.result_start_screen_button == null or hud.result_start_screen_button.text != "START SCREEN":
 		failures.append("ResultBanner: expected ResultStartScreenButton ('START SCREEN') to be present.")
+
+	# Verify clean 3-mode menu across StartScreen and SettingsPanel (Arcade removed)
+	if StartScreen.MODE_LABELS != ["SOLO", "8-BALL", "9-BALL"] or SettingsPanel.MODE_LABELS != ["SOLO", "8-BALL", "9-BALL"]:
+		failures.append("Mode menu: expected ['SOLO', '8-BALL', '9-BALL'] in StartScreen & SettingsPanel.")
 
 	# StartScreen 3-row BottomThird + SkillsButton + Settings Reset Progression
 	if start.skills_button == null or start.skill_shop_panel == null:
@@ -624,7 +777,7 @@ func _test_hud_split_right_lane_and_start_screen(failures: Array[String]) -> voi
 		# Verify StartScreen reset_progression_data clears both progression & save files
 		var rp_prog: String = "user://test_ss_prog.json"
 		var rp_save: String = "user://test_ss_save.json"
-		GameStateStore.save_progression({"credits": 500, "unlocked_slots": 2, "skill_ranks": {"oracle_sight": 1}, "equipped_skills": ["oracle_sight"], "cleared_stage_ids": [1]}, rp_prog)
+		GameStateStore.save_progression({"credits": 500, "unlocked_slots": 2, "skill_ranks": {"oracle_sight": 1}, "equipped_skills": ["oracle_sight"]}, rp_prog)
 		GameStateStore.save_game(table, 3, rp_save)
 		start.progression = GameStateStore.load_progression(rp_prog)
 		start.refresh_continue_state(rp_save)
