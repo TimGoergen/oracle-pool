@@ -43,7 +43,7 @@ const SWATCHES: Array[Dictionary] = [
 	{"id": "coral", "hue": "red", "color": "#f55c69", "accent": "#f5f2e8"},
 ]
 
-const STANDARD_THEME_CHANCE: float = 0.22
+const STANDARD_THEME_CHANCE: float = 0.40
 
 
 static func is_valid_custom_style(style_name: String) -> bool:
@@ -88,7 +88,7 @@ static func generate_solo_theme(
 	elif forced_standard == 0:
 		use_standard = false
 	else:
-		# Allow standard balls roughly ~22% of the time, avoiding back-to-back standard repeats
+		# Allow standard balls 40% of the time when previous was custom, avoiding back-to-back standard repeats
 		use_standard = (exclude_signature != "standard") and (randf() < STANDARD_THEME_CHANCE)
 
 	if use_standard:
