@@ -42,7 +42,7 @@ var foresight_show_post_contact_cue: bool = false
 var foresight_object_length_m: float = 0.28
 var foresight_allow_object_bounces: bool = false
 
-const DEFAULT_PREVIEW_POWER_MPS: float = 5.5
+const DEFAULT_PREVIEW_POWER_MPS: float = 4.6
 
 # Current aiming state
 var aim_angle: float = -PI * 0.5 # Straight up the portrait table
@@ -700,7 +700,7 @@ func execute_strike(power_mps: float) -> void:
 	_trajectory_ribbon.clear_trajectory()
 	queue_redraw()
 	if _cue_stick != null:
-		_cue_stick.play_strike_thrust(maxf(_cue_stick.pull_ratio, power_mps / 12.5))
+		_cue_stick.play_strike_thrust(maxf(_cue_stick.pull_ratio, power_mps / 11.5))
 	if sound_fx != null:
 		sound_fx.play_cue_strike(power_mps)
 	shot_started.emit(strike_vec, spin_offset)

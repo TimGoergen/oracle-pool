@@ -58,11 +58,11 @@ const SKILL_DEFS: Dictionary = {
 		"short": "POWER",
 		"color": Color(1.0, 0.44, 0.30),
 		"charge_costs": [45, 35, 25],
-		"max_power_mps": [11.0, 11.8, 12.5],
+		"max_power_mps": [9.8, 10.6, 11.5],
 		"rank_desc": [
-			"11.0 m/s overdrive strike power",
-			"11.8 m/s overdrive strike power",
-			"12.5 m/s maximum strike power",
+			"9.8 m/s overdrive strike power",
+			"10.6 m/s overdrive strike power",
+			"11.5 m/s maximum strike power",
 		],
 	},
 	"gravity_well": {

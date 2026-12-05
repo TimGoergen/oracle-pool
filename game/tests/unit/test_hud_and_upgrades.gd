@@ -33,7 +33,7 @@ func _test_upgrade_tier_matrix(failures: Array[String]) -> void:
 		failures.append("Tier 1 Oracle Sight object direction stub should be 0.28m.")
 	if not is_equal_approx(upg.get_vibrio_safe_radius(), 0.35):
 		failures.append("Tier 1 Vibrio Mastery mismatch.")
-	if not is_equal_approx(upg.get_max_strike_power_mps(), 6.5):
+	if not is_equal_approx(upg.get_max_strike_power_mps(), 6.0):
 		failures.append("Tier 1 Strike Power mismatch.")
 	if not is_equal_approx(upg.get_vernier_deg_per_100px(), 0.22):
 		failures.append("Tier 1 Vernier Precision mismatch.")
@@ -48,7 +48,7 @@ func _test_upgrade_tier_matrix(failures: Array[String]) -> void:
 		failures.append("Tier 5 Oracle Sight should unlock post-contact cue path and object bounces.")
 	if not is_equal_approx(upg.get_vibrio_safe_radius(), 0.92):
 		failures.append("Tier 5 Vibrio Mastery mismatch.")
-	if not is_equal_approx(upg.get_max_strike_power_mps(), 12.5):
+	if not is_equal_approx(upg.get_max_strike_power_mps(), 11.0):
 		failures.append("Tier 5 Strike Power mismatch.")
 	if not is_equal_approx(upg.get_vernier_deg_per_100px(), 0.05) or not upg.is_precision_snap_enabled():
 		failures.append("Tier 5 Vernier Precision mismatch.")
@@ -150,7 +150,7 @@ func _test_sandbox_hot_swap_preserves_table_state(failures: Array[String]) -> vo
 	table.balls[0].position = custom_pos
 	var initial_ball_count: int = table.balls.size()
 
-	hud.upgrade_data.set_sandbox_values(4.2, -1, 0.90, 12.0, true)
+	hud.upgrade_data.set_sandbox_values(4.2, -1, 0.90, 11.0, true)
 
 	if not is_equal_approx(table.foresight_max_distance, 4.2):
 		failures.append("Sandbox hot-swap: Table foresight_max_distance did not update to 4.2m.")
@@ -158,8 +158,8 @@ func _test_sandbox_hot_swap_preserves_table_state(failures: Array[String]) -> vo
 		failures.append("Sandbox hot-swap: Table foresight_max_bounces did not update to -1 (Unlimited).")
 	if not is_equal_approx(hud.spin_widget.safe_radius, 0.90):
 		failures.append("Sandbox hot-swap: SpinWidget safe_radius did not update to 0.90.")
-	if not is_equal_approx(hud.power_plunger.max_power_mps, 12.0):
-		failures.append("Sandbox hot-swap: PowerPlunger max_power_mps did not update to 12.0.")
+	if not is_equal_approx(hud.power_plunger.max_power_mps, 11.0):
+		failures.append("Sandbox hot-swap: PowerPlunger max_power_mps did not update to 11.0.")
 	if table.balls.size() != initial_ball_count or table.balls[0].position != custom_pos:
 		failures.append("Sandbox hot-swap: Table state was unexpectedly modified or reset.")
 

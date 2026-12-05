@@ -19,7 +19,7 @@ const HAPTIC_DETENT_MS: Array[int] = [18, 8, 11, 14, 20]
 const HAPTIC_REARM_HYSTERESIS: float = 0.04
 const HAPTIC_TOUCH_SNAP_TOL: float = 0.015
 
-@export var max_power_mps: float = 9.5
+@export var max_power_mps: float = 8.5
 
 var pull_ratio: float = 0.0
 var is_cancelled: bool = false
@@ -39,7 +39,7 @@ func _ready() -> void:
 
 
 func set_max_power(new_max_mps: float) -> void:
-	max_power_mps = clampf(new_max_mps, 6.5, 12.5)
+	max_power_mps = clampf(new_max_mps, 6.0, 11.5)
 	if _is_dragging and not is_cancelled:
 		power_preview_changed.emit(get_current_power_mps())
 	queue_redraw()

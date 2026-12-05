@@ -14,11 +14,21 @@ const GRAVITY: float = 9.80665 # Gravitational acceleration (m/s^2)
 const MOI: float = (2.0 / 5.0) * BALL_MASS * (BALL_RADIUS * BALL_RADIUS) # Solid sphere moment of inertia
 
 const MU_SLIDING: float = 0.20 # Kinetic friction coefficient (sliding on cloth)
-const MU_ROLLING: float = 0.015 # Rolling resistance coefficient
-const MU_SPINNER: float = 0.044 # Vertical spin (wz) decay coefficient
-const RAIL_RESTITUTION: float = 0.88 # Cushion normal restitution
-const RAIL_FRICTION: float = 0.22 # Cushion tangential friction (English transfer)
+const MU_ROLLING: float = 0.028 # Grounded club-cloth rolling resistance coefficient
+const ROLL_SETTLE_SPEED: float = 0.18 # m/s below which cloth nap accelerates settling
+const ROLL_SETTLE_MAX_MULT: float = 2.0 # Up to 2.0x rolling decel as speed -> 0
+const MU_SPINNER: float = 0.12 # Vertical spin (wz) decay coefficient (compensated for 0.061m ball scale)
+const STATIONARY_SPIN_DECAY_MULT: float = 1.75 # Extra spin-down damping once ball stops rolling
+const RAIL_RESTITUTION: float = 0.78 # Nominal cushion restitution reference
+const RAIL_RESTITUTION_SOFT: float = 0.80 # Lively cushion rebound on soft lag shots
+const RAIL_RESTITUTION_HARD: float = 0.68 # Energy absorption on hard cushion smashes
+const RAIL_RESTITUTION_SPEED_REF: float = 8.0 # Normal impact speed (m/s) for full softening
+const RAIL_FRICTION: float = 0.22 # Cushion tangential friction (English & oblique roll transfer)
+const RAIL_NOSE_HEIGHT_RATIO: float = 0.27 # Cushion nose height above ball equator (0.27 R)
+const RAIL_NOSE_HEIGHT: float = BALL_RADIUS * RAIL_NOSE_HEIGHT_RATIO
 const BALL_RESTITUTION: float = 0.96 # Ball-to-ball normal restitution
+const BALL_BALL_FRICTION: float = 0.05 # Phenolic ball-to-ball Coulomb friction (CIT/SIT throw & spin transfer)
+const CUE_SPIN_ENERGY_COUPLING: float = 0.55 # Off-center strike trades modest linear speed for rotational energy
 
 # --- Fixed Sub-Stepping ---
 const SUB_STEPS: int = 8
@@ -47,6 +57,11 @@ const _R_MU_SLIDING_MG_OVER_MOI: float = (BALL_RADIUS * MU_SLIDING * BALL_MASS *
 const _ROLL_DECEL: float = MU_ROLLING * GRAVITY
 const _ALPHA_Z_MAG: float = 2.5 * (MU_SPINNER * GRAVITY / BALL_RADIUS)
 const _INV_BALL_RADIUS: float = 1.0 / BALL_RADIUS
+const _INV_BALL_MASS: float = 1.0 / BALL_MASS
+const _INV_MOI: float = 1.0 / MOI
+const _BALL_R_OVER_MOI: float = BALL_RADIUS / MOI
+const _NOSE_H_OVER_MOI: float = RAIL_NOSE_HEIGHT / MOI
+const _RAIL_TANGENT_DENOM: float = 1.0 + 2.5 * (1.0 + RAIL_NOSE_HEIGHT_RATIO * RAIL_NOSE_HEIGHT_RATIO)
 const _VEL_EPS_SQ: float = VELOCITY_EPSILON * VELOCITY_EPSILON
 const _MIN_DIST_SQ: float = BALL_DIAMETER * BALL_DIAMETER
 # Broad-phase swept collision reject radius: diam + max travel per 480Hz sub-step (~12.5 m/s * dt = 0.026m)
@@ -142,13 +157,17 @@ static func apply_cue_strike(
 	var dir: Vector2 = strike_vector / speed
 	var right_perp: Vector2 = Vector2(-dir.y, dir.x)
 
+	# Mild rotational-inertia energy coupling on off-center tip hits (no squirt or miscues)
+	var offset_sq: float = spin_offset.length_squared()
+	var eff_speed: float = speed / (1.0 + CUE_SPIN_ENERGY_COUPLING * offset_sq)
+
 	# Linear velocity scaled by cos(elevation) for elevated massé strikes
 	var cos_elev: float = cos(cue_elevation_rad)
 	var sin_elev: float = sin(cue_elevation_rad)
-	cue.velocity = dir * (speed * cos_elev)
+	cue.velocity = dir * (eff_speed * cos_elev)
 
-	# Spin magnitude scales linearly with tip offset and strike speed (5/(2R) * offset * v)
-	var spin_scale: float = (2.5 / BALL_RADIUS) * speed
+	# Spin magnitude scales linearly with tip offset and coupled strike speed (5/(2R) * offset * v)
+	var spin_scale: float = (2.5 / BALL_RADIUS) * eff_speed
 
 	# Top/bottom spin rotates around axis perpendicular to shot direction (right_perp):
 	# Pure forward roll along `dir` requires w = (dir.y, -dir.x) * (v / R) = -right_perp * (v / R).
@@ -251,7 +270,11 @@ static func step_substep(
 			var speed_v_sq: float = vel.x * vel.x + vel.y * vel.y
 			if speed_v_sq > _VEL_EPS_SQ:
 				var speed_v: float = sqrt(speed_v_sq)
-				var decel: float = _ROLL_DECEL * remaining_dt
+				var eff_decel_rate: float = _ROLL_DECEL
+				if speed_v < ROLL_SETTLE_SPEED:
+					var settle_t: float = 1.0 - (speed_v / ROLL_SETTLE_SPEED)
+					eff_decel_rate *= 1.0 + (ROLL_SETTLE_MAX_MULT - 1.0) * settle_t
+				var decel: float = eff_decel_rate * remaining_dt
 				if speed_v <= decel:
 					vel = Vector2.ZERO
 					ang.x = 0.0
@@ -267,10 +290,12 @@ static func step_substep(
 
 		var wz: float = ang.z
 		if wz > SPIN_EPSILON:
-			var new_wz: float = wz - _ALPHA_Z_MAG * dt
+			var wz_decay: float = _ALPHA_Z_MAG * (STATIONARY_SPIN_DECAY_MULT if (vel.x == 0.0 and vel.y == 0.0) else 1.0) * dt
+			var new_wz: float = wz - wz_decay
 			ang.z = new_wz if new_wz > 0.0 else 0.0
 		elif wz < -SPIN_EPSILON:
-			var new_wz: float = wz + _ALPHA_Z_MAG * dt
+			var wz_decay: float = _ALPHA_Z_MAG * (STATIONARY_SPIN_DECAY_MULT if (vel.x == 0.0 and vel.y == 0.0) else 1.0) * dt
+			var new_wz: float = wz + wz_decay
 			ang.z = new_wz if new_wz < 0.0 else 0.0
 		else:
 			ang.z = 0.0
@@ -427,9 +452,13 @@ static func _integrate_ball_friction(ball: BallState, dt: float) -> void:
 	if remaining_dt > 0.0:
 		# --- ROLLING STATE ---
 		var speed_v_sq: float = vel.length_squared()
-		if speed_v_sq > VELOCITY_EPSILON * VELOCITY_EPSILON:
+		if speed_v_sq > _VEL_EPS_SQ:
 			var speed_v: float = sqrt(speed_v_sq)
-			var decel: float = MU_ROLLING * GRAVITY * remaining_dt
+			var eff_decel_rate: float = _ROLL_DECEL
+			if speed_v < ROLL_SETTLE_SPEED:
+				var settle_t: float = 1.0 - (speed_v / ROLL_SETTLE_SPEED)
+				eff_decel_rate *= 1.0 + (ROLL_SETTLE_MAX_MULT - 1.0) * settle_t
+			var decel: float = eff_decel_rate * remaining_dt
 			if speed_v <= decel:
 				vel = Vector2.ZERO
 				ang.x = 0.0
@@ -437,8 +466,8 @@ static func _integrate_ball_friction(ball: BallState, dt: float) -> void:
 			else:
 				vel *= (speed_v - decel) / speed_v
 				# Enforce exact pure rolling constraint: u = 0 => wx = vy / R, wy = -vx / R
-				ang.x = vel.y / BALL_RADIUS
-				ang.y = -vel.x / BALL_RADIUS
+				ang.x = vel.y * _INV_BALL_RADIUS
+				ang.y = -vel.x * _INV_BALL_RADIUS
 		else:
 			vel = Vector2.ZERO
 			ang.x = 0.0
@@ -448,8 +477,8 @@ static func _integrate_ball_friction(ball: BallState, dt: float) -> void:
 	var wz: float = ang.z
 	if absf(wz) > SPIN_EPSILON:
 		var wz_sign: float = signf(wz)
-		var alpha_z: float = -wz_sign * 2.5 * (MU_SPINNER * GRAVITY / BALL_RADIUS)
-		var new_wz: float = wz + alpha_z * dt
+		var wz_mult: float = STATIONARY_SPIN_DECAY_MULT if (vel.x == 0.0 and vel.y == 0.0) else 1.0
+		var new_wz: float = wz - wz_sign * _ALPHA_Z_MAG * wz_mult * dt
 		ang.z = 0.0 if signf(new_wz) != wz_sign else new_wz
 	else:
 		ang.z = 0.0
@@ -483,10 +512,7 @@ static func _resolve_ball_collision_swept(
 		if vel_n >= 0.0:
 			return false
 
-		var j_n: float = -(1.0 + BALL_RESTITUTION) * 0.5 * vel_n
-		var impulse: Vector2 = normal * j_n
-		b1.velocity -= impulse
-		b2.velocity += impulse
+		_apply_ball_collision_impulse(b1, b2, normal, vel_n)
 		if events != null:
 			events.ball_collisions.append({
 				"a": b1.id,
@@ -528,17 +554,12 @@ static func _resolve_ball_collision_swept(
 	if vel_n >= 0.0:
 		return false
 
-	var j_n: float = -(1.0 + BALL_RESTITUTION) * 0.5 * vel_n
-	var impulse: Vector2 = normal * j_n
-	var new_v1: Vector2 = v1 - impulse
-	var new_v2: Vector2 = v2 + impulse
-	b1.velocity = new_v1
-	b2.velocity = new_v2
+	_apply_ball_collision_impulse(b1, b2, normal, vel_n)
 
-	# Rewind base position by new_v * t_hit so end-of-substep (pos += new_v * dt)
+	# Rewind base position by post-throw new_v * t_hit so end-of-substep (pos += new_v * dt)
 	# lands at the exact continuous position p_hit + new_v * (dt - t_hit)
-	b1.position = p1_hit - new_v1 * t_hit
-	b2.position = p2_hit - new_v2 * t_hit
+	b1.position = p1_hit - b1.velocity * t_hit
+	b2.position = p2_hit - b2.velocity * t_hit
 
 	if events != null:
 		events.ball_collisions.append({
@@ -550,6 +571,47 @@ static func _resolve_ball_collision_swept(
 			"speed": -vel_n,
 		})
 	return true
+
+
+## Applies normal restitution + clamped 2D Coulomb friction (CIT/SIT throw, side-spin gearing,
+## and follow/draw spin transfer) between two colliding equal spheres along unit `normal` (b1 -> b2).
+static func _apply_ball_collision_impulse(
+	b1: BallState,
+	b2: BallState,
+	normal: Vector2,
+	vel_n: float
+) -> void:
+	var j_n_v: float = -(1.0 + BALL_RESTITUTION) * 0.5 * vel_n
+	var v1: Vector2 = b1.velocity
+	var v2: Vector2 = b2.velocity
+	var tx: float = -normal.y
+	var ty: float = normal.x
+
+	var w1: Vector3 = b1.angular_velocity
+	var w2: Vector3 = b2.angular_velocity
+	var v_rel_t: float = ((v2.x - v1.x) * tx + (v2.y - v1.y) * ty) - BALL_RADIUS * (w1.z + w2.z)
+	var w1_t: float = w1.x * tx + w1.y * ty
+	var w2_t: float = w2.x * tx + w2.y * ty
+	var v_rel_z: float = BALL_RADIUS * (w1_t + w2_t)
+
+	# Unclamped stopping impulses for two equal solid spheres (K_eff = 7 / m)
+	var jt: float = -BALL_MASS * v_rel_t / 7.0
+	var jz: float = -BALL_MASS * v_rel_z / 7.0
+	var j_max: float = BALL_BALL_FRICTION * (BALL_MASS * j_n_v)
+	var j_tan_sq: float = jt * jt + jz * jz
+	if j_tan_sq > j_max * j_max and j_tan_sq > 1e-24:
+		var scale_f: float = j_max / sqrt(j_tan_sq)
+		jt *= scale_f
+		jz *= scale_f
+
+	var jt_v: float = jt * _INV_BALL_MASS
+	b1.velocity = Vector2(v1.x - normal.x * j_n_v - tx * jt_v, v1.y - normal.y * j_n_v - ty * jt_v)
+	b2.velocity = Vector2(v2.x + normal.x * j_n_v + tx * jt_v, v2.y + normal.y * j_n_v + ty * jt_v)
+
+	var dw_z: float = -(jt * _BALL_R_OVER_MOI)
+	var dw_xy: float = jz * _BALL_R_OVER_MOI
+	b1.angular_velocity = Vector3(w1.x + tx * dw_xy, w1.y + ty * dw_xy, w1.z + dw_z)
+	b2.angular_velocity = Vector3(w2.x + tx * dw_xy, w2.y + ty * dw_xy, w2.z + dw_z)
 
 
 static func _resolve_rail_collisions(ball: BallState, bounds: Rect2, events: StepEvents) -> void:
@@ -609,20 +671,32 @@ static func _apply_rail_impulse(
 	var tangent: Vector2 = Vector2(-normal.y, normal.x)
 	var v_t: float = ball.velocity.dot(tangent)
 
-	# Normal restitution impulse
-	var j_n: float = -(1.0 + RAIL_RESTITUTION) * BALL_MASS * v_n
-	ball.velocity += normal * (j_n / BALL_MASS)
+	# Speed-dependent viscoelastic cushion restitution
+	var e_rail: float = lerpf(
+		RAIL_RESTITUTION_SOFT,
+		RAIL_RESTITUTION_HARD,
+		clampf(-v_n / RAIL_RESTITUTION_SPEED_REF, 0.0, 1.0)
+	)
 
-	# Tangential rail friction with vertical spin (wz English transfer)
-	# Contact point on cushion is at r_rail = -R * normal.
-	# Tangential slip velocity: v_ct = v_t - R * wz
-	var v_ct: float = v_t - BALL_RADIUS * ball.angular_velocity.z
+	# 1. Normal impulse + 3D cushion-nose roll torque (r_c = -R*n - h_nose*z)
+	var j_n: float = -(1.0 + e_rail) * BALL_MASS * v_n
+	ball.velocity += normal * (j_n * _INV_BALL_MASS)
+	var nose_roll_delta: float = -(j_n * _NOSE_H_OVER_MOI)
+	ball.angular_velocity.x += tangent.x * nose_roll_delta
+	ball.angular_velocity.y += tangent.y * nose_roll_delta
+
+	# 2. Tangential rail friction coupling side English (wz) and oblique roll (w_n = w_xy . n)
+	var w_n: float = ball.angular_velocity.x * normal.x + ball.angular_velocity.y * normal.y
+	var v_ct: float = v_t - BALL_RADIUS * ball.angular_velocity.z + RAIL_NOSE_HEIGHT * w_n
 	var j_t_max: float = RAIL_FRICTION * j_n
-	var j_t_stop: float = -(v_ct * BALL_MASS) / 3.5
+	var j_t_stop: float = -(v_ct * BALL_MASS) / _RAIL_TANGENT_DENOM
 	var j_t: float = clampf(j_t_stop, -j_t_max, j_t_max)
 
-	ball.velocity += tangent * (j_t / BALL_MASS)
-	ball.angular_velocity.z += (-BALL_RADIUS * j_t) / MOI
+	ball.velocity += tangent * (j_t * _INV_BALL_MASS)
+	ball.angular_velocity.z -= j_t * _BALL_R_OVER_MOI
+	var nose_oblique_delta: float = j_t * _NOSE_H_OVER_MOI
+	ball.angular_velocity.x += normal.x * nose_oblique_delta
+	ball.angular_velocity.y += normal.y * nose_oblique_delta
 
 	if events != null:
 		events.rail_collisions.append({

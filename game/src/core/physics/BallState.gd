@@ -4,8 +4,8 @@ extends RefCounted
 ## Lightweight, deterministic state container for a single billiard ball.
 ## Used identically by live simulation and headless TrajectoryPredictor lookahead.
 
-const SLEEP_LINEAR_EPSILON: float = 0.001
-const SLEEP_ANGULAR_EPSILON: float = 0.01
+const SLEEP_LINEAR_EPSILON: float = 0.006
+const SLEEP_ANGULAR_EPSILON: float = 0.15
 
 var id: int = 0
 var position: Vector2 = Vector2.ZERO

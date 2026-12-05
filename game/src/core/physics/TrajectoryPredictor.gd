@@ -83,14 +83,12 @@ static func generate_foresight(
 	var mu_s_g: float = BilliardsPhysics._MU_SLIDING_G
 	var r_mu_s_mg_moi: float = BilliardsPhysics._R_MU_SLIDING_MG_OVER_MOI
 	var roll_decel: float = BilliardsPhysics._ROLL_DECEL
+	var roll_settle_speed: float = BilliardsPhysics.ROLL_SETTLE_SPEED
+	var roll_settle_extra: float = BilliardsPhysics.ROLL_SETTLE_MAX_MULT - 1.0
 	var alpha_z_mag: float = BilliardsPhysics._ALPHA_Z_MAG
+	var stat_spin_mult: float = BilliardsPhysics.STATIONARY_SPIN_DECAY_MULT
 	var vel_eps_sq: float = BilliardsPhysics._VEL_EPS_SQ
 	var spin_eps: float = BilliardsPhysics.SPIN_EPSILON
-	var ball_rest_half: float = (1.0 + BilliardsPhysics.BALL_RESTITUTION) * 0.5
-	var rail_rest_plus_one: float = 1.0 + BilliardsPhysics.RAIL_RESTITUTION
-	var rail_fric: float = BilliardsPhysics.RAIL_FRICTION
-	var ball_mass: float = BilliardsPhysics.BALL_MASS
-	var inv_moi: float = 1.0 / BilliardsPhysics.MOI
 
 	var min_x: float = table_bounds.position.x + r
 	var max_x: float = table_bounds.end.x - r
@@ -186,7 +184,11 @@ static func generate_foresight(
 				var speed_v_sq: float = cv.x * cv.x + cv.y * cv.y
 				if speed_v_sq > vel_eps_sq:
 					var speed_v: float = sqrt(speed_v_sq)
-					var decel: float = roll_decel * rem_dt
+					var eff_decel_rate: float = roll_decel
+					if speed_v < roll_settle_speed:
+						var settle_t: float = 1.0 - (speed_v / roll_settle_speed)
+						eff_decel_rate *= 1.0 + roll_settle_extra * settle_t
+					var decel: float = eff_decel_rate * rem_dt
 					if speed_v <= decel:
 						cv = Vector2.ZERO
 						cw.x = 0.0
@@ -202,11 +204,12 @@ static func generate_foresight(
 
 			var wz: float = cw.z
 			if wz != 0.0:
+				var wz_decay: float = alpha_z_mag * (stat_spin_mult if (cv.x == 0.0 and cv.y == 0.0) else 1.0) * dt
 				if wz > spin_eps:
-					var nwz: float = wz - alpha_z_mag * dt
+					var nwz: float = wz - wz_decay
 					cw.z = nwz if nwz > 0.0 else 0.0
 				elif wz < -spin_eps:
-					var nwz: float = wz + alpha_z_mag * dt
+					var nwz: float = wz + wz_decay
 					cw.z = nwz if nwz < 0.0 else 0.0
 				else:
 					cw.z = 0.0
@@ -271,13 +274,12 @@ static func generate_foresight(
 					var hdist: float = sqrt(hdx * hdx + hdy * hdy)
 					var nx: float = hdx / hdist if hdist > 1e-8 else 1.0
 					var ny: float = hdy / hdist if hdist > 1e-8 else 0.0
-					var vel_n: float = -cv.x * nx - cv.y * ny
-					if vel_n < 0.0:
-						var imp_mag: float = -ball_rest_half * vel_n
-						cv.x -= nx * imp_mag
-						cv.y -= ny * imp_mag
-						var sv := Vector2(nx * imp_mag, ny * imp_mag)
-						vel[best_hit_j] = sv
+					vel[cue_idx] = cv
+					ang[cue_idx] = cw
+					if _apply_ball_collision_impulse_idx(vel, ang, cue_idx, best_hit_j, nx, ny):
+						cv = vel[cue_idx]
+						cw = ang[cue_idx]
+						var sv: Vector2 = vel[best_hit_j]
 						result.ghost_ball_position = p_cue_hit
 						var rem_after_hit: float = dt - best_t_hit
 						cp = Vector2(p_cue_hit.x + cv.x * rem_after_hit, p_cue_hit.y + cv.y * rem_after_hit)
@@ -287,8 +289,6 @@ static func generate_foresight(
 						result.struck_object_ball_id = ids[best_hit_j]
 						cue_hit_object_this_step = true
 						pos[cue_idx] = cp
-						vel[cue_idx] = cv
-						ang[cue_idx] = cw
 
 			if not cue_hit_object_this_step and (cv.x != 0.0 or cv.y != 0.0):
 				if cp.x < p_min_x or cp.x > p_max_x or cp.y < p_min_y or cp.y > p_max_y:
@@ -324,40 +324,36 @@ static func generate_foresight(
 						if in_side_rail:
 							if cp.x < min_x:
 								cp.x = min_x
-								if cv.x < 0.0:
-									var jn: float = -rail_rest_plus_one * ball_mass * cv.x
-									cv.x += jn / ball_mass
-									var jt: float = clampf(-(cv.y - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-									cv.y += jt / ball_mass
-									cw.z -= r * jt * inv_moi
+								vel[cue_idx] = cv
+								ang[cue_idx] = cw
+								if _apply_rail_impulse_idx(vel, ang, cue_idx, 1.0, 0.0):
+									cv = vel[cue_idx]
+									cw = ang[cue_idx]
 									cue_bounced_this_step = true
 							elif cp.x > max_x:
 								cp.x = max_x
-								if cv.x > 0.0:
-									var jn: float = rail_rest_plus_one * ball_mass * cv.x
-									cv.x -= jn / ball_mass
-									var jt: float = clampf(-(-cv.y - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-									cv.y -= jt / ball_mass
-									cw.z -= r * jt * inv_moi
+								vel[cue_idx] = cv
+								ang[cue_idx] = cw
+								if _apply_rail_impulse_idx(vel, ang, cue_idx, -1.0, 0.0):
+									cv = vel[cue_idx]
+									cw = ang[cue_idx]
 									cue_bounced_this_step = true
 						if in_end_rail:
 							if cp.y < min_y:
 								cp.y = min_y
-								if cv.y < 0.0:
-									var jn: float = -rail_rest_plus_one * ball_mass * cv.y
-									cv.y += jn / ball_mass
-									var jt: float = clampf(-(-cv.x - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-									cv.x -= jt / ball_mass
-									cw.z -= r * jt * inv_moi
+								vel[cue_idx] = cv
+								ang[cue_idx] = cw
+								if _apply_rail_impulse_idx(vel, ang, cue_idx, 0.0, 1.0):
+									cv = vel[cue_idx]
+									cw = ang[cue_idx]
 									cue_bounced_this_step = true
 							elif cp.y > max_y:
 								cp.y = max_y
-								if cv.y > 0.0:
-									var jn: float = rail_rest_plus_one * ball_mass * cv.y
-									cv.y -= jn / ball_mass
-									var jt: float = clampf(-(cv.x - r * cw.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-									cv.x += jt / ball_mass
-									cw.z -= r * jt * inv_moi
+								vel[cue_idx] = cv
+								ang[cue_idx] = cw
+								if _apply_rail_impulse_idx(vel, ang, cue_idx, 0.0, -1.0):
+									cv = vel[cue_idx]
+									cw = ang[cue_idx]
 									cue_bounced_this_step = true
 						if has_pockets and (not in_side_rail or not in_end_rail):
 							for f_idx in range(facing_pair_count):
@@ -378,11 +374,11 @@ static func generate_foresight(
 									var fny: float = fdy / fdist if fdist > 1e-8 else 0.0
 									cp.x = cx + fnx * r
 									cp.y = cy + fny * r
-									var vn: float = cv.x * fnx + cv.y * fny
-									if vn < 0.0:
-										var jn_f: float = -rail_rest_plus_one * vn
-										cv.x += fnx * jn_f
-										cv.y += fny * jn_f
+									vel[cue_idx] = cv
+									ang[cue_idx] = cw
+									if _apply_rail_impulse_idx(vel, ang, cue_idx, fnx, fny):
+										cv = vel[cue_idx]
+										cw = ang[cue_idx]
 										cue_bounced_this_step = true
 				if alive[cue_idx] == 1:
 					if has_obstacles:
@@ -398,11 +394,11 @@ static func generate_foresight(
 								var ony: float = ody / odist if odist > 1e-8 else -1.0
 								cp.x += onx * (r - odist)
 								cp.y += ony * (r - odist)
-								var vn: float = cv.x * onx + cv.y * ony
-								if vn < 0.0:
-									var jn_o: float = -rail_rest_plus_one * vn
-									cv.x += onx * jn_o
-									cv.y += ony * jn_o
+								vel[cue_idx] = cv
+								ang[cue_idx] = cw
+								if _apply_rail_impulse_idx(vel, ang, cue_idx, onx, ony):
+									cv = vel[cue_idx]
+									cw = ang[cue_idx]
 									cue_bounced_this_step = true
 					if not cue_bounced_this_step or max_bounces < 0 or bounce_count + 1 <= max_bounces:
 						cp.x += cv.x * dt
@@ -453,7 +449,11 @@ static func generate_foresight(
 					var speed_v_sq: float = v.x * v.x + v.y * v.y
 					if speed_v_sq > vel_eps_sq:
 						var speed_v: float = sqrt(speed_v_sq)
-						var decel: float = roll_decel * rem_dt
+						var eff_decel_rate: float = roll_decel
+						if speed_v < roll_settle_speed:
+							var settle_t: float = 1.0 - (speed_v / roll_settle_speed)
+							eff_decel_rate *= 1.0 + roll_settle_extra * settle_t
+						var decel: float = eff_decel_rate * rem_dt
 						if speed_v <= decel:
 							v = Vector2.ZERO
 							w.x = 0.0
@@ -469,11 +469,12 @@ static func generate_foresight(
 
 				var wz: float = w.z
 				if wz != 0.0:
+					var wz_decay: float = alpha_z_mag * (stat_spin_mult if (v.x == 0.0 and v.y == 0.0) else 1.0) * dt
 					if wz > spin_eps:
-						var nwz: float = wz - alpha_z_mag * dt
+						var nwz: float = wz - wz_decay
 						w.z = nwz if nwz > 0.0 else 0.0
 					elif wz < -spin_eps:
-						var nwz: float = wz + alpha_z_mag * dt
+						var nwz: float = wz + wz_decay
 						w.z = nwz if nwz < 0.0 else 0.0
 					else:
 						w.z = 0.0
@@ -511,13 +512,9 @@ static func generate_foresight(
 						p.x -= nx * half_ov
 						p.y -= ny * half_ov
 						pos[j] = Vector2(pj.x + nx * half_ov, pj.y + ny * half_ov)
-						var v2: Vector2 = vel[j]
-						var vel_n: float = (v2.x - v.x) * nx + (v2.y - v.y) * ny
-						if vel_n < 0.0:
-							var imp_mag: float = -ball_rest_half * vel_n
-							v.x -= nx * imp_mag
-							v.y -= ny * imp_mag
-							vel[j] = Vector2(v2.x + nx * imp_mag, v2.y + ny * imp_mag)
+						vel[i] = v
+						if _apply_ball_collision_impulse_idx(vel, ang, i, j, nx, ny):
+							v = vel[i]
 
 				var hit_rail: bool = false
 				if p.x < p_min_x or p.x > p_max_x or p.y < p_min_y or p.y > p_max_y:
@@ -562,49 +559,29 @@ static func generate_foresight(
 					if in_side_rail:
 						if p.x < min_x:
 							p.x = min_x
-							if v.x < 0.0:
-								var jn: float = -rail_rest_plus_one * ball_mass * v.x
-								v.x += jn / ball_mass
-								var w: Vector3 = ang[i]
-								var jt: float = clampf(-(v.y - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-								v.y += jt / ball_mass
-								w.z -= r * jt * inv_moi
-								ang[i] = w
+							vel[i] = v
+							if _apply_rail_impulse_idx(vel, ang, i, 1.0, 0.0):
+								v = vel[i]
 								hit_rail = true
 						elif p.x > max_x:
 							p.x = max_x
-							if v.x > 0.0:
-								var jn: float = rail_rest_plus_one * ball_mass * v.x
-								v.x -= jn / ball_mass
-								var w: Vector3 = ang[i]
-								var jt: float = clampf(-(-v.y - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-								v.y -= jt / ball_mass
-								w.z -= r * jt * inv_moi
-								ang[i] = w
+							vel[i] = v
+							if _apply_rail_impulse_idx(vel, ang, i, -1.0, 0.0):
+								v = vel[i]
 								hit_rail = true
 
 					if in_end_rail:
 						if p.y < min_y:
 							p.y = min_y
-							if v.y < 0.0:
-								var jn: float = -rail_rest_plus_one * ball_mass * v.y
-								v.y += jn / ball_mass
-								var w: Vector3 = ang[i]
-								var jt: float = clampf(-(-v.x - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-								v.x -= jt / ball_mass
-								w.z -= r * jt * inv_moi
-								ang[i] = w
+							vel[i] = v
+							if _apply_rail_impulse_idx(vel, ang, i, 0.0, 1.0):
+								v = vel[i]
 								hit_rail = true
 						elif p.y > max_y:
 							p.y = max_y
-							if v.y > 0.0:
-								var jn: float = rail_rest_plus_one * ball_mass * v.y
-								v.y -= jn / ball_mass
-								var w: Vector3 = ang[i]
-								var jt: float = clampf(-(v.x - r * w.z) * ball_mass / 3.5, -rail_fric * jn, rail_fric * jn)
-								v.x += jt / ball_mass
-								w.z -= r * jt * inv_moi
-								ang[i] = w
+							vel[i] = v
+							if _apply_rail_impulse_idx(vel, ang, i, 0.0, -1.0):
+								v = vel[i]
 								hit_rail = true
 
 					if has_pockets and (not in_side_rail or not in_end_rail):
@@ -626,11 +603,9 @@ static func generate_foresight(
 								var fny: float = fdy / fdist if fdist > 1e-8 else 0.0
 								p.x = cx + fnx * r
 								p.y = cy + fny * r
-								var vn: float = v.x * fnx + v.y * fny
-								if vn < 0.0:
-									var jn_f: float = -rail_rest_plus_one * vn
-									v.x += fnx * jn_f
-									v.y += fny * jn_f
+								vel[i] = v
+								if _apply_rail_impulse_idx(vel, ang, i, fnx, fny):
+									v = vel[i]
 									hit_rail = true
 
 				if has_obstacles:
@@ -646,11 +621,9 @@ static func generate_foresight(
 							var ony: float = ody / odist if odist > 1e-8 else -1.0
 							p.x += onx * (r - odist)
 							p.y += ony * (r - odist)
-							var vn: float = v.x * onx + v.y * ony
-							if vn < 0.0:
-								var jn_o: float = -rail_rest_plus_one * vn
-								v.x += onx * jn_o
-								v.y += ony * jn_o
+							vel[i] = v
+							if _apply_rail_impulse_idx(vel, ang, i, onx, ony):
+								v = vel[i]
 								hit_rail = true
 
 				vel[i] = v
@@ -896,3 +869,99 @@ static func _clip_object_direction_ray(
 					break
 
 	return origin + dir * maxf(0.0, t_final)
+
+
+## Bit-exact mirror of BilliardsPhysics._apply_rail_impulse() over PackedArrays
+## (viscoelastic restitution + 3D cushion-nose roll torque + tangential English/oblique coupling).
+static func _apply_rail_impulse_idx(
+	vel: PackedVector2Array,
+	ang: PackedVector3Array,
+	idx: int,
+	nx: float,
+	ny: float
+) -> bool:
+	var v: Vector2 = vel[idx]
+	var vn: float = v.x * nx + v.y * ny
+	if vn >= 0.0:
+		return false
+	var w: Vector3 = ang[idx]
+	var tx: float = -ny
+	var ty: float = nx
+	var vt: float = v.x * tx + v.y * ty
+
+	var e_rail: float = lerpf(
+		BilliardsPhysics.RAIL_RESTITUTION_SOFT,
+		BilliardsPhysics.RAIL_RESTITUTION_HARD,
+		clampf(-vn / BilliardsPhysics.RAIL_RESTITUTION_SPEED_REF, 0.0, 1.0)
+	)
+	var jn: float = -(1.0 + e_rail) * BilliardsPhysics.BALL_MASS * vn
+	var jn_v: float = jn * BilliardsPhysics._INV_BALL_MASS
+	v.x += nx * jn_v
+	v.y += ny * jn_v
+	var nose_roll_delta: float = -(jn * BilliardsPhysics._NOSE_H_OVER_MOI)
+	w.x += tx * nose_roll_delta
+	w.y += ty * nose_roll_delta
+
+	var wn: float = w.x * nx + w.y * ny
+	var v_ct: float = vt - BilliardsPhysics.BALL_RADIUS * w.z + BilliardsPhysics.RAIL_NOSE_HEIGHT * wn
+	var jt_max: float = BilliardsPhysics.RAIL_FRICTION * jn
+	var jt_stop: float = -(v_ct * BilliardsPhysics.BALL_MASS) / BilliardsPhysics._RAIL_TANGENT_DENOM
+	var jt: float = clampf(jt_stop, -jt_max, jt_max)
+
+	var jt_v: float = jt * BilliardsPhysics._INV_BALL_MASS
+	v.x += tx * jt_v
+	v.y += ty * jt_v
+	w.z -= jt * BilliardsPhysics._BALL_R_OVER_MOI
+	var nose_oblique_delta: float = jt * BilliardsPhysics._NOSE_H_OVER_MOI
+	w.x += nx * nose_oblique_delta
+	w.y += ny * nose_oblique_delta
+
+	vel[idx] = v
+	ang[idx] = w
+	return true
+
+
+## Bit-exact mirror of BilliardsPhysics._apply_ball_collision_impulse() over PackedArrays
+## (normal restitution + clamped 2D Coulomb CIT/SIT throw, side-spin gearing & follow/draw transfer).
+static func _apply_ball_collision_impulse_idx(
+	vel: PackedVector2Array,
+	ang: PackedVector3Array,
+	idx_a: int,
+	idx_b: int,
+	nx: float,
+	ny: float
+) -> bool:
+	var v1: Vector2 = vel[idx_a]
+	var v2: Vector2 = vel[idx_b]
+	var vel_n: float = (v2.x - v1.x) * nx + (v2.y - v1.y) * ny
+	if vel_n >= 0.0:
+		return false
+	var j_n_v: float = -(1.0 + BilliardsPhysics.BALL_RESTITUTION) * 0.5 * vel_n
+	var tx: float = -ny
+	var ty: float = nx
+
+	var w1: Vector3 = ang[idx_a]
+	var w2: Vector3 = ang[idx_b]
+	var v_rel_t: float = ((v2.x - v1.x) * tx + (v2.y - v1.y) * ty) - BilliardsPhysics.BALL_RADIUS * (w1.z + w2.z)
+	var w1_t: float = w1.x * tx + w1.y * ty
+	var w2_t: float = w2.x * tx + w2.y * ty
+	var v_rel_z: float = BilliardsPhysics.BALL_RADIUS * (w1_t + w2_t)
+
+	var jt: float = -BilliardsPhysics.BALL_MASS * v_rel_t / 7.0
+	var jz: float = -BilliardsPhysics.BALL_MASS * v_rel_z / 7.0
+	var j_max: float = BilliardsPhysics.BALL_BALL_FRICTION * (BilliardsPhysics.BALL_MASS * j_n_v)
+	var j_tan_sq: float = jt * jt + jz * jz
+	if j_tan_sq > j_max * j_max and j_tan_sq > 1e-24:
+		var scale_f: float = j_max / sqrt(j_tan_sq)
+		jt *= scale_f
+		jz *= scale_f
+
+	var jt_v: float = jt * BilliardsPhysics._INV_BALL_MASS
+	vel[idx_a] = Vector2(v1.x - nx * j_n_v - tx * jt_v, v1.y - ny * j_n_v - ty * jt_v)
+	vel[idx_b] = Vector2(v2.x + nx * j_n_v + tx * jt_v, v2.y + ny * j_n_v + ty * jt_v)
+
+	var dw_z: float = -(jt * BilliardsPhysics._BALL_R_OVER_MOI)
+	var dw_xy: float = jz * BilliardsPhysics._BALL_R_OVER_MOI
+	ang[idx_a] = Vector3(w1.x + tx * dw_xy, w1.y + ty * dw_xy, w1.z + dw_z)
+	ang[idx_b] = Vector3(w2.x + tx * dw_xy, w2.y + ty * dw_xy, w2.z + dw_z)
+	return true

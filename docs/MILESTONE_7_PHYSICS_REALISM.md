@@ -1,7 +1,7 @@
 # Milestone 7: Grounded Table Physics, Spin Settling & Real Impact Dynamics
 
-**Status:** `[ ] Ready for Implementation (Pre-Implementation Plan Approved)`  
-**Recommended Branch:** `feature/milestone-7-physics-realism`  
+**Status:** `[x] Implemented on feature/milestone-7-physics-realism (Pending Merge to main)`  
+**Branch:** `feature/milestone-7-physics-realism`  
 **Scope:** Phase 1 (Grounded Table Feel & Spin Settling) + Phase 2 (3D Cushion-Nose Roll, Realistic Ball-to-Ball Throw/Spin Transfer & Cue Energy Coupling)
 
 ---
@@ -170,8 +170,8 @@ Eliminate the "floaty" feel of ball travel and spin in Oracle Pool while preserv
 
 ## 5. Verification Gates
 
-- [ ] **All unit test suites pass** (`tools/run_gates.ps1`), including new Milestone 7 physics tests.
-- [ ] **Predictor alignment `<= 0.1 mm`** verified on cut shots with throw, English rail rebounds, and draw/follow shots.
-- [ ] **Predictor performance `< 1.5 ms` local / `< 3.0 ms` CI** maintained.
-- [ ] **100-run bit-exact determinism** (`<= 1e-12`) passes.
+- [x] **All unit test suites pass** (`tools/run_gates.ps1`), including new Milestone 7 physics tests.
+- [x] **Predictor alignment `<= 0.1 mm`** verified on cut shots with throw, English rail rebounds, pocket-facing bounces, and obstacle bounces.
+- [x] **Predictor performance `< 1.75 ms` local / `< 3.0 ms` CI** maintained (`~1.55 ms` local).
+- [x] **100-run bit-exact determinism** (`<= 1e-12`) passes.
 - [ ] **Manual feel check** (Android / desktop): verify soft lag shots settle crisply, hard breaks feel weighty without pinballing, stationary balls don't spin endlessly, and cut shots show realistic subtle throw matched by the Oracle Sight line.

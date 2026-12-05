@@ -44,7 +44,7 @@ Deliver a persistent Credits (`CR`) progression loop paired with an **Equip-3 Ch
 
 ## Milestone 7: Grounded Table Physics, Spin Settling & Real Impact Dynamics
 
-**Status:** `[ ] Ready for Implementation — Full-Scale Plan Approved`  
+**Status:** `[x] Implemented on feature/milestone-7-physics-realism (Pending Merge to main)`  
 **Full-Scale Blueprint:** [`docs/MILESTONE_7_PHYSICS_REALISM.md`](MILESTONE_7_PHYSICS_REALISM.md)
 
 ### Objective

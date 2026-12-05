@@ -675,8 +675,8 @@ func _test_active_skills_table_and_scratch_shield(failures: Array[String]) -> vo
 	# Baseline check before activation
 	if not is_equal_approx(table.foresight_max_distance, 2.6) or table.foresight_max_bounces != 0:
 		failures.append("Baseline check: expected 2.6m / 0 bounces before skill activation.")
-	if not is_equal_approx(hud.spin_widget.safe_radius, 0.65) or not is_equal_approx(hud.power_plunger.max_power_mps, 9.5):
-		failures.append("Baseline check: expected 0.65 spin / 9.5 m/s power before skill activation.")
+	if not is_equal_approx(hud.spin_widget.safe_radius, 0.65) or not is_equal_approx(hud.power_plunger.max_power_mps, 8.5):
+		failures.append("Baseline check: expected 0.65 spin / 8.5 m/s power before skill activation.")
 
 	# Activate all 3 skills (35 + 25 + 25 = 85 <= 150)
 	if not table.activate_skill("oracle_sight") or not table.activate_skill("vibrio_overdrive") or not table.activate_skill("power_surge"):
@@ -685,8 +685,8 @@ func _test_active_skills_table_and_scratch_shield(failures: Array[String]) -> vo
 		failures.append("Oracle Sight R3: expected 4.5m / unlimited bounces when active.")
 	if not is_equal_approx(hud.spin_widget.safe_radius, 0.92):
 		failures.append("Vibrio Overdrive R3: expected 0.92 safe radius when active.")
-	if not is_equal_approx(hud.power_plunger.max_power_mps, 12.5) or not hud.power_plunger.power_boost_active:
-		failures.append("Power Surge R3: expected 12.5 m/s max power and power_boost_active=true.")
+	if not is_equal_approx(hud.power_plunger.max_power_mps, 11.5) or not hud.power_plunger.power_boost_active:
+		failures.append("Power Surge R3: expected 11.5 m/s max power and power_boost_active=true.")
 
 	# Test Gravity Well R3 (+30% pocket radius) & Scratch Shield R2 (saves 8-ball scratch-on-8!)
 	prog["equipped_skills"] = ["gravity_well", "scratch_shield"]

@@ -60,7 +60,7 @@ Use this document as a hands-on testing checklist and exact numeric reference fo
 - [ ] **Spot-Check All 7 Skills:**
   - **Oracle Sight:** Extended trajectory line, rail bounces, object-ball path, and post-contact cue path.
   - **Vibrio Overdrive:** Enlarged safe spin circle in both `SpinWidget` and `SpinDialog`.
-  - **Power Surge:** Higher max plunger power (`11.0 / 11.8 / 12.5 m/s`) + glowing plunger border.
+  - **Power Surge:** Higher max plunger power (`9.8 / 10.6 / 11.5 m/s`) + glowing plunger border.
   - **Gravity Well:** Glowing expanded pocket capture rings on the table + more forgiving pocket drops.
   - **Scratch Shield:** Green cue-ball halo; negates scratch foul/life loss (R1 passes turn in 8/9-Ball, R2 keeps turn on pot & saves 8-ball scratch, R3 preserves run-out streak).
   - **Midas Shot:** Gold cue-ball halo; multiplies Credits earned on that shot (`2.0x / 2.5x / 3.0x`).
@@ -157,7 +157,7 @@ Equal **16.7% (1/6)** base weight each: **Glossy Solid**, **Classic Stripe**, **
 | :--- | :---: | :--- | :--- | :--- |
 | **Oracle Sight** | `55 / 45 / 35` | 3.5 m · 2 bounces · 1.0 m obj + cue | 4.0 m · 3 bounces · 1.8 m obj bounces | 4.5 m · Unlimited · 3.0 m full path |
 | **Vibrio Overdrive** | `45 / 35 / 25` | 80% R safe English tip range | 86% R safe English tip range | 92% R safe English tip range |
-| **Power Surge** | `45 / 35 / 25` | 11.0 m/s max strike power | 11.8 m/s max strike power | 12.5 m/s max strike power |
+| **Power Surge** | `45 / 35 / 25` | 9.8 m/s max strike power | 10.6 m/s max strike power | 11.5 m/s max strike power |
 | **Gravity Well** | `70 / 55 / 45` | +15% pocket capture radius | +22% pocket capture radius | +30% pocket capture radius |
 | **Scratch Shield** | `65 / 55 / 45` | Negates scratch foul & BIH | Negates scratch + keeps turn on pot | Full ward + protects run-out streak |
 | **Midas Shot** | `55 / 45 / 35` | 2.0x Credits on shot | 2.5x Credits on shot | 3.0x Credits on shot |

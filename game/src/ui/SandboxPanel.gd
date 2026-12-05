@@ -150,8 +150,8 @@ func _build_ui() -> void:
 	_spin_slider.value_changed.connect(_on_any_control_changed)
 	vbox.add_child(spin_row["container"])
 
-	# 4. Strike Max Power (6.5 - 12.5 m/s)
-	var power_row := _make_slider_row("Strike Max Power", 6.5, 12.5, 0.5, 9.5)
+	# 4. Strike Max Power (6.0 - 11.5 m/s)
+	var power_row := _make_slider_row("Strike Max Power", 6.0, 11.5, 0.25, 8.5)
 	_power_slider = power_row["slider"]
 	_power_val_label = power_row["label"]
 	_power_slider.value_changed.connect(_on_any_control_changed)
