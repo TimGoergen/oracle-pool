@@ -11,6 +11,7 @@ func run() -> Array[String]:
 	_test_obstacle_bumper_rebound(failures)
 	_test_sound_fx_synthesis_and_proportional_haptics(failures)
 	_test_audio_settings_persistence(failures)
+	_test_visual_grounding_and_roll_cadence(failures)
 	return failures
 
 
@@ -144,3 +145,121 @@ func _test_audio_settings_persistence(failures: Array[String]) -> void:
 		failures.append("Audio settings round-trip: expected volume_linear=0.45, muted=true, got %s." % str(loaded))
 
 	GameStateStore.clear_saved_game(path)
+
+
+func _test_visual_grounding_and_roll_cadence(failures: Array[String]) -> void:
+	# 1. Verify orientation integration uses true 1:1 physical angular velocity (no artificial roll slip)
+	var roll_ball := BallState.new(0, Vector2(0.635, 1.27))
+	var test_w := Vector3(12.0, 0.0, 0.0)
+	roll_ball.angular_velocity = test_w
+	var dt: float = 0.01
+	BilliardsPhysicsScript._integrate_orientation(roll_ball, dt)
+	var measured_angle: float = 2.0 * acos(clampf(absf(roll_ball.orientation.w), 0.0, 1.0))
+	var expected_angle: float = test_w.length() * dt
+	if absf(measured_angle - expected_angle) > 1e-5:
+		failures.append(
+			"Physical 1:1 roll: expected angle %.6f rad, got %.6f rad." % [expected_angle, measured_angle]
+		)
+
+	# 2. Physics invariance check: integrate_orientation=true vs false must yield identical trajectories
+	var bounds: Rect2 = BilliardsPhysicsScript.get_default_table_bounds()
+	var pockets: PackedVector2Array = BilliardsPhysicsScript.get_default_pockets(bounds)
+	var balls_vis: Array[BallState] = [
+		BallState.new(0, Vector2(0.635, 1.90)),
+		BallState.new(1, Vector2(0.660, 1.10)),
+	]
+	var balls_novis: Array[BallState] = [
+		BallState.new(0, Vector2(0.635, 1.90)),
+		BallState.new(1, Vector2(0.660, 1.10)),
+	]
+	BilliardsPhysicsScript.apply_cue_strike(balls_vis[0], Vector2(0.45, -5.8), Vector2(0.5, -0.45))
+	BilliardsPhysicsScript.apply_cue_strike(balls_novis[0], Vector2(0.45, -5.8), Vector2(0.5, -0.45))
+
+	for _step in range(360):
+		BilliardsPhysicsScript.step_substep(balls_vis, bounds, BilliardsPhysicsScript.DELTA_TIME, pockets, BilliardsPhysicsScript.DEFAULT_POCKET_RADIUS, null, true)
+		BilliardsPhysicsScript.step_substep(balls_novis, bounds, BilliardsPhysicsScript.DELTA_TIME, pockets, BilliardsPhysicsScript.DEFAULT_POCKET_RADIUS, null, false)
+
+	for i in range(balls_vis.size()):
+		var a: BallState = balls_vis[i]
+		var b: BallState = balls_novis[i]
+		if a.position.distance_to(b.position) > 1e-12:
+			failures.append("Visual roll invariance: ball %d position diverged (%.3e m)." % [i, a.position.distance_to(b.position)])
+		if a.velocity.distance_to(b.velocity) > 1e-12:
+			failures.append("Visual roll invariance: ball %d velocity diverged (%.3e m/s)." % [i, a.velocity.distance_to(b.velocity)])
+		if a.angular_velocity.distance_to(b.angular_velocity) > 1e-12:
+			failures.append("Visual roll invariance: ball %d angular_velocity diverged." % i)
+	if balls_vis[0].orientation.is_equal_approx(Quaternion.IDENTITY):
+		failures.append("Visual roll cadence: cue ball orientation did not rotate when integrate_orientation=true.")
+	if not balls_novis[0].orientation.is_equal_approx(Quaternion.IDENTITY):
+		failures.append("Visual roll invariance: cue ball orientation rotated when integrate_orientation=false.")
+
+	# 3. Procedural worsted felt grain & overhead lamp vignette textures (headless + deterministic + subtle)
+	var grain_a: ImageTexture = Table._get_felt_grain_texture()
+	var grain_b: ImageTexture = Table._get_felt_grain_texture()
+	if grain_a == null or grain_a != grain_b:
+		failures.append("Felt grain: expected cached singleton ImageTexture.")
+	elif grain_a.get_width() != 256 or grain_a.get_height() != 256:
+		failures.append("Felt grain: expected 256x256 texture, got %dx%d." % [grain_a.get_width(), grain_a.get_height()])
+	else:
+		var img_a: Image = grain_a.get_image()
+		var data_a: PackedByteArray = img_a.get_data()
+		var max_alpha_byte: int = 0
+		var non_zero_pixels: int = 0
+		for p in range(0, data_a.size(), 4):
+			var ab: int = data_a[p + 3]
+			if ab > max_alpha_byte:
+				max_alpha_byte = ab
+			if ab > 0:
+				non_zero_pixels += 1
+		if non_zero_pixels < 1000 or max_alpha_byte == 0:
+			failures.append("Felt grain: generated texture is empty or lacks visible grain variation.")
+		elif max_alpha_byte > 30:
+			failures.append("Felt grain: max alpha byte %d exceeds subtle ceiling (30) and may reduce contrast." % max_alpha_byte)
+
+		# Clear static cache and verify byte-identical deterministic regeneration
+		Table._felt_grain_texture = null
+		var grain_regen: ImageTexture = Table._get_felt_grain_texture()
+		if grain_regen.get_image().get_data() != data_a:
+			failures.append("Felt grain: regenerated procedural texture was not deterministic.")
+
+	var lamp_a: ImageTexture = Table._get_lamp_vignette_texture()
+	var lamp_b: ImageTexture = Table._get_lamp_vignette_texture()
+	if lamp_a == null or lamp_a != lamp_b:
+		failures.append("Lamp vignette: expected cached singleton ImageTexture.")
+	elif lamp_a.get_width() != 128 or lamp_a.get_height() != 256:
+		failures.append("Lamp vignette: expected 128x256 texture, got %dx%d." % [lamp_a.get_width(), lamp_a.get_height()])
+	else:
+		var lamp_img: Image = lamp_a.get_image()
+		var center_px: Color = lamp_img.get_pixel(56, 108) # Near overhead lamp center (0.44, 0.42)
+		var corner_px: Color = lamp_img.get_pixel(2, 250)  # Bottom-left rail corner
+		if center_px.g <= corner_px.g or center_px.a <= 0.01 or corner_px.a <= 0.03:
+			failures.append("Lamp vignette: expected bright center lift and subtle dark emerald rail vignette.")
+		if corner_px.a > 0.22:
+			failures.append("Lamp vignette: corner alpha %.3f exceeds subtle limit (0.22)." % corner_px.a)
+
+	# 4. Smooth radial ball shadow textures (headless + cached + feathered zero-alpha border)
+	var cast_tex: ImageTexture = Ball._get_shadow_cast_texture()
+	var contact_tex: ImageTexture = Ball._get_shadow_contact_texture()
+	if cast_tex == null or cast_tex != Ball._get_shadow_cast_texture() or cast_tex.get_width() != 64 or cast_tex.get_height() != 64:
+		failures.append("Ball shadow cast: expected cached 64x64 ImageTexture.")
+	else:
+		var cast_img: Image = cast_tex.get_image()
+		if cast_img.get_pixel(32, 32).a < 0.25 or cast_img.get_pixel(0, 0).a > 0.01:
+			failures.append("Ball shadow cast: expected opaque center and feathered zero-alpha border.")
+
+	if contact_tex == null or contact_tex != Ball._get_shadow_contact_texture() or contact_tex.get_width() != 64 or contact_tex.get_height() != 64:
+		failures.append("Ball shadow contact AO: expected cached 64x64 ImageTexture.")
+	else:
+		var ao_img: Image = contact_tex.get_image()
+		if ao_img.get_pixel(32, 32).a < 0.45 or ao_img.get_pixel(0, 0).a > 0.01:
+			failures.append("Ball shadow contact AO: expected strong grounded center and feathered zero-alpha border.")
+
+	# 5. Headless Table scene instantiation + texture repeat & draw smoke check
+	var table: Table = TableScene.instantiate()
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	tree.root.add_child(table)
+	if table.texture_repeat != CanvasItem.TEXTURE_REPEAT_ENABLED:
+		failures.append("Table visual grounding: expected Table.texture_repeat == TEXTURE_REPEAT_ENABLED for tiled felt.")
+	table.queue_redraw()
+	tree.root.remove_child(table)
+	table.free()
