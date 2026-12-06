@@ -1,14 +1,14 @@
-# Milestone 8: Visual Grounding & Familiar Ball Roll Cadence
+# Milestone 8: Visual Grounding (Contact Shadows & Procedural Felt)
 
 **Status:** `[x] Implemented on feature/milestone-8-visual-grounding (Pending Merge to main)`  
 **Recommended Branch:** `feature/milestone-8-visual-grounding`  
-**Scope:** Phase 3 — Familiar-Cadence Visual Roll Speed, Grounded Contact Shadows & Subtle Procedural Felt Grain
+**Scope:** Phase 3 — Smooth Grounded Contact Shadows & Subtle Procedural Worsted Felt Grain (preserving true 1:1 physical roll)
 
 ---
 
 ## 1. Objective
 
-Make the balls visually *feel* firmly seated on the cloth and roll with the familiar visual cadence of regulation pool balls — even at Oracle Pool's mobile-friendly 2.13× oversized `BALL_RADIUS` — with zero impact on deterministic physics or `TrajectoryPredictor` performance.
+Make the balls visually *feel* firmly seated on the cloth with smooth radial grounded contact shadows and subtle worsted felt grain — while preserving true 1:1 physical ball rolling and zero impact on deterministic physics or `TrajectoryPredictor` performance.
 
 ---
 
@@ -22,37 +22,18 @@ Make the balls visually *feel* firmly seated on the cloth and roll with the fami
 
 ## 3. Detailed Technical Specification
 
-### 3.1 Familiar-Cadence Visual Roll Rate
+### 3.1 Ball Roll Fidelity (True 1:1 Physical Roll Preserved)
 **Files:** `game/src/core/physics/BilliardsPhysics.gd` (`_integrate_orientation`)
 
-- **Why:** Because `BALL_RADIUS = 0.061 m` is **2.13×** regulation (`0.028575 m`), pure 1:1 visual rolling rotates at only `0.47×` the revolutions-per-meter of a real pool ball, making rolling balls look slow/floaty.
-- **How:** Add a visual-only orientation integration scale constant:
-  ```gdscript
-  const VISUAL_ROLL_SCALE: float = 1.75 # Compensates for 2.13x arcade ball radius to maximize visual roll familiarity
-  ```
-  In `BilliardsPhysics._integrate_orientation(ball: BallState, dt: float)`:
-  ```gdscript
-  static func _integrate_orientation(ball: BallState, dt: float) -> void:
-      var w: Vector3 = ball.angular_velocity
-      var w_len: float = w.length()
-      if w_len > 1e-6:
-          var dq := Quaternion(w / w_len, w_len * VISUAL_ROLL_SCALE * dt)
-          ball.orientation = (dq * ball.orientation).normalized()
-  ```
-- **Why this is clean and safe:**
-  - `TrajectoryPredictor` skips orientation integration (`integrate_orientation = false`), so lookahead accuracy and performance are **100% untouched**.
-  - Scaling the full 3D `angular_velocity` vector uniformly preserves the exact spin axis and relative ratio between forward roll, backspin draw reversal, and side English — so sliding-to-rolling transitions and 6-dot cue-ball spin cues remain physically honest while turning at a familiar real-pool cadence.
-  - *Tuning guidance during visual check:* Target range is `1.65–1.85` (1.75 default); avoid `>= 2.13` if fast English exhibits 60Hz temporal aliasing/strobing on striped or 6-dot balls.
+- **Playtest Outcome:** Scaling visual orientation by `1.75×` introduced subtle perceptible surface slip on mobile screens compared to Milestone 7. Reverted to strict **1:1 physical orientation integration** (`w_len * dt`) so every rolling ball stays visually locked to the felt texture underneath.
 
-### 3.2 Grounded Contact Shadow
-**File:** `game/src/table/Ball.gd` (`_draw`)
+### 3.2 Smooth Grounded Contact Shadow
+**File:** `game/src/table/Ball.gd` (`_draw`, `_get_shadow_cast_texture`, `_get_shadow_contact_texture`)
 
-- **Current issue:** `Ball.gd._draw()` draws two soft offset circles at `(3.5, 5.5)` (`r * 1.05`, alpha `0.13`) and `(2.5, 4.0)` (`r * 0.94`, alpha `0.22`), which visually lifts the ball a few pixels off the table like a floating orb.
-- **Upgrade:** Replace with a 3-layer grounded shadow anchored tightly under the ball's contact patch (scaled proportionally to `ball_radius_px` so it looks consistent across 16:9 and 20:9 displays):
-  1. **Soft cast penumbra** (overhead lamp offset): offset `Vector2(0.11, 0.17) * ball_radius_px`, radius `ball_radius_px * 1.04`, `Color(0.0, 0.0, 0.0, 0.14)`.
-  2. **Mid cast umbra**: offset `Vector2(0.07, 0.11) * ball_radius_px`, radius `ball_radius_px * 0.96`, `Color(0.0, 0.0, 0.0, 0.22)`.
-  3. **Tight contact ambient-occlusion ring** (directly under the felt contact patch): offset `Vector2(0.02, 0.03) * ball_radius_px`, radius `ball_radius_px * 0.93`, `Color(0.0, 0.0, 0.0, 0.36)`.
-- **Pocket animation polish:** Keep `Ball._draw()` shadow fading naturally with `modulate` during `play_pocket_animation()` (already automatic via CanvasItem modulation).
+- **Current issue:** Hard-edged offset circles in `_draw()` either looked floaty or showed subtle concentric rings, and a `0.93 × R` contact circle sat mostly hidden behind the opaque sphere (`0.96–1.00 × R` in `ball_spin.gdshader`).
+- **Upgrade:** Replace with two cached `64×64` smooth radial-falloff `ImageTexture` quads scaled proportionally to `ball_radius_px` (zero concentric rings, fewer GPU triangles than polygon circle fans, and automatically fading with `modulate` during `play_pocket_animation()`):
+  1. **Soft overhead cast shadow:** offset `Vector2(0.16, 0.24) * ball_radius_px`, half-size `1.26 * ball_radius_px`, smooth bell falloff (`inner_r = 0.42`, `outer_r = 0.96`, `max_alpha = 0.36`, `gamma = 1.5`) aligned with the up-left overhead lamp in `ball_spin.gdshader`.
+  2. **Tight grounded contact AO crease:** offset `Vector2(0.035, 0.055) * ball_radius_px`, half-size `1.13 * ball_radius_px`, crisp-to-soft falloff (`inner_r = 0.66`, `outer_r = 0.96`, `max_alpha = 0.56`, `gamma = 1.15`) visibly hugging the bottom-right contact seam while keeping the lamp-lit upper-left edge gleaming and sharp.
 
 ### 3.3 Subtle Procedural Worsted Felt Grain & Overhead Table Lamp Vignette
 **File:** `game/src/table/Table.gd` (`_draw` + cached texture helper)
@@ -72,19 +53,17 @@ Make the balls visually *feel* firmly seated on the cloth and roll with the fami
 
 | File | Changes |
 | :--- | :--- |
-| `game/src/core/physics/BilliardsPhysics.gd` | Add `VISUAL_ROLL_SCALE = 1.75` and apply it inside `_integrate_orientation()` only. |
-| `game/src/table/Ball.gd` | Replace hardcoded pixel-offset shadows in `_draw()` with radius-proportional 3-layer grounded contact + cast shadow. |
+| `game/src/table/Ball.gd` | Replace hardcoded offset shadow circles in `_draw()` with cached smooth `64×64` radial cast shadow + visible grounded contact AO textures scaled proportionally to `ball_radius_px`. |
 | `game/src/table/Table.gd` | Add cached deterministic tileable procedural felt grain texture + subtle overhead lamp lighting inside `cushion_rect` in `_draw()`. |
-| `game/tests/unit/test_audio_and_polish.gd` (or new `test_visual_grounding.gd`) | Verify: (1) `VISUAL_ROLL_SCALE` scales quaternion rotation without affecting `velocity` or `angular_velocity` determinism, (2) procedural felt texture builds deterministically in headless mode with valid dimensions, (3) `Ball._draw()` / `Table._draw()` boot cleanly with zero errors. |
+| `game/tests/unit/test_audio_and_polish.gd` | Verify: (1) true 1:1 physical roll integration & `<= 1e-12` physics invariance (`integrate_orientation = true` vs `false`), (2) deterministic subtle felt grain & lamp vignette textures, (3) cached smooth radial ball shadow textures, and (4) clean headless `Table` boot. |
 
 ---
 
 ## 5. Verification Gates
 
 - [x] **All unit test suites pass** (`tools/run_gates.ps1`).
-- [x] **Physics invariance check:** Confirm `test_physics_determinism.gd` and `test_trajectory_predictor.gd` produce identical linear/angular positions (`<= 1e-12`) regardless of `VISUAL_ROLL_SCALE`.
-- [x] **Visual screenshot verification** at 16:9 (`1080×1920`) and 20:9 (`1080×2400`) confirming:
-  - Balls look firmly seated on the felt (no hovering gap).
+- [x] **Physics invariance check:** Confirmed `test_physics_determinism.gd`, `test_trajectory_predictor.gd`, and `test_audio_and_polish.gd` verify true 1:1 physical roll and identical linear/angular physics (`<= 1e-12`).
+- [x] **Visual screenshot verification** at 16:9 (`1080×1920`) and 20:9 (`1080×2400`) + 1:1 closeups confirming:
+  - Balls have a clearly visible, silky smooth grounded contact AO shadow + soft overhead cast shadow (zero concentric ring steps).
   - Felt grain is subtle and tactile without muddying the trajectory ribbon or 8-ball silhouette.
   - Cushions, pocket wells, head string, and spots layer cleanly over the felt texture.
-- [x] **Motion check (60fps):** Verified `VISUAL_ROLL_SCALE = 1.75` yields `~4.57` visual rev/m (`~55°/frame` at `2 m/s`, `~109°/frame` at `4 m/s`, remaining below 60Hz Nyquist up to `~6.5 m/s`) with exact spin-axis fidelity.

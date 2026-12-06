@@ -148,20 +148,17 @@ func _test_audio_settings_persistence(failures: Array[String]) -> void:
 
 
 func _test_visual_grounding_and_roll_cadence(failures: Array[String]) -> void:
-	# 1. Verify VISUAL_ROLL_SCALE matches specification and scales quaternion roll cadence cleanly
-	if not is_equal_approx(BilliardsPhysicsScript.VISUAL_ROLL_SCALE, 1.75):
-		failures.append("Visual grounding: expected VISUAL_ROLL_SCALE=1.75, got %.4f." % BilliardsPhysicsScript.VISUAL_ROLL_SCALE)
-
+	# 1. Verify orientation integration uses true 1:1 physical angular velocity (no artificial roll slip)
 	var roll_ball := BallState.new(0, Vector2(0.635, 1.27))
 	var test_w := Vector3(12.0, 0.0, 0.0)
 	roll_ball.angular_velocity = test_w
 	var dt: float = 0.01
 	BilliardsPhysicsScript._integrate_orientation(roll_ball, dt)
 	var measured_angle: float = 2.0 * acos(clampf(absf(roll_ball.orientation.w), 0.0, 1.0))
-	var expected_angle: float = test_w.length() * BilliardsPhysicsScript.VISUAL_ROLL_SCALE * dt
+	var expected_angle: float = test_w.length() * dt
 	if absf(measured_angle - expected_angle) > 1e-5:
 		failures.append(
-			"Visual roll cadence: expected angle %.6f rad, got %.6f rad." % [expected_angle, measured_angle]
+			"Physical 1:1 roll: expected angle %.6f rad, got %.6f rad." % [expected_angle, measured_angle]
 		)
 
 	# 2. Physics invariance check: integrate_orientation=true vs false must yield identical trajectories
@@ -240,7 +237,24 @@ func _test_visual_grounding_and_roll_cadence(failures: Array[String]) -> void:
 		if corner_px.a > 0.22:
 			failures.append("Lamp vignette: corner alpha %.3f exceeds subtle limit (0.22)." % corner_px.a)
 
-	# 4. Headless Table scene instantiation + texture repeat & draw smoke check
+	# 4. Smooth radial ball shadow textures (headless + cached + feathered zero-alpha border)
+	var cast_tex: ImageTexture = Ball._get_shadow_cast_texture()
+	var contact_tex: ImageTexture = Ball._get_shadow_contact_texture()
+	if cast_tex == null or cast_tex != Ball._get_shadow_cast_texture() or cast_tex.get_width() != 64 or cast_tex.get_height() != 64:
+		failures.append("Ball shadow cast: expected cached 64x64 ImageTexture.")
+	else:
+		var cast_img: Image = cast_tex.get_image()
+		if cast_img.get_pixel(32, 32).a < 0.25 or cast_img.get_pixel(0, 0).a > 0.01:
+			failures.append("Ball shadow cast: expected opaque center and feathered zero-alpha border.")
+
+	if contact_tex == null or contact_tex != Ball._get_shadow_contact_texture() or contact_tex.get_width() != 64 or contact_tex.get_height() != 64:
+		failures.append("Ball shadow contact AO: expected cached 64x64 ImageTexture.")
+	else:
+		var ao_img: Image = contact_tex.get_image()
+		if ao_img.get_pixel(32, 32).a < 0.45 or ao_img.get_pixel(0, 0).a > 0.01:
+			failures.append("Ball shadow contact AO: expected strong grounded center and feathered zero-alpha border.")
+
+	# 5. Headless Table scene instantiation + texture repeat & draw smoke check
 	var table: Table = TableScene.instantiate()
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	tree.root.add_child(table)

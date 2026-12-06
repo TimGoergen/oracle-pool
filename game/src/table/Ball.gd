@@ -28,6 +28,8 @@ const BALL_COLORS: Array[Color] = [
 
 static var _texture_cache: Dictionary = {} # String -> ImageTexture
 static var _quad_texture: ImageTexture = null
+static var _shadow_cast_texture: ImageTexture = null
+static var _shadow_contact_texture: ImageTexture = null
 const MAX_TEXTURE_CACHE_ENTRIES: int = 128
 
 @export var ball_id: int = 0
@@ -131,6 +133,7 @@ func _process(delta: float) -> void:
 
 
 func _setup_visuals() -> void:
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 	if _quad_texture == null:
 		var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
 		img.fill(Color.WHITE)
@@ -149,10 +152,59 @@ func _setup_visuals() -> void:
 
 
 func _draw() -> void:
-	# 3-layer grounded contact + overhead cast shadow (scaled proportionally to ball_radius_px)
-	draw_circle(Vector2(0.11, 0.17) * ball_radius_px, ball_radius_px * 1.04, Color(0.0, 0.0, 0.0, 0.14))
-	draw_circle(Vector2(0.07, 0.11) * ball_radius_px, ball_radius_px * 0.96, Color(0.0, 0.0, 0.0, 0.22))
-	draw_circle(Vector2(0.02, 0.03) * ball_radius_px, ball_radius_px * 0.93, Color(0.0, 0.0, 0.0, 0.36))
+	# Soft radial cast shadow + tight grounded contact AO (smooth cached textures, zero hard rings)
+	var cast_center: Vector2 = Vector2(0.16, 0.24) * ball_radius_px
+	var cast_half: float = ball_radius_px * 1.26
+	draw_texture_rect(
+		_get_shadow_cast_texture(),
+		Rect2(cast_center - Vector2(cast_half, cast_half), Vector2(cast_half * 2.0, cast_half * 2.0)),
+		false
+	)
+
+	var ao_center: Vector2 = Vector2(0.035, 0.055) * ball_radius_px
+	var ao_half: float = ball_radius_px * 1.13
+	draw_texture_rect(
+		_get_shadow_contact_texture(),
+		Rect2(ao_center - Vector2(ao_half, ao_half), Vector2(ao_half * 2.0, ao_half * 2.0)),
+		false
+	)
+
+
+static func _build_radial_shadow_texture(inner_r: float, outer_r: float, max_alpha: float, gamma: float) -> ImageTexture:
+	var sz: int = 64
+	var bytes := PackedByteArray()
+	bytes.resize(sz * sz * 4)
+	var idx: int = 0
+	var inv_half: float = 2.0 / float(sz)
+	for y in range(sz):
+		var ny: float = (float(y) + 0.5) * inv_half - 1.0
+		for x in range(sz):
+			var nx: float = (float(x) + 0.5) * inv_half - 1.0
+			var r: float = sqrt(nx * nx + ny * ny)
+			var u: float = clampf((r - inner_r) / maxf(0.001, outer_r - inner_r), 0.0, 1.0)
+			var smooth_u: float = u * u * (3.0 - 2.0 * u)
+			var falloff: float = pow(1.0 - smooth_u, gamma)
+			var a: int = clampi(int(round(falloff * max_alpha * 255.0)), 0, 255)
+			# Slight deep-emerald shadow tint blends naturally with billiard cloth without muddying colors
+			bytes[idx] = 2
+			bytes[idx + 1] = 10
+			bytes[idx + 2] = 8
+			bytes[idx + 3] = a
+			idx += 4
+	var img := Image.create_from_data(sz, sz, false, Image.FORMAT_RGBA8, bytes)
+	return ImageTexture.create_from_image(img)
+
+
+static func _get_shadow_cast_texture() -> ImageTexture:
+	if _shadow_cast_texture == null:
+		_shadow_cast_texture = _build_radial_shadow_texture(0.42, 0.96, 0.36, 1.5)
+	return _shadow_cast_texture
+
+
+static func _get_shadow_contact_texture() -> ImageTexture:
+	if _shadow_contact_texture == null:
+		_shadow_contact_texture = _build_radial_shadow_texture(0.66, 0.96, 0.56, 1.15)
+	return _shadow_contact_texture
 
 
 func sync_from_state(state: BallState, meters_to_local: Callable) -> void:

@@ -29,7 +29,6 @@ const RAIL_NOSE_HEIGHT: float = BALL_RADIUS * RAIL_NOSE_HEIGHT_RATIO
 const BALL_RESTITUTION: float = 0.96 # Ball-to-ball normal restitution
 const BALL_BALL_FRICTION: float = 0.05 # Phenolic ball-to-ball Coulomb friction (CIT/SIT throw & spin transfer)
 const CUE_SPIN_ENERGY_COUPLING: float = 0.55 # Off-center strike trades modest linear speed for rotational energy
-const VISUAL_ROLL_SCALE: float = 1.75 # Visual-only multiplier compensating for 2.13x arcade ball radius to match real pool roll cadence
 
 # --- Fixed Sub-Stepping ---
 const SUB_STEPS: int = 8
@@ -737,7 +736,7 @@ static func _integrate_orientation(ball: BallState, dt: float) -> void:
 	var w: Vector3 = ball.angular_velocity
 	var w_len: float = w.length()
 	if w_len > 1e-6:
-		var dq := Quaternion(w / w_len, w_len * VISUAL_ROLL_SCALE * dt)
+		var dq := Quaternion(w / w_len, w_len * dt)
 		ball.orientation = (dq * ball.orientation).normalized()
 
 

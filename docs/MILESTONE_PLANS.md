@@ -67,21 +67,21 @@ Eliminate the "floaty" table travel and lingering spin feel by upgrading Oracle 
 
 ---
 
-## Milestone 8: Visual Grounding & Familiar Ball Roll Cadence
+## Milestone 8: Visual Grounding (Contact Shadows & Procedural Felt)
 
 **Status:** `[x] Implemented on feature/milestone-8-visual-grounding (Pending Merge to main)`  
 **Full-Scale Blueprint:** [`docs/MILESTONE_8_VISUAL_GROUNDING.md`](MILESTONE_8_VISUAL_GROUNDING.md)
 
 ### Objective
-Anchor the 2.5D balls visually onto the felt and make rolling motion look immediately familiar to real pool players — with zero impact on deterministic physics or `TrajectoryPredictor` performance.
+Anchor the 2.5D balls visually onto the felt with smooth grounded contact shadows and subtle worsted felt grain — preserving true 1:1 physical rolling with zero impact on deterministic physics or `TrajectoryPredictor` performance.
 
 ### Approved Scope Summary
-- **Familiar Visual Roll Cadence:** Apply a visual-only `VISUAL_ROLL_SCALE = 1.75` inside `BilliardsPhysics._integrate_orientation()` (compensating for the 2.13× arcade ball radius without touching physical `angular_velocity` or `TrajectoryPredictor`).
-- **Grounded Contact Shadows:** Upgrade `Ball.gd._draw()` to a radius-proportional 3-layer shadow with a tight dark contact ambient-occlusion core directly beneath the ball.
-- **Subtle Procedural Felt Grain & Lamp Vignette:** Cache a deterministic tileable worsted-wool felt texture and gentle overhead lamp vignette inside `Table.gd._draw()` to give the eye a crisp stationary surface reference frame.
+- **True 1:1 Physical Roll Preserved:** Kept strict physical orientation integration (`w_len * dt`) after mobile playtesting confirmed `1.75×` visual scaling introduced perceptible slip compared to Milestone 7.
+- **Smooth Grounded Contact Shadows:** Upgraded `Ball.gd._draw()` to two cached `64×64` smooth radial-falloff shadow textures (soft overhead cast shadow + visible tight contact AO crease) scaled proportionally to `ball_radius_px`.
+- **Subtle Procedural Felt Grain & Lamp Vignette:** Cached a deterministic tileable worsted-wool felt texture and gentle overhead lamp vignette inside `Table.gd._draw()` to give the eye a crisp stationary surface reference frame.
 
 ### Planning Decisions Resolved
-- [x] **Visual Roll Speed:** Maximize visual familiarity via `VISUAL_ROLL_SCALE = 1.75` (tunable `1.65–1.85` during 60fps check) while keeping physics strictly unchanged.
+- [x] **Visual Roll Speed:** Preserved true 1:1 physical roll (`1.0×`) after on-device comparison with Milestone 7.
 - [x] **Physics Isolation:** Zero changes to `BallState.velocity` / `angular_velocity` or lookahead math.
 
 ### Planned Verification Gates
