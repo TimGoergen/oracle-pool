@@ -69,7 +69,7 @@ Eliminate the "floaty" table travel and lingering spin feel by upgrading Oracle 
 
 ## Milestone 8: Visual Grounding (Contact Shadows & Procedural Felt)
 
-**Status:** `[x] Implemented on feature/milestone-8-visual-grounding (Pending Merge to main)`  
+**Status:** `[x] Completed & Merged to main`  
 **Full-Scale Blueprint:** [`docs/MILESTONE_8_VISUAL_GROUNDING.md`](MILESTONE_8_VISUAL_GROUNDING.md)
 
 ### Objective

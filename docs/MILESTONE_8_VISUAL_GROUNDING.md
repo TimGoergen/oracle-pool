@@ -1,6 +1,6 @@
 # Milestone 8: Visual Grounding (Contact Shadows & Procedural Felt)
 
-**Status:** `[x] Implemented on feature/milestone-8-visual-grounding (Pending Merge to main)`  
+**Status:** `[x] Completed & Merged to main`  
 **Recommended Branch:** `feature/milestone-8-visual-grounding`  
 **Scope:** Phase 3 — Smooth Grounded Contact Shadows & Subtle Procedural Worsted Felt Grain (preserving true 1:1 physical roll)
 
