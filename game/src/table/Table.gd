@@ -44,6 +44,13 @@ var foresight_allow_object_bounces: bool = false
 
 const DEFAULT_PREVIEW_POWER_MPS: float = 4.6
 
+const _FELT_GRAIN_SIZE: int = 256
+const _LAMP_VIGNETTE_W: int = 128
+const _LAMP_VIGNETTE_H: int = 256
+
+static var _felt_grain_texture: ImageTexture = null
+static var _lamp_vignette_texture: ImageTexture = null
+
 # Current aiming state
 var aim_angle: float = -PI * 0.5 # Straight up the portrait table
 var spin_offset: Vector2 = Vector2.ZERO
@@ -104,6 +111,8 @@ var _aim_haptic_accum_deg: float = 0.0
 
 
 func _ready() -> void:
+	# Enable repeat sampling so the cached 256x256 felt grain tiles seamlessly across cushion_rect.
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	sound_fx = SoundFX.new()
 	add_child(sound_fx)
 	var audio_cfg: Dictionary = GameStateStore.load_audio_settings()
@@ -1096,9 +1105,15 @@ func _draw() -> void:
 	_draw_rounded_rect(right_plate, 6.0, chrome_dark)
 	_draw_rounded_rect(right_plate.grow(-2.5), 4.0, chrome_light)
 
-	# 3. Uniform tournament teal-emerald felt bed (extending cleanly to cushion back perimeter)
+	# 3. Tournament teal-emerald felt bed + cached worsted cloth grain + subtle overhead lamp lighting
 	var felt_color := Color(0.07, 0.54, 0.42)
 	draw_rect(cushion_rect, felt_color, true)
+	draw_texture_rect(_get_felt_grain_texture(), cushion_rect, true)
+	draw_texture_rect_region(
+		_get_lamp_vignette_texture(),
+		cushion_rect,
+		Rect2(1.0, 1.0, float(_LAMP_VIGNETTE_W - 2), float(_LAMP_VIGNETTE_H - 2))
+	)
 
 	# 4. Uniform pure-circle recessed pocket wells meeting cushion backs (back_a/back_b) seamlessly,
 	#    with a curved leather liner wrapping the back arc inside the rail frame.
@@ -1422,3 +1437,119 @@ func _draw_cushion_segment(
 
 	# Subtle dark wood-edge seam along back of cushion
 	draw_line(back_a, back_b, shadow_col, 2.5, true)
+
+
+static func _felt_hash01(x: int, y: int, seed_val: int) -> float:
+	var n: int = ((x * 374761393) + (y * 668265263) + seed_val) & 0x7fffffff
+	n = ((n ^ (n >> 13)) * 1274126177) & 0x7fffffff
+	n = n ^ (n >> 16)
+	return float(n & 0xffff) / 65535.0
+
+
+static func _get_felt_grain_texture() -> ImageTexture:
+	if _felt_grain_texture != null:
+		return _felt_grain_texture
+
+	var sz: int = _FELT_GRAIN_SIZE
+	var grid_sz: int = 32 # 8px bilinear coarse nap cells tiling seamlessly across 256px
+	var grid := PackedFloat32Array()
+	grid.resize(grid_sz * grid_sz)
+	for gy in range(grid_sz):
+		for gx in range(grid_sz):
+			grid[gy * grid_sz + gx] = _felt_hash01(gx, gy, 1442695041) - 0.5
+
+	var bytes := PackedByteArray()
+	bytes.resize(sz * sz * 4)
+	var idx: int = 0
+	for y in range(sz):
+		var gy0: int = (y >> 3) & (grid_sz - 1)
+		var gy1: int = (gy0 + 1) & (grid_sz - 1)
+		var fy: float = float(y & 7) / 8.0
+		var sy: float = fy * fy * (3.0 - 2.0 * fy)
+		var row0: int = gy0 * grid_sz
+		var row1: int = gy1 * grid_sz
+
+		for x in range(sz):
+			var gx0: int = (x >> 3) & (grid_sz - 1)
+			var gx1: int = (gx0 + 1) & (grid_sz - 1)
+			var fx: float = float(x & 7) / 8.0
+			var sx: float = fx * fx * (3.0 - 2.0 * fx)
+
+			# Smooth tileable wool nap mottling
+			var n00: float = grid[row0 + gx0]
+			var n10: float = grid[row0 + gx1]
+			var n01: float = grid[row1 + gx0]
+			var n11: float = grid[row1 + gx1]
+			var nap: float = lerpf(lerpf(n00, n10, sx), lerpf(n01, n11, sx), sy)
+
+			# Subtle worsted 4-thread diagonal twill micro-weave
+			var diag_phase: int = (x + y) & 3
+			var cross_phase: int = (x - y) & 3
+			var diag_val: float = 0.28 if diag_phase == 0 else (0.08 if diag_phase == 1 else (-0.22 if diag_phase == 2 else -0.14))
+			var cross_val: float = 0.12 if (cross_phase == 0 or cross_phase == 1) else -0.12
+			var twill: float = diag_val + cross_val * 0.45
+
+			# Crisp deterministic per-texel wool fiber micro-grain
+			var micro: float = _felt_hash01(x, y, 668265263) - 0.5
+
+			# Keep luminance delta subtle (~+/-2.5-3.5%) so trajectory lines and dark 8-ball stay crisp
+			var grain_val: float = micro * 0.46 + twill * 0.24 + nap * 0.30
+			if grain_val >= 0.0:
+				var a_hi: int = clampi(int(round(grain_val * 2.0 * 13.0)), 0, 15)
+				bytes[idx] = 224
+				bytes[idx + 1] = 255
+				bytes[idx + 2] = 245
+				bytes[idx + 3] = a_hi
+			else:
+				var a_lo: int = clampi(int(round((-grain_val) * 2.0 * 16.0)), 0, 18)
+				bytes[idx] = 4
+				bytes[idx + 1] = 34
+				bytes[idx + 2] = 26
+				bytes[idx + 3] = a_lo
+			idx += 4
+
+	var img := Image.create_from_data(sz, sz, false, Image.FORMAT_RGBA8, bytes)
+	_felt_grain_texture = ImageTexture.create_from_image(img)
+	return _felt_grain_texture
+
+
+static func _get_lamp_vignette_texture() -> ImageTexture:
+	if _lamp_vignette_texture != null:
+		return _lamp_vignette_texture
+
+	var w: int = _LAMP_VIGNETTE_W
+	var h: int = _LAMP_VIGNETTE_H
+	var bytes := PackedByteArray()
+	bytes.resize(w * h * 4)
+	var idx: int = 0
+	for y in range(h):
+		var v: float = (float(y) + 0.5) / float(h)
+		# Lamp slightly up-left to match ball_spin.gdshader light_dir = normalize(-0.25, -0.35, -0.9)
+		var dy: float = (v - 0.42) / 0.64
+		for x in range(w):
+			var u: float = (float(x) + 0.5) / float(w)
+			var dx: float = (u - 0.44) / 0.58
+			var r2: float = dx * dx + dy * dy
+
+			# Soft warm-bright overhead center lift (~+4%) tapering to richer emerald vignette (~-7%) near rails
+			var center_t: float = clampf(1.0 - r2 * 1.15, 0.0, 1.0)
+			center_t = center_t * center_t * (3.0 - 2.0 * center_t)
+			var edge_t: float = clampf((r2 - 0.42) / 1.35, 0.0, 1.0)
+			edge_t = edge_t * edge_t * (3.0 - 2.0 * edge_t)
+
+			var net: float = center_t * 0.052 - edge_t * 0.135
+			if net >= 0.0:
+				bytes[idx] = 228
+				bytes[idx + 1] = 255
+				bytes[idx + 2] = 242
+				bytes[idx + 3] = clampi(int(round(net * 255.0)), 0, 22)
+			else:
+				bytes[idx] = 2
+				bytes[idx + 1] = 26
+				bytes[idx + 2] = 20
+				bytes[idx + 3] = clampi(int(round((-net) * 255.0)), 0, 42)
+			idx += 4
+
+	var img := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, bytes)
+	_lamp_vignette_texture = ImageTexture.create_from_image(img)
+	return _lamp_vignette_texture

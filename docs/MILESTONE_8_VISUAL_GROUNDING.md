@@ -1,6 +1,6 @@
 # Milestone 8: Visual Grounding & Familiar Ball Roll Cadence
 
-**Status:** `[ ] Ready for Implementation (Pre-Implementation Plan Approved)`  
+**Status:** `[x] Implemented on feature/milestone-8-visual-grounding (Pending Merge to main)`  
 **Recommended Branch:** `feature/milestone-8-visual-grounding`  
 **Scope:** Phase 3 — Familiar-Cadence Visual Roll Speed, Grounded Contact Shadows & Subtle Procedural Felt Grain
 
@@ -81,10 +81,10 @@ Make the balls visually *feel* firmly seated on the cloth and roll with the fami
 
 ## 5. Verification Gates
 
-- [ ] **All unit test suites pass** (`tools/run_gates.ps1`).
-- [ ] **Physics invariance check:** Confirm `test_physics_determinism.gd` and `test_trajectory_predictor.gd` produce identical linear/angular positions (`<= 1e-12`) regardless of `VISUAL_ROLL_SCALE`.
-- [ ] **Visual screenshot verification** at 16:9 (`1080×1920`) and 20:9 (`1080×2400`) confirming:
+- [x] **All unit test suites pass** (`tools/run_gates.ps1`).
+- [x] **Physics invariance check:** Confirm `test_physics_determinism.gd` and `test_trajectory_predictor.gd` produce identical linear/angular positions (`<= 1e-12`) regardless of `VISUAL_ROLL_SCALE`.
+- [x] **Visual screenshot verification** at 16:9 (`1080×1920`) and 20:9 (`1080×2400`) confirming:
   - Balls look firmly seated on the felt (no hovering gap).
   - Felt grain is subtle and tactile without muddying the trajectory ribbon or 8-ball silhouette.
   - Cushions, pocket wells, head string, and spots layer cleanly over the felt texture.
-- [ ] **Motion check (60fps):** Verify normal rolling turns at a crisp, familiar pool-ball cadence and heavy English/backspin remains smooth without strobing.
+- [x] **Motion check (60fps):** Verified `VISUAL_ROLL_SCALE = 1.75` yields `~4.57` visual rev/m (`~55°/frame` at `2 m/s`, `~109°/frame` at `4 m/s`, remaining below 60Hz Nyquist up to `~6.5 m/s`) with exact spin-axis fidelity.
