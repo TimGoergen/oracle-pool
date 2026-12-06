@@ -1,7 +1,7 @@
 class_name BaseRuleset
 extends RefCounted
 
-## Abstract base class for Oracle Pool rule state machines (8-Ball, 9-Ball, Arcade).
+## Abstract base class for Oracle Pool rule state machines (Solo Clear, 8-Ball, 9-Ball).
 
 enum TurnState {
 	BREAK,

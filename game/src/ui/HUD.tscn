@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://src/ui/HUD.gd" id="1_hud"]
 [ext_resource type="Script" path="res://src/ui/SpinWidget.gd" id="2_spin"]
@@ -8,6 +8,24 @@
 [ext_resource type="Script" path="res://src/ui/SettingsPanel.gd" id="6_settings"]
 [ext_resource type="Texture2D" path="res://src/ui/settings_rack_cues.svg" id="7_settings_icon"]
 [ext_resource type="Script" path="res://src/ui/SpinDialog.gd" id="8_spindialog"]
+[ext_resource type="Script" path="res://src/ui/SkillBar.gd" id="9_skillbar"]
+[ext_resource type="Script" path="res://src/ui/SkillShopPanel.gd" id="10_skillshop"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_result"]
+bg_color = Color(0.05, 0.08, 0.12, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.31, 0.94, 0.78, 0.90)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+content_margin_left = 28.0
+content_margin_top = 24.0
+content_margin_right = 28.0
+content_margin_bottom = 24.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hud"]
 bg_color = Color(0.05, 0.08, 0.11, 0.9)
@@ -75,10 +93,14 @@ custom_minimum_size = Vector2(180, 0)
 layout_mode = 2
 mouse_filter = 2
 
-[node name="RightSpacer" type="Control" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
+[node name="CreditLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox/HeaderRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.86, 0.34, 1)
+theme_override_font_sizes/font_size = 54
+horizontal_alignment = 2
+vertical_alignment = 1
+text = "✦ 0"
 
 [node name="ModeLabel" type="Label" parent="TopSafeMargin/TopPanel/TopVBox"]
 custom_minimum_size = Vector2(0, 68)
@@ -132,12 +154,20 @@ icon = ExtResource("7_settings_icon")
 icon_alignment = 1
 expand_icon = true
 
+[node name="SkillBar" type="Control" parent="."]
+layout_mode = 0
+offset_left = 954.0
+offset_top = 240.0
+offset_right = 1068.0
+offset_bottom = 900.0
+script = ExtResource("9_skillbar")
+
 [node name="PowerPlunger" type="Control" parent="."]
 layout_mode = 0
-offset_left = 950.0
-offset_top = 340.0
-offset_right = 1066.0
-offset_bottom = 1480.0
+offset_left = 954.0
+offset_top = 916.0
+offset_right = 1068.0
+offset_bottom = 1580.0
 script = ExtResource("4_plunger")
 
 [node name="SandboxPanel" type="PanelContainer" parent="."]
@@ -196,29 +226,71 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -430.0
-offset_top = -170.0
-offset_right = 430.0
-offset_bottom = 170.0
+offset_left = -450.0
+offset_top = -310.0
+offset_right = 450.0
+offset_bottom = 310.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 0
+theme_override_styles/panel = SubResource("StyleBoxFlat_result")
 
 [node name="ResultVBox" type="VBoxContainer" parent="ResultBanner"]
 layout_mode = 2
-theme_override_constants/separation = 22
+theme_override_constants/separation = 18
 alignment = 1
 
 [node name="ResultTitle" type="Label" parent="ResultBanner/ResultVBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.31, 0.94, 0.78, 1)
-theme_override_font_sizes/font_size = 54
+theme_override_font_sizes/font_size = 50
 horizontal_alignment = 1
+autowrap_mode = 3
 text = "STAGE CLEAR!"
 
-[node name="ResultActionButton" type="Button" parent="ResultBanner/ResultVBox"]
+[node name="RewardBreakdownBox" type="VBoxContainer" parent="ResultBanner/ResultVBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ResultButtonRow" type="HBoxContainer" parent="ResultBanner/ResultVBox"]
+layout_mode = 2
+theme_override_constants/separation = 18
+alignment = 1
+
+[node name="ResultSkillsButton" type="Button" parent="ResultBanner/ResultVBox/ResultButtonRow"]
+custom_minimum_size = Vector2(280, 88)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 40
+text = "SKILLS"
+
+[node name="ResultActionButton" type="Button" parent="ResultBanner/ResultVBox/ResultButtonRow"]
 custom_minimum_size = Vector2(360, 88)
 layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 40
+text = "NEW RACK"
+
+[node name="ResultStartScreenButton" type="Button" parent="ResultBanner/ResultVBox"]
+custom_minimum_size = Vector2(658, 76)
+layout_mode = 2
 size_flags_horizontal = 4
-theme_override_font_sizes/font_size = 44
-text = "NEXT STAGE"
+focus_mode = 0
+theme_override_font_sizes/font_size = 36
+text = "START SCREEN"
+
+[node name="SkillShopPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -490.0
+offset_top = -690.0
+offset_right = 490.0
+offset_bottom = 690.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("10_skillshop")

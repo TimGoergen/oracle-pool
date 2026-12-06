@@ -12,7 +12,7 @@ const ORACLE_OBJECT_PATH_LEN_BY_TIER: Array[float] = [0.28, 0.55, 1.0, 1.8, 3.0]
 const ORACLE_OBJECT_BOUNCES_BY_TIER: Array[bool] = [false, false, false, true, true]
 
 const VIBRIO_SAFE_RADIUS_BY_TIER: Array[float] = [0.35, 0.50, 0.65, 0.80, 0.92]
-const STRIKE_MAX_POWER_BY_TIER: Array[float] = [6.5, 8.0, 9.5, 11.0, 12.5]
+const STRIKE_MAX_POWER_BY_TIER: Array[float] = [6.0, 7.25, 8.5, 9.75, 11.0]
 const VERNIER_DEG_PER_100PX_BY_TIER: Array[float] = [0.22, 0.16, 0.12, 0.08, 0.05]
 
 # Active progression tiers (1..5); Oracle Sight defaults to Tier 1 (clean Billiard Hero baseline)
@@ -41,7 +41,7 @@ var sandbox_override_enabled: bool = false
 var sandbox_foresight_length_m: float = 2.2
 var sandbox_bounce_limit: int = 2
 var sandbox_vibrio_safe_radius: float = 0.65
-var sandbox_max_power_mps: float = 9.5
+var sandbox_max_power_mps: float = 8.5
 var sandbox_precision_snap: bool = false
 
 
@@ -87,7 +87,7 @@ func get_vibrio_safe_radius() -> float:
 
 func get_max_strike_power_mps() -> float:
 	if sandbox_override_enabled:
-		return clampf(sandbox_max_power_mps, 6.5, 12.5)
+		return clampf(sandbox_max_power_mps, 6.0, 11.5)
 	return STRIKE_MAX_POWER_BY_TIER[strike_power_tier - 1]
 
 
@@ -123,7 +123,7 @@ func set_sandbox_values(
 	sandbox_foresight_length_m = clampf(length_m, 0.5, 4.5)
 	sandbox_bounce_limit = bounces
 	sandbox_vibrio_safe_radius = clampf(safe_radius, 0.35, 0.92)
-	sandbox_max_power_mps = clampf(max_power, 6.5, 12.5)
+	sandbox_max_power_mps = clampf(max_power, 6.0, 11.5)
 	sandbox_precision_snap = precision_snap
 	emit_changed()
 

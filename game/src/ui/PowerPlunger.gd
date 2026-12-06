@@ -11,19 +11,26 @@ signal strike_cancelled
 
 const CANCEL_THRESHOLD_RATIO: float = 0.04
 const BAR_TOP_PX: float = 16.0
-const BAR_BOTTOM_PADDING_PX: float = 42.0
+const BAR_BOTTOM_PADDING_PX: float = 16.0
 const MIN_STRIKE_POWER_MPS: float = 0.6
+const HAPTIC_DETENTS: Array[float] = [0.0, 0.25, 0.50, 0.75, 1.0]
+const HAPTIC_DETENT_PERCENTS: Array[int] = [0, 25, 50, 75, 100]
+const HAPTIC_DETENT_MS: Array[int] = [18, 8, 11, 14, 20]
+const HAPTIC_REARM_HYSTERESIS: float = 0.04
+const HAPTIC_TOUCH_SNAP_TOL: float = 0.015
 
-@export var max_power_mps: float = 9.5
+@export var max_power_mps: float = 8.5
 
 var pull_ratio: float = 0.0
 var is_cancelled: bool = false
 var ball_radius_px: float = 34.0
+var power_boost_active: bool = false
+var haptic_log: Array[int] = [] # Audit log of triggered detent percents (0, 25, 50, 75, 100)
 
 var _is_dragging: bool = false
 var _active_touch_idx: int = -1
 var _last_y: float = 0.0
-var _last_haptic_bucket: int = -1
+var _last_haptic_detent: int = -1
 
 
 func _ready() -> void:
@@ -32,7 +39,7 @@ func _ready() -> void:
 
 
 func set_max_power(new_max_mps: float) -> void:
-	max_power_mps = clampf(new_max_mps, 6.5, 12.5)
+	max_power_mps = clampf(new_max_mps, 6.0, 11.5)
 	if _is_dragging and not is_cancelled:
 		power_preview_changed.emit(get_current_power_mps())
 	queue_redraw()
@@ -40,6 +47,11 @@ func set_max_power(new_max_mps: float) -> void:
 
 func set_ball_radius_px(r_px: float) -> void:
 	ball_radius_px = maxf(14.0, r_px)
+	queue_redraw()
+
+
+func set_power_boost_active(active: bool) -> void:
+	power_boost_active = active
 	queue_redraw()
 
 
@@ -88,19 +100,26 @@ func _get_track_height() -> float:
 func _begin_pull(y_pos: float) -> void:
 	_is_dragging = true
 	_last_y = y_pos
-	_last_haptic_bucket = -1
+	_last_haptic_detent = -1
 
 	# Jump immediately to the finger's position along the bar, then adjust relatively on drag
 	var bar_h: float = _get_track_height()
 	if y_pos < BAR_TOP_PX:
 		is_cancelled = true
 		pull_ratio = 0.0
+		_trigger_detent_haptic(0)
 	else:
 		pull_ratio = clampf((y_pos - BAR_TOP_PX) / bar_h, 0.0, 1.0)
 		is_cancelled = (pull_ratio < CANCEL_THRESHOLD_RATIO)
-		if not is_cancelled:
-			_last_haptic_bucket = int(pull_ratio * 10.0)
-			_vibrate(6)
+		if is_cancelled:
+			pull_ratio = 0.0
+			_trigger_detent_haptic(0)
+		else:
+			# Only vibrate on initial touch if landing directly on a 25/50/75/100% detent
+			for idx in range(1, HAPTIC_DETENTS.size()):
+				if absf(pull_ratio - HAPTIC_DETENTS[idx]) <= HAPTIC_TOUCH_SNAP_TOL:
+					_trigger_detent_haptic(idx)
+					break
 			power_preview_changed.emit(get_current_power_mps())
 	queue_redraw()
 
@@ -109,12 +128,13 @@ func _update_pull(y_pos: float) -> void:
 	var bar_h: float = _get_track_height()
 	var dy: float = y_pos - _last_y
 	_last_y = y_pos
+	var prev_ratio: float = 0.0 if is_cancelled else pull_ratio
 
 	if y_pos < BAR_TOP_PX:
 		if not is_cancelled:
 			is_cancelled = true
 			pull_ratio = 0.0
-			_vibrate(25)
+			_check_detent_crossings(prev_ratio, 0.0)
 			strike_cancelled.emit()
 	else:
 		var next_ratio: float = clampf(pull_ratio + (dy / bar_h), 0.0, 1.0)
@@ -122,17 +142,13 @@ func _update_pull(y_pos: float) -> void:
 			if not is_cancelled:
 				is_cancelled = true
 				pull_ratio = 0.0
-				_vibrate(25)
+				_check_detent_crossings(prev_ratio, 0.0)
 				strike_cancelled.emit()
 		else:
 			is_cancelled = false
 			pull_ratio = next_ratio
+			_check_detent_crossings(prev_ratio, pull_ratio)
 			power_preview_changed.emit(get_current_power_mps())
-
-			var bucket: int = int(pull_ratio * 10.0)
-			if bucket != _last_haptic_bucket:
-				_last_haptic_bucket = bucket
-				_vibrate(4 + bucket)
 
 	queue_redraw()
 
@@ -142,17 +158,50 @@ func _release_pull() -> void:
 		return
 	_is_dragging = false
 	var final_power: float = get_current_power_mps()
-	var cancelled: bool = is_cancelled or pull_ratio < 0.04
+	var cancelled: bool = is_cancelled or pull_ratio < CANCEL_THRESHOLD_RATIO
 
 	pull_ratio = 0.0
 	is_cancelled = false
-	_last_haptic_bucket = -1
+	_last_haptic_detent = -1
 	queue_redraw()
 
 	if cancelled:
 		strike_cancelled.emit()
 	else:
 		strike_released.emit(final_power)
+
+
+func _check_detent_crossings(prev_ratio: float, new_ratio: float) -> void:
+	# Re-arm the previously triggered detent once dragged at least HAPTIC_REARM_HYSTERESIS away
+	if _last_haptic_detent >= 0 and absf(new_ratio - HAPTIC_DETENTS[_last_haptic_detent]) >= HAPTIC_REARM_HYSTERESIS:
+		_last_haptic_detent = -1
+
+	var hit_idx: int = -1
+	if new_ratio == 0.0 and prev_ratio > 0.0:
+		hit_idx = 0
+	elif new_ratio >= 0.9999 and prev_ratio < 0.9999:
+		hit_idx = HAPTIC_DETENTS.size() - 1
+	elif new_ratio > prev_ratio:
+		for idx in range(1, HAPTIC_DETENTS.size() - 1):
+			var d: float = HAPTIC_DETENTS[idx]
+			if prev_ratio < d and new_ratio >= d:
+				hit_idx = idx
+	elif new_ratio < prev_ratio:
+		for idx in range(HAPTIC_DETENTS.size() - 2, 0, -1):
+			var d: float = HAPTIC_DETENTS[idx]
+			if prev_ratio > d and new_ratio <= d:
+				hit_idx = idx
+
+	if hit_idx >= 0 and hit_idx != _last_haptic_detent:
+		_trigger_detent_haptic(hit_idx)
+
+
+func _trigger_detent_haptic(detent_idx: int) -> void:
+	_last_haptic_detent = detent_idx
+	haptic_log.append(HAPTIC_DETENT_PERCENTS[detent_idx])
+	if haptic_log.size() > 32:
+		haptic_log.remove_at(0)
+	_vibrate(HAPTIC_DETENT_MS[detent_idx])
 
 
 func _vibrate(duration_ms: int) -> void:
@@ -169,9 +218,8 @@ func _draw() -> void:
 
 	# Outer backing container for clear visibility over the playfield
 	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(0.05, 0.08, 0.11, 0.84), true)
-	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(0.24, 0.42, 0.38, 0.65), false, 1.8)
-
-	var font: Font = ThemeDB.fallback_font
+	var outer_border := Color(1.0, 0.56, 0.28, 0.96) if power_boost_active else Color(0.24, 0.42, 0.38, 0.65)
+	draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), outer_border, false, 2.8 if power_boost_active else 1.8)
 
 	# Plunger housing
 	draw_rect(bar_rect, Color(0.10, 0.03, 0.04, 0.96), true)
@@ -233,15 +281,3 @@ func _draw() -> void:
 		draw_line(Vector2(line_x0, y_line), Vector2(line_x1, y_line), Color(0.28, 0.18, 0.08, 0.58), 2.0)
 		draw_line(Vector2(line_x0, y_line + 2.0), Vector2(line_x1, y_line + 2.0), Color(0.98, 0.90, 0.72, 0.38), 1.2)
 		y_line += 9.0
-
-	# Bottom velocity readout
-	var readout: String = ("%.1f m/s" % get_current_power_mps()) if _is_dragging else "PULL"
-	draw_string(
-		font,
-		Vector2(0.0, size.y - 10.0),
-		readout,
-		HORIZONTAL_ALIGNMENT_CENTER,
-		size.x,
-		28,
-		Color(0.92, 0.96, 0.92)
-	)

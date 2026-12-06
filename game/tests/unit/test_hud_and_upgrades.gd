@@ -33,7 +33,7 @@ func _test_upgrade_tier_matrix(failures: Array[String]) -> void:
 		failures.append("Tier 1 Oracle Sight object direction stub should be 0.28m.")
 	if not is_equal_approx(upg.get_vibrio_safe_radius(), 0.35):
 		failures.append("Tier 1 Vibrio Mastery mismatch.")
-	if not is_equal_approx(upg.get_max_strike_power_mps(), 6.5):
+	if not is_equal_approx(upg.get_max_strike_power_mps(), 6.0):
 		failures.append("Tier 1 Strike Power mismatch.")
 	if not is_equal_approx(upg.get_vernier_deg_per_100px(), 0.22):
 		failures.append("Tier 1 Vernier Precision mismatch.")
@@ -48,7 +48,7 @@ func _test_upgrade_tier_matrix(failures: Array[String]) -> void:
 		failures.append("Tier 5 Oracle Sight should unlock post-contact cue path and object bounces.")
 	if not is_equal_approx(upg.get_vibrio_safe_radius(), 0.92):
 		failures.append("Tier 5 Vibrio Mastery mismatch.")
-	if not is_equal_approx(upg.get_max_strike_power_mps(), 12.5):
+	if not is_equal_approx(upg.get_max_strike_power_mps(), 11.0):
 		failures.append("Tier 5 Strike Power mismatch.")
 	if not is_equal_approx(upg.get_vernier_deg_per_100px(), 0.05) or not upg.is_precision_snap_enabled():
 		failures.append("Tier 5 Vernier Precision mismatch.")
@@ -150,7 +150,7 @@ func _test_sandbox_hot_swap_preserves_table_state(failures: Array[String]) -> vo
 	table.balls[0].position = custom_pos
 	var initial_ball_count: int = table.balls.size()
 
-	hud.upgrade_data.set_sandbox_values(4.2, -1, 0.90, 12.0, true)
+	hud.upgrade_data.set_sandbox_values(4.2, -1, 0.90, 11.0, true)
 
 	if not is_equal_approx(table.foresight_max_distance, 4.2):
 		failures.append("Sandbox hot-swap: Table foresight_max_distance did not update to 4.2m.")
@@ -158,8 +158,8 @@ func _test_sandbox_hot_swap_preserves_table_state(failures: Array[String]) -> vo
 		failures.append("Sandbox hot-swap: Table foresight_max_bounces did not update to -1 (Unlimited).")
 	if not is_equal_approx(hud.spin_widget.safe_radius, 0.90):
 		failures.append("Sandbox hot-swap: SpinWidget safe_radius did not update to 0.90.")
-	if not is_equal_approx(hud.power_plunger.max_power_mps, 12.0):
-		failures.append("Sandbox hot-swap: PowerPlunger max_power_mps did not update to 12.0.")
+	if not is_equal_approx(hud.power_plunger.max_power_mps, 11.0):
+		failures.append("Sandbox hot-swap: PowerPlunger max_power_mps did not update to 11.0.")
 	if table.balls.size() != initial_ball_count or table.balls[0].position != custom_pos:
 		failures.append("Sandbox hot-swap: Table state was unexpectedly modified or reset.")
 
@@ -200,11 +200,30 @@ func _test_relative_drag_aiming(failures: Array[String]) -> void:
 	if absf(angle_difference(table.aim_angle, 0.0)) > 0.01:
 		failures.append("Tap-to-aim: quick tap should jump aim_angle toward tapped point (expected 0.0, got %.4f)." % table.aim_angle)
 
-	# 4. PowerPlunger direct-touch jump + relative drag
+	# 4. PowerPlunger direct-touch jump + relative drag + strict 0/25/50/75/100% haptic detents
 	var hud = table.get_node("HUDLayer/HUD")
 	var plunger = hud.power_plunger
 	plunger.size = Vector2(114.0, 596.0)
 	var th: float = plunger._get_track_height()
+	plunger.haptic_log.clear()
+	plunger._begin_pull(plunger.BAR_TOP_PX + th * 0.12) # non-detent touch -> no haptic
+	if not plunger.haptic_log.is_empty():
+		failures.append("PowerPlunger haptics: touching at 12%% must not trigger haptic (got %s)." % str(plunger.haptic_log))
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.20) # still below 25% -> no haptic
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.26) # crosses 25%
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.245) # micro-jitter across 25% -> no spam
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.255) # micro-jitter across 25% -> no spam
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.50) # reaches 50%
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.76) # crosses 75%
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 1.00) # reaches 100%
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 1.05) # held past 100% -> no spam
+	plunger._update_pull(plunger.BAR_TOP_PX + th * 0.02) # drags back to 0% cancel
+	plunger._update_pull(plunger.BAR_TOP_PX - 10.0) # held above 0% -> no spam
+	var expected_haptics: Array[int] = [25, 50, 75, 100, 0]
+	if plunger.haptic_log != expected_haptics:
+		failures.append("PowerPlunger haptics: expected %s, got %s." % [str(expected_haptics), str(plunger.haptic_log)])
+	plunger._release_pull()
+
 	plunger._begin_pull(plunger.BAR_TOP_PX + th * 0.50) # midpoint -> 0.50 immediately
 	if absf(plunger.pull_ratio - 0.50) > 0.01:
 		failures.append("PowerPlunger direct touch: expected pull_ratio 0.50, got %.3f." % plunger.pull_ratio)
@@ -397,9 +416,32 @@ func _test_start_screen_and_save_restore(failures: Array[String]) -> void:
 	start._on_settings_button_pressed()
 	if not start.settings_panel.visible or not start.settings_panel.start_screen_mode:
 		failures.append("StartScreen: pressing SettingsButton must open SettingsPanel in start_screen_mode.")
+	if start.settings_panel._forfeit_btn.visible:
+		failures.append("StartScreen: Forfeit button must stay hidden in start_screen_mode.")
 	start.settings_panel.close_panel()
 	if start.settings_panel.visible or start.settings_button.button_pressed:
 		failures.append("StartScreen: closing SettingsPanel must hide it and untoggle SettingsButton.")
+
+	# Settings dialog in active-game mode: Forfeit button visible + 2-tap confirmation emits forfeit_requested
+	if not hud.settings_panel.forfeit_requested.is_connected(hud._on_settings_forfeit_requested):
+		failures.append("HUD: settings_panel.forfeit_requested must be wired to _on_settings_forfeit_requested.")
+	var sp_test := SettingsPanel.new()
+	tree.root.add_child(sp_test)
+	var forfeit_count := [0]
+	sp_test.forfeit_requested.connect(func() -> void: forfeit_count[0] += 1)
+	sp_test.open_panel(Table.GameMode.SOLO_CLEAR, true, 1.0, false)
+	if not sp_test._forfeit_btn.visible:
+		failures.append("SettingsPanel: Forfeit button must be visible during an active game.")
+	if sp_test._forfeit_confirm_box.visible:
+		failures.append("SettingsPanel: Forfeit confirmation box must start hidden.")
+	sp_test._on_forfeit_clicked()
+	if not sp_test._forfeit_confirm_box.visible or forfeit_count[0] != 0:
+		failures.append("SettingsPanel: clicking Forfeit must reveal confirmation box before emitting forfeit_requested.")
+	sp_test._on_forfeit_confirmed()
+	if forfeit_count[0] != 1 or sp_test.visible:
+		failures.append("SettingsPanel: confirming Forfeit must emit forfeit_requested and close SettingsPanel.")
+	tree.root.remove_child(sp_test)
+	sp_test.free()
 
 	# Save & Continue round-trip
 	var test_save_path: String = "user://test_start_save.json"
@@ -411,7 +453,7 @@ func _test_start_screen_and_save_restore(failures: Array[String]) -> void:
 	var table = TableScene.instantiate()
 	tree.root.add_child(table)
 	table.vs_ai = false
-	table.start_mode(Table.GameMode.NINE_BALL, 0)
+	table.start_mode(Table.GameMode.NINE_BALL)
 	table.balls[0].position = Vector2(0.42, 0.77)
 	table.balls[1].is_pocketed = true
 	table.balls[1].pocketed_in_id = 2
@@ -434,7 +476,7 @@ func _test_start_screen_and_save_restore(failures: Array[String]) -> void:
 
 	# Default aim on new game points directly at the closest object ball
 	table2.set_aim_angle(0.4)
-	table2.start_mode(Table.GameMode.EIGHT_BALL, 0)
+	table2.start_mode(Table.GameMode.EIGHT_BALL)
 	var cue_b = table2.balls[0]
 	var closest_b = table2.balls[1]
 	for b in table2.balls:

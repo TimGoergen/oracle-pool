@@ -77,7 +77,7 @@ static func compute_shot(
 			if blocked_obj:
 				heuristic -= 75.0
 
-			var power: float = clampf(3.2 + (dist_cue_ghost + dist_obj_pk) * 1.45 / maxf(cut_cos, 0.35), 3.0, 9.5)
+			var power: float = clampf(2.8 + (dist_cue_ghost + dist_obj_pk) * 1.45 / maxf(cut_cos, 0.35), 2.6, 8.5)
 			candidates.append({
 				"angle": shot_dir.angle(),
 				"power": power,

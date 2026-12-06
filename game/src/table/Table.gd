@@ -12,15 +12,16 @@ signal ball_pocketed(ball_id: int, pocket_id: int)
 signal shot_completed(summary: Dictionary)
 signal aim_changed(aim_angle_rad: float)
 signal rules_updated(outcome: BaseRuleset.ShotOutcome)
+signal skills_state_changed
+signal skill_feedback_message(message: String)
+signal match_rewards_finalized(receipt: Dictionary)
 
 const BALL_SCENE := preload("res://src/table/Ball.tscn")
-const CAMPAIGN_RESOURCE := preload("res://src/data/stages/campaign_stages.tres")
 
 enum GameMode {
 	SOLO_CLEAR,
 	EIGHT_BALL,
 	NINE_BALL,
-	ARCADE_CAMPAIGN,
 }
 
 const RAIL_FRAME_WIDTH_M: float = 0.228
@@ -41,7 +42,7 @@ var foresight_show_post_contact_cue: bool = false
 var foresight_object_length_m: float = 0.28
 var foresight_allow_object_bounces: bool = false
 
-const DEFAULT_PREVIEW_POWER_MPS: float = 5.5
+const DEFAULT_PREVIEW_POWER_MPS: float = 4.6
 
 # Current aiming state
 var aim_angle: float = -PI * 0.5 # Straight up the portrait table
@@ -58,13 +59,19 @@ var is_simulating: bool = false
 var game_mode: int = GameMode.SOLO_CLEAR
 var vs_ai: bool = true
 var ai_difficulty: int = BilliardAI.Difficulty.INTERMEDIATE
-var current_stage_index: int = 0
-var campaign: StageCampaign = CAMPAIGN_RESOURCE
+var current_solo_layout_id: String = ""
+var current_solo_ball_visuals: Dictionary = {}
 var ruleset: BaseRuleset = SoloClearRules.new()
 var is_ball_in_hand: bool = false
 var _bih_position_valid: bool = true
 var _ai_turn_timer: float = -1.0
 var sound_fx: SoundFX = null
+var progression: Dictionary = ProgressionManager.default_progression()
+var progression_session: ProgressionManager.MatchSession = ProgressionManager.MatchSession.new()
+var _shot_shooter_id: int = BaseRuleset.PlayerId.PLAYER_1
+var _shot_was_break: bool = false
+var _shot_player_group_before: int = 0
+var _shot_pocket_radius: float = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 
 var _ball_nodes: Dictionary = {} # int -> Ball
 var _felt_origin_px: Vector2 = Vector2.ZERO
@@ -75,6 +82,7 @@ var _shot_rail_hit_after_contact: bool = false
 var _shot_pocketed_ids: Array[int] = []
 var _shot_pocketed_map: Dictionary = {}
 var _shot_rail_ball_ids: Array[int] = []
+var _shot_ball_cushion_impacts: Dictionary = {} # int ball_id -> Array[Dictionary] (non-facing impacts)
 const TAP_MAX_DURATION_MS: int = 250
 const TAP_MAX_MOVE_PX: float = 12.0
 const AIM_DRAG_DAMPING: float = 0.24 # Weighted drag damping for fluid, steady aiming
@@ -101,6 +109,10 @@ func _ready() -> void:
 	var audio_cfg: Dictionary = GameStateStore.load_audio_settings()
 	sound_fx.set_volume_linear(float(audio_cfg.get("volume_linear", 1.0)))
 	sound_fx.muted = bool(audio_cfg.get("muted", false))
+	if DisplayServer.get_name() != "headless":
+		progression = GameStateStore.load_progression()
+	else:
+		progression = ProgressionManager.default_progression()
 
 	pockets = BilliardsPhysics.get_default_pockets(table_bounds)
 	var felt_size_px: Vector2 = table_bounds.size * pixels_per_meter
@@ -110,43 +122,148 @@ func _ready() -> void:
 	if action == GameStateStore.LaunchAction.CONTINUE_GAME:
 		GameStateStore.clear_pending_launch()
 		if not restore_saved_game(GameStateStore.load_game()):
-			start_mode(game_mode, current_stage_index)
+			start_mode(game_mode)
 	elif action == GameStateStore.LaunchAction.NEW_GAME:
 		vs_ai = GameStateStore.pending_vs_ai
 		var target_mode: int = GameStateStore.pending_mode
-		var target_stage: int = GameStateStore.pending_stage_index
 		GameStateStore.clear_pending_launch()
-		start_mode(target_mode, target_stage)
+		start_mode(target_mode)
 		_auto_save_game()
 	elif balls.is_empty():
-		start_mode(game_mode, current_stage_index)
+		start_mode(game_mode)
 
 	if _hud != null:
 		_hud.bind_table(self)
 	queue_redraw()
 
 
-func start_mode(mode: int, stage_idx: int = 0) -> void:
-	game_mode = mode
-	current_stage_index = stage_idx
+func start_mode(mode: int, forced_solo_layout_id: String = "", preserve_ball_visuals: bool = false) -> void:
+	game_mode = clampi(mode, GameMode.SOLO_CLEAR, GameMode.NINE_BALL)
 	obstacles = []
 	_ai_turn_timer = -1.0
 
 	match game_mode:
 		GameMode.SOLO_CLEAR:
-			ruleset = SoloClearRules.new()
-			setup_eight_ball_rack()
+			var lid: String = (
+				forced_solo_layout_id
+				if SoloLayoutCatalog.is_valid_layout(forced_solo_layout_id)
+				else SoloLayoutCatalog.pick_random_layout_id(current_solo_layout_id)
+			)
+			current_solo_layout_id = lid
+			var solo_balls: Array[BallState] = SoloLayoutCatalog.build_ball_states(lid, table_bounds)
+			if not preserve_ball_visuals or current_solo_ball_visuals.is_empty():
+				var prev_sig: String = String(current_solo_ball_visuals.get("signature", ""))
+				current_solo_ball_visuals = BallStyleCatalog.generate_solo_theme(
+					solo_balls,
+					table_bounds,
+					SoloLayoutCatalog.is_symmetrical_setup(lid),
+					prev_sig
+				)
+			var sr := SoloClearRules.new()
+			sr.setup_layout(
+				lid,
+				SoloLayoutCatalog.get_layout_name(lid),
+				maxi(1, solo_balls.size() - 1),
+				SoloLayoutCatalog.is_clustered_rack(lid)
+			)
+			ruleset = sr
+			is_ball_in_hand = false
+			load_balls(solo_balls)
 		GameMode.EIGHT_BALL:
+			current_solo_layout_id = ""
+			current_solo_ball_visuals = {}
 			ruleset = EightBallRules.new()
 			setup_eight_ball_rack()
 		GameMode.NINE_BALL:
+			current_solo_layout_id = ""
+			current_solo_ball_visuals = {}
 			ruleset = NineBallRules.new()
 			setup_nine_ball_rack()
-		GameMode.ARCADE_CAMPAIGN:
-			var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
-			load_stage(stage)
+
+	var initial_obj_count: int = maxi(1, balls.size() - 1)
+	var sb_active: bool = (_hud != null and _hud.upgrade_data != null and _hud.upgrade_data.sandbox_override_enabled)
+	progression_session.begin_match(game_mode, vs_ai, initial_obj_count, progression, sb_active)
+	_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
+	skills_state_changed.emit()
+	rules_updated.emit(null)
 	aim_at_closest_ball()
 	queue_redraw()
+
+
+func get_effective_pocket_radius() -> float:
+	if is_simulating:
+		return _shot_pocket_radius
+	var grav_rank: int = progression_session.get_active_skill_rank("gravity_well") if progression_session != null else 0
+	if grav_rank >= 1:
+		return BilliardsPhysics.DEFAULT_POCKET_RADIUS * SkillCatalog.get_gravity_pocket_scale(grav_rank)
+	return BilliardsPhysics.DEFAULT_POCKET_RADIUS
+
+
+func activate_skill(skill_id: String) -> bool:
+	if is_simulating or is_ai_turn() or progression_session == null:
+		return false
+	if ruleset != null and ruleset.turn_state == BaseRuleset.TurnState.MATCH_OVER:
+		return false
+	if not progression_session.activate_skill(skill_id):
+		return false
+	if skill_id == "second_wind":
+		var sw_rank: int = progression_session.get_skill_rank("second_wind")
+		var bonus: int = SkillCatalog.get_second_wind_bonus(sw_rank)
+		if ruleset is SoloClearRules:
+			var sr: SoloClearRules = ruleset as SoloClearRules
+			sr.add_lives(bonus)
+			skill_feedback_message.emit("SECOND WIND! +%d %s (%d LEFT)" % [
+				bonus, "LIFE" if bonus == 1 else "LIVES", sr.lives_remaining
+			])
+	if sound_fx != null:
+		sound_fx.play_skill_activate()
+	skills_state_changed.emit()
+	_auto_save_game()
+	refresh_foresight()
+	queue_redraw()
+	return true
+
+
+func sync_progression_update(updated_prog: Dictionary, persist: bool = true) -> void:
+	progression = ProgressionManager.sanitize_progression(updated_prog)
+	if progression_session != null:
+		progression_session.sync_ranks_from_progression(progression)
+	if persist and DisplayServer.get_name() != "headless":
+		GameStateStore.save_progression(progression)
+	skills_state_changed.emit()
+
+
+func mark_sandbox_tainted() -> void:
+	if progression_session == null or progression_session.sandbox_tainted:
+		return
+	progression_session.mark_sandbox_tainted()
+	_auto_save_game()
+	skills_state_changed.emit()
+
+
+func fill_charge_for_sandbox() -> void:
+	if progression_session == null:
+		return
+	progression_session.fill_charge_for_sandbox()
+	_auto_save_game()
+	skills_state_changed.emit()
+
+
+func grant_credits_for_sandbox(amount: int = 1000) -> int:
+	var grant: int = maxi(0, amount)
+	if grant <= 0:
+		return int(progression.get("credits", 0))
+	progression["credits"] = int(progression.get("credits", 0)) + grant
+	progression = ProgressionManager.sanitize_progression(progression)
+	if progression_session != null:
+		progression_session.mark_sandbox_tainted()
+	if DisplayServer.get_name() != "headless":
+		GameStateStore.save_progression(progression)
+	if sound_fx != null:
+		sound_fx.play_upgrade_chime()
+	_auto_save_game()
+	skills_state_changed.emit()
+	return int(progression.get("credits", 0))
 
 
 func restore_saved_game(data: Dictionary) -> bool:
@@ -156,9 +273,13 @@ func restore_saved_game(data: Dictionary) -> bool:
 	if typeof(saved_balls) != TYPE_ARRAY or (saved_balls as Array).is_empty():
 		return false
 
-	game_mode = int(data.get("game_mode", GameMode.SOLO_CLEAR))
+	var saved_mode: int = int(data.get("game_mode", -1))
+	if saved_mode < GameMode.SOLO_CLEAR or saved_mode > GameMode.NINE_BALL:
+		return false
+
+	game_mode = saved_mode
 	vs_ai = bool(data.get("vs_ai", true))
-	current_stage_index = int(data.get("current_stage_index", 0))
+	current_solo_layout_id = String(data.get("solo_layout_id", ""))
 	aim_angle = float(data.get("aim_angle", -PI * 0.5))
 	is_ball_in_hand = bool(data.get("is_ball_in_hand", false))
 	_bih_position_valid = true
@@ -167,19 +288,16 @@ func restore_saved_game(data: Dictionary) -> bool:
 
 	match game_mode:
 		GameMode.SOLO_CLEAR:
+			current_solo_ball_visuals = BallStyleCatalog.sanitize_theme(data.get("solo_ball_visuals", {}))
 			ruleset = SoloClearRules.new()
 		GameMode.EIGHT_BALL:
+			current_solo_layout_id = ""
+			current_solo_ball_visuals = {}
 			ruleset = EightBallRules.new()
 		GameMode.NINE_BALL:
+			current_solo_layout_id = ""
+			current_solo_ball_visuals = {}
 			ruleset = NineBallRules.new()
-		GameMode.ARCADE_CAMPAIGN:
-			var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
-			var arcade := ArcadeRules.new()
-			arcade.setup_stage(stage)
-			ruleset = arcade
-			if stage != null:
-				obstacles = stage.obstacles.duplicate()
-				ai_difficulty = stage.ai_difficulty
 
 	var rules_dict: Dictionary = data.get("ruleset", {}) as Dictionary
 	if ruleset != null and not rules_dict.is_empty():
@@ -188,7 +306,17 @@ func restore_saved_game(data: Dictionary) -> bool:
 		ruleset.winner = int(rules_dict.get("winner", -1))
 		ruleset.shot_count = int(rules_dict.get("shot_count", 0))
 		if ruleset is SoloClearRules:
-			(ruleset as SoloClearRules).balls_remaining = int(rules_dict.get("balls_remaining", 15))
+			var sr: SoloClearRules = ruleset as SoloClearRules
+			var saved_lid: String = String(rules_dict.get("layout_id", current_solo_layout_id))
+			if not SoloLayoutCatalog.is_valid_layout(saved_lid):
+				saved_lid = "eight_ball_rack"
+			current_solo_layout_id = saved_lid
+			sr.layout_id = saved_lid
+			sr.layout_name = String(rules_dict.get("layout_name", SoloLayoutCatalog.get_layout_name(saved_lid)))
+			sr.initial_ball_count = maxi(1, int(rules_dict.get("initial_ball_count", 15)))
+			sr.is_clustered_rack = bool(rules_dict.get("is_clustered_rack", SoloLayoutCatalog.is_clustered_rack(saved_lid)))
+			sr.balls_remaining = int(rules_dict.get("balls_remaining", sr.initial_ball_count))
+			sr.lives_remaining = maxi(0, int(rules_dict.get("lives_remaining", SoloClearRules.get_starting_lives_for_ball_count(sr.initial_ball_count))))
 		elif ruleset is EightBallRules:
 			var er: EightBallRules = ruleset as EightBallRules
 			var groups: Array = rules_dict.get("player_groups", [0, 0]) as Array
@@ -202,10 +330,12 @@ func restore_saved_game(data: Dictionary) -> bool:
 				nr.consecutive_fouls = [int(fouls[0]), int(fouls[1])]
 			nr.push_out_available = bool(rules_dict.get("push_out_available", false))
 			nr.push_out_declared = bool(rules_dict.get("push_out_declared", false))
-		elif ruleset is ArcadeRules:
-			var ar: ArcadeRules = ruleset as ArcadeRules
-			ar.shots_remaining = int(rules_dict.get("shots_remaining", ar.shots_remaining))
-			ar.stage_cleared = bool(rules_dict.get("stage_cleared", false))
+	elif ruleset is SoloClearRules:
+		var sr_def: SoloClearRules = ruleset as SoloClearRules
+		var fallback_lid: String = current_solo_layout_id if SoloLayoutCatalog.is_valid_layout(current_solo_layout_id) else "eight_ball_rack"
+		current_solo_layout_id = fallback_lid
+		sr_def.layout_id = fallback_lid
+		sr_def.layout_name = SoloLayoutCatalog.get_layout_name(fallback_lid)
 
 	var restored_balls: Array[BallState] = []
 	for item in (saved_balls as Array):
@@ -223,7 +353,16 @@ func restore_saved_game(data: Dictionary) -> bool:
 		return false
 
 	GameStateStore.pending_restored_shots = int(data.get("shots_taken", 0))
+	var saved_session: Variant = data.get("progression_session", {})
+	var session_dict: Dictionary = saved_session as Dictionary if typeof(saved_session) == TYPE_DICTIONARY else {}
+	var initial_obj_count: int = maxi(1, restored_balls.size() - 1)
+	if ruleset is SoloClearRules:
+		initial_obj_count = (ruleset as SoloClearRules).initial_ball_count
+	progression_session.from_dict(session_dict, game_mode, vs_ai, initial_obj_count, progression)
+	_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 	load_balls(restored_balls)
+	skills_state_changed.emit()
+	rules_updated.emit(null)
 	queue_redraw()
 	if is_ai_turn():
 		_ai_turn_timer = 0.65
@@ -242,39 +381,11 @@ func _notification(what: int) -> void:
 		_auto_save_game()
 
 
-func load_stage(stage: StageData) -> void:
-	if stage == null:
-		setup_eight_ball_rack()
-		return
-	var arcade := ArcadeRules.new()
-	arcade.setup_stage(stage)
-	ruleset = arcade
-	obstacles = stage.obstacles.duplicate()
-	ai_difficulty = stage.ai_difficulty
-	_ai_turn_timer = -1.0
-	is_ball_in_hand = false
-	load_balls(stage.build_ball_states())
-	aim_at_closest_ball()
-	queue_redraw()
-
-
-func advance_arcade_stage() -> void:
-	if campaign == null or campaign.get_stage_count() == 0:
-		return
-	current_stage_index = (current_stage_index + 1) % campaign.get_stage_count()
-	start_mode(GameMode.ARCADE_CAMPAIGN, current_stage_index)
-
-
 func is_ai_turn() -> bool:
 	if ruleset == null or ruleset.turn_state == BaseRuleset.TurnState.MATCH_OVER:
 		return false
 	if game_mode == GameMode.SOLO_CLEAR:
 		return false
-	if game_mode == GameMode.ARCADE_CAMPAIGN:
-		var stage: StageData = campaign.get_stage(current_stage_index) if campaign != null else null
-		if stage == null or stage.stage_type != StageData.StageType.RIVAL_DUEL:
-			return false
-		return ruleset.current_player == BaseRuleset.PlayerId.PLAYER_2
 	return vs_ai and ruleset.current_player == BaseRuleset.PlayerId.PLAYER_2
 
 
@@ -300,7 +411,7 @@ func update_playfield_layout(playfield_rect: Rect2) -> void:
 	for id in _ball_nodes.keys():
 		var node: Ball = _ball_nodes[id]
 		if is_instance_valid(node):
-			node.setup(id, radius_px)
+			node.setup(id, radius_px, _get_ball_visual_spec(id))
 
 	_sync_all_ball_nodes()
 	refresh_foresight()
@@ -317,6 +428,11 @@ func local_to_meters(pos_px: Vector2) -> Vector2:
 
 func get_ball_radius_px() -> float:
 	return BilliardsPhysics.BALL_RADIUS * pixels_per_meter
+
+
+func get_table_outer_rect() -> Rect2:
+	var felt_rect := Rect2(_felt_origin_px, table_bounds.size * pixels_per_meter)
+	return felt_rect.grow(rail_frame_width_px)
 
 
 func setup_eight_ball_rack() -> void:
@@ -397,6 +513,30 @@ func load_balls(new_balls: Array[BallState]) -> void:
 	refresh_foresight()
 
 
+func apply_solo_ball_visuals(theme: Dictionary) -> void:
+	if game_mode != GameMode.SOLO_CLEAR:
+		return
+	current_solo_ball_visuals = BallStyleCatalog.sanitize_theme(theme)
+	var radius_px: float = get_ball_radius_px()
+	for id in _ball_nodes.keys():
+		var node: Ball = _ball_nodes[id]
+		if is_instance_valid(node):
+			node.setup(id, radius_px, _get_ball_visual_spec(id))
+	queue_redraw()
+
+
+func _get_ball_visual_spec(ball_id: int) -> Dictionary:
+	if ball_id == 0 or game_mode != GameMode.SOLO_CLEAR or current_solo_ball_visuals.is_empty():
+		return {}
+	if bool(current_solo_ball_visuals.get("is_standard", true)):
+		return {}
+	var balls_map: Variant = current_solo_ball_visuals.get("balls", {})
+	if typeof(balls_map) != TYPE_DICTIONARY:
+		return {}
+	var entry: Variant = (balls_map as Dictionary).get(str(ball_id), {})
+	return entry as Dictionary if typeof(entry) == TYPE_DICTIONARY else {}
+
+
 func _rebuild_ball_nodes() -> void:
 	for child in _balls_container.get_children():
 		child.queue_free()
@@ -406,7 +546,7 @@ func _rebuild_ball_nodes() -> void:
 	for state in balls:
 		var node: Ball = BALL_SCENE.instantiate()
 		_balls_container.add_child(node)
-		node.setup(state.id, radius_px)
+		node.setup(state.id, radius_px, _get_ball_visual_spec(state.id))
 		_ball_nodes[state.id] = node
 
 
@@ -511,7 +651,7 @@ func refresh_foresight() -> void:
 		foresight_max_bounces,
 		table_bounds,
 		pockets,
-		BilliardsPhysics.DEFAULT_POCKET_RADIUS,
+		get_effective_pocket_radius(),
 		cue_elevation_rad,
 		TrajectoryPredictor.DEFAULT_MAX_SUBSTEPS,
 		obstacles,
@@ -539,11 +679,20 @@ func execute_strike(power_mps: float) -> void:
 	var strike_vec: Vector2 = Vector2.from_angle(aim_angle) * power_mps
 	BilliardsPhysics.apply_cue_strike(cue, strike_vec, spin_offset, cue_elevation_rad)
 
+	_shot_shooter_id = ruleset.current_player if ruleset != null else BaseRuleset.PlayerId.PLAYER_1
+	_shot_was_break = (ruleset != null and ruleset.turn_state == BaseRuleset.TurnState.BREAK)
+	_shot_player_group_before = (ruleset as EightBallRules).get_player_group(_shot_shooter_id) if (ruleset is EightBallRules) else 0
+	_shot_pocket_radius = get_effective_pocket_radius()
+	if progression_session != null:
+		progression_session.on_strike_started(_shot_shooter_id)
+		skills_state_changed.emit()
+
 	_shot_first_contact_id = -1
 	_shot_rail_hit_after_contact = false
 	_shot_pocketed_ids.clear()
 	_shot_pocketed_map.clear()
 	_shot_rail_ball_ids.clear()
+	_shot_ball_cushion_impacts.clear()
 	_shot_lowest_ball_before = _find_lowest_active_ball_id()
 	is_ball_in_hand = false
 	_ai_turn_timer = -1.0
@@ -551,7 +700,7 @@ func execute_strike(power_mps: float) -> void:
 	_trajectory_ribbon.clear_trajectory()
 	queue_redraw()
 	if _cue_stick != null:
-		_cue_stick.play_strike_thrust(maxf(_cue_stick.pull_ratio, power_mps / 12.5))
+		_cue_stick.play_strike_thrust(maxf(_cue_stick.pull_ratio, power_mps / 11.5))
 	if sound_fx != null:
 		sound_fx.play_cue_strike(power_mps)
 	shot_started.emit(strike_vec, spin_offset)
@@ -563,6 +712,46 @@ func _find_lowest_active_ball_id() -> int:
 		if b.id >= 1 and b.is_active and not b.is_pocketed and b.id < lowest:
 			lowest = b.id
 	return -1 if lowest == 999 else lowest
+
+
+## Returns true if a flat main cushion rail (identified by its inward unit normal)
+## borders `pocket_id`. Used to exclude rail-runners skimming along a rail into an
+## adjacent pocket on that same rail from counting as true Bank Shots.
+static func is_rail_adjacent_to_pocket(rail_normal: Vector2, pocket_id: int) -> bool:
+	if rail_normal.x > 0.5: # Left rail -> Top-Left (0), Mid-Left (2), Bottom-Left (4)
+		return pocket_id == 0 or pocket_id == 2 or pocket_id == 4
+	if rail_normal.x < -0.5: # Right rail -> Top-Right (1), Mid-Right (3), Bottom-Right (5)
+		return pocket_id == 1 or pocket_id == 3 or pocket_id == 5
+	if rail_normal.y > 0.5: # Top rail -> Top-Left (0), Top-Right (1)
+		return pocket_id == 0 or pocket_id == 1
+	if rail_normal.y < -0.5: # Bottom rail -> Bottom-Left (4), Bottom-Right (5)
+		return pocket_id == 4 or pocket_id == 5
+	return false
+
+
+## Filters pocketed object balls to genuine Bank Shots only:
+## - Excludes all pocket-facing / jaw corner bounces (is_pocket_facing == true)
+## - Excludes rail-runners that only brushed a cushion rail bordering the pocket they entered
+## - Counts rebounds off any non-adjacent main cushion rail or bumper obstacle
+func _compute_true_bank_ball_ids() -> Array[int]:
+	var banked: Array[int] = []
+	for bid in _shot_pocketed_ids:
+		if bid == 0 or banked.has(bid):
+			continue
+		if not _shot_ball_cushion_impacts.has(bid):
+			continue
+		var pk_id: int = int(_shot_pocketed_map.get(bid, -1))
+		var impacts: Array = _shot_ball_cushion_impacts[bid] as Array
+		for imp in impacts:
+			var imp_d: Dictionary = imp as Dictionary
+			if bool(imp_d.get("is_obstacle", false)):
+				banked.append(bid)
+				break
+			var n: Vector2 = imp_d.get("normal", Vector2.ZERO) as Vector2
+			if pk_id < 0 or not is_rail_adjacent_to_pocket(n, pk_id):
+				banked.append(bid)
+				break
+	return banked
 
 
 func _physics_process(delta: float) -> void:
@@ -582,7 +771,7 @@ func _physics_process(delta: float) -> void:
 		balls,
 		table_bounds,
 		pockets,
-		BilliardsPhysics.DEFAULT_POCKET_RADIUS,
+		_shot_pocket_radius,
 		_step_events,
 		obstacles
 	)
@@ -600,8 +789,16 @@ func _physics_process(delta: float) -> void:
 		var rbid: int = rail["ball"]
 		if _shot_first_contact_id != -1:
 			_shot_rail_hit_after_contact = true
-		if rbid != 0 and not _shot_rail_ball_ids.has(rbid):
-			_shot_rail_ball_ids.append(rbid)
+		if rbid != 0:
+			if not _shot_rail_ball_ids.has(rbid):
+				_shot_rail_ball_ids.append(rbid)
+			if not bool(rail.get("is_pocket_facing", false)):
+				if not _shot_ball_cushion_impacts.has(rbid):
+					_shot_ball_cushion_impacts[rbid] = []
+				(_shot_ball_cushion_impacts[rbid] as Array).append({
+					"normal": rail.get("normal", Vector2.ZERO),
+					"is_obstacle": bool(rail.get("is_obstacle", false)),
+				})
 		if sound_fx != null:
 			sound_fx.play_rail_impact(rail["speed"])
 		rail_hit.emit(rbid, rail["speed"])
@@ -631,22 +828,75 @@ func _physics_process(delta: float) -> void:
 			"pocketed_ids": _shot_pocketed_ids.duplicate(),
 			"pocketed_pockets": _shot_pocketed_map.duplicate(),
 			"rail_contact_ball_ids": _shot_rail_ball_ids.duplicate(),
+			"bank_shot_ball_ids": _compute_true_bank_ball_ids(),
 			"lowest_ball_before_shot": _shot_lowest_ball_before,
 			"cue_scratched": _shot_pocketed_ids.has(0),
 		}
 		if ruleset != null:
-			var outcome: BaseRuleset.ShotOutcome = ruleset.evaluate_shot(summary, balls)
+			var shield_rank: int = (
+				progression_session.get_shot_skill_rank("scratch_shield")
+				if (progression_session != null and _shot_shooter_id == BaseRuleset.PlayerId.PLAYER_1)
+				else 0
+			)
+			var shield_triggered: bool = (shield_rank >= 1 and bool(summary["cue_scratched"]))
+			var eval_summary: Dictionary = summary
+			if shield_triggered:
+				respot_ball(0)
+				eval_summary = summary.duplicate()
+				eval_summary["cue_scratched"] = false
+				var filtered_pockets: Array[int] = []
+				for pid_item in (summary["pocketed_ids"] as Array):
+					if int(pid_item) != 0:
+						filtered_pockets.append(int(pid_item))
+				eval_summary["pocketed_ids"] = filtered_pockets
+
+			var outcome: BaseRuleset.ShotOutcome = ruleset.evaluate_shot(eval_summary, balls)
+			if shield_triggered:
+				var is_vs_opponent: bool = (ruleset is EightBallRules or ruleset is NineBallRules)
+				if shield_rank == 1 and is_vs_opponent and not outcome.match_over and outcome.turn_continues:
+					var opp_id: int = ruleset.get_opponent(_shot_shooter_id)
+					ruleset.current_player = opp_id
+					ruleset.turn_state = BaseRuleset.TurnState.PLAY
+					outcome.next_player = opp_id
+					outcome.next_state = BaseRuleset.TurnState.PLAY
+					outcome.turn_continues = false
+				outcome.message = "SHIELDED! %s" % outcome.message
+
 			for r_id in outcome.respot_ball_ids:
 				respot_ball(r_id)
-			if summary["cue_scratched"] or outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND:
+			if (summary["cue_scratched"] and not shield_triggered) or outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND:
 				respot_ball(0)
 				is_ball_in_hand = (outcome.next_state == BaseRuleset.TurnState.BALL_IN_HAND) and not is_ai_turn()
 				_bih_position_valid = true
-			if outcome.match_over and outcome.winner == BaseRuleset.PlayerId.PLAYER_1 and sound_fx != null:
-				sound_fx.play_win_chime()
+
+			var shield_keeps_streak: bool = shield_triggered and shield_rank >= 3
+			if progression_session != null:
+				progression_session.record_shot(
+					_shot_shooter_id,
+					_shot_was_break,
+					_shot_player_group_before,
+					summary,
+					outcome,
+					shield_keeps_streak
+				)
+
+			_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
+			if outcome.match_over:
+				if outcome.winner == BaseRuleset.PlayerId.PLAYER_1 and sound_fx != null:
+					sound_fx.play_win_chime()
+				if progression_session != null:
+					var shots_for_bonus: int = _hud.get_shots_taken() if _hud != null else ruleset.shot_count
+					var receipt: Dictionary = progression_session.finalize_match(shots_for_bonus, outcome, progression)
+					if DisplayServer.get_name() != "headless":
+						GameStateStore.save_progression(progression)
+					match_rewards_finalized.emit(receipt)
 			rules_updated.emit(outcome)
 		elif summary["cue_scratched"]:
 			respot_ball(0)
+			_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
+		else:
+			_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
+		skills_state_changed.emit()
 		shot_completed.emit(summary)
 		_auto_save_game()
 		preview_power_mps = DEFAULT_PREVIEW_POWER_MPS
@@ -701,7 +951,13 @@ func _begin_table_drag(screen_pos: Vector2) -> void:
 	# Never allow touches in the header/footer bands or while a modal overlay is open to affect aiming
 	if _playfield_rect.size.y > 0.0 and (screen_pos.y < _playfield_rect.position.y or screen_pos.y > _playfield_rect.end.y):
 		return
-	if _hud != null and (_hud.sandbox_panel.visible or _hud.settings_panel.visible or _hud.spin_dialog.visible or _hud.result_banner.visible):
+	if _hud != null and (
+		_hud.sandbox_panel.visible
+		or _hud.settings_panel.visible
+		or _hud.spin_dialog.visible
+		or _hud.result_banner.visible
+		or (_hud.skill_shop_panel != null and _hud.skill_shop_panel.visible)
+	):
 		return
 
 	_is_dragging_aim = true
@@ -948,13 +1204,45 @@ func _draw() -> void:
 	draw_circle(foot_spot, 4.5, Color(0.92, 0.96, 0.94, 0.42))
 	draw_circle(head_spot, 4.5, Color(0.92, 0.96, 0.94, 0.42))
 
-	# 8. Hazard Bumper Blocks (Arcade Campaign)
+	# 8. Custom Obstacle Blocks (if any)
 	for rect_m in obstacles:
 		var tl: Vector2 = meters_to_local(rect_m.position)
 		var br: Vector2 = meters_to_local(rect_m.end)
 		var r_px := Rect2(tl, br - tl)
 		_draw_rounded_rect(r_px, 8.0, Color(0.14, 0.17, 0.22, 0.96))
 		draw_rect(r_px, Color(0.98, 0.72, 0.22, 0.92), false, 3.0)
+
+	# 8b. Active 1-Shot Skill Overlays (Gravity Well pocket rings, Scratch Shield & Midas cue halos)
+	if progression_session != null:
+		var grav_on: bool = (
+			progression_session.has_shot_skill("gravity_well") if is_simulating else progression_session.is_skill_active("gravity_well")
+		)
+		if grav_on:
+			var grav_r_px: float = get_effective_pocket_radius() * pixels_per_meter
+			var grav_col: Color = SkillCatalog.get_accent_color("gravity_well")
+			for pk_m in pockets:
+				var pk_px: Vector2 = meters_to_local(pk_m)
+				draw_circle(pk_px, grav_r_px, Color(grav_col.r, grav_col.g, grav_col.b, 0.14))
+				draw_arc(pk_px, grav_r_px, 0.0, TAU, 36, Color(grav_col.r, grav_col.g, grav_col.b, 0.85), 3.0, true)
+
+		var shield_on: bool = (
+			progression_session.has_shot_skill("scratch_shield") if is_simulating else progression_session.is_skill_active("scratch_shield")
+		)
+		var midas_on: bool = (
+			progression_session.has_shot_skill("midas_shot") if is_simulating else progression_session.is_skill_active("midas_shot")
+		)
+		if shield_on or midas_on:
+			var cue_s: BallState = _get_cue_ball()
+			if cue_s != null and not cue_s.is_pocketed:
+				var cue_s_px: Vector2 = meters_to_local(cue_s.position)
+				var base_r_px: float = get_ball_radius_px()
+				if shield_on:
+					var sh_col: Color = SkillCatalog.get_accent_color("scratch_shield")
+					draw_arc(cue_s_px, base_r_px + 7.0, 0.0, TAU, 36, Color(sh_col.r, sh_col.g, sh_col.b, 0.90), 3.2, true)
+				if midas_on:
+					var md_col: Color = SkillCatalog.get_accent_color("midas_shot")
+					var halo_r: float = base_r_px + (13.0 if shield_on else 7.0)
+					draw_arc(cue_s_px, halo_r, 0.0, TAU, 36, Color(md_col.r, md_col.g, md_col.b, 0.92), 3.2, true)
 
 	# 9. Ball-in-Hand corner triangles around cue ball (4 corners of a box, tips pointing inward)
 	if is_ball_in_hand and not is_simulating:
