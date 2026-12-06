@@ -17,6 +17,7 @@ var ball_radius_px: float = 18.0
 var pull_ratio: float = 0.0
 var spin_offset: Vector2 = Vector2.ZERO
 var is_aiming_visible: bool = true
+var cue_style_id: String = ThemeCatalog.DEFAULT_CUE_ID
 
 var _is_thrusting: bool = false
 var _is_sliding_off: bool = false
@@ -46,6 +47,15 @@ func set_pull_ratio(ratio: float) -> void:
 	pull_ratio = clampf(ratio, 0.0, 1.0)
 	if not _is_thrusting and not _is_sliding_off:
 		queue_redraw()
+
+
+func apply_cue_style(style_id: String) -> void:
+	cue_style_id = style_id if ThemeCatalog.is_valid_cue(style_id) else ThemeCatalog.DEFAULT_CUE_ID
+	queue_redraw()
+
+
+func get_chalk_color() -> Color:
+	return ThemeCatalog.get_cue(cue_style_id)["tip"]
 
 
 func play_strike_thrust(from_pull_ratio: float) -> void:
@@ -114,25 +124,27 @@ func _draw() -> void:
 		Color(0.0, 0.0, 0.0, 0.25)
 	)
 
-	# 1. Blue chalked leather tip (0 .. 5px)
+	var st: Dictionary = ThemeCatalog.get_cue(cue_style_id)
+
+	# 1. Chalked leather tip (0 .. 5px)
 	_draw_tapered_segment(
 		tip_pos,
 		tip_pos + back * 5.0,
 		tip_r,
 		tip_r + 0.1,
 		perp,
-		Color(0.16, 0.46, 0.78)
+		st["tip"]
 	)
-	# 2. Ivory ferrule (5 .. 16px)
+	# 2. Ferrule (5 .. 16px)
 	_draw_tapered_segment(
 		tip_pos + back * 5.0,
 		tip_pos + back * 16.0,
 		tip_r + 0.1,
 		tip_r + 0.25,
 		perp,
-		Color(0.95, 0.93, 0.87)
+		st["ferrule"]
 	)
-	# 3. Maple shaft (16 .. 500px)
+	# 3. Shaft (16 .. 500px)
 	var mid_r: float = lerpf(tip_r, butt_r, 500.0 / STICK_LENGTH_PX)
 	_draw_tapered_segment(
 		tip_pos + back * 16.0,
@@ -140,9 +152,9 @@ func _draw() -> void:
 		tip_r + 0.25,
 		mid_r,
 		perp,
-		Color(0.87, 0.72, 0.49)
+		st["shaft"]
 	)
-	# 4. Ebony & Irish linen wrap forearm (500 .. 876px)
+	# 4. Forearm / wrap (500 .. 876px)
 	var wrap_end_r: float = lerpf(tip_r, butt_r, 876.0 / STICK_LENGTH_PX)
 	_draw_tapered_segment(
 		tip_pos + back * 500.0,
@@ -150,16 +162,25 @@ func _draw() -> void:
 		mid_r,
 		wrap_end_r,
 		perp,
-		Color(0.14, 0.16, 0.19)
+		st["wrap"]
 	)
-	# 5. Brass ring & butt cap (876 .. 920px)
+	# 4b. Optional decorative energy / gold inlay bands on themed cues
+	var band_col: Color = st["band"]
+	if band_col.a > 0.01:
+		for band_d in [538.0, 772.0]:
+			var b0: float = float(band_d)
+			var b1: float = b0 + 11.0
+			var br0: float = lerpf(tip_r, butt_r, b0 / STICK_LENGTH_PX)
+			var br1: float = lerpf(tip_r, butt_r, b1 / STICK_LENGTH_PX)
+			_draw_tapered_segment(tip_pos + back * b0, tip_pos + back * b1, br0, br1, perp, band_col)
+	# 5. Decorative ring & butt cap (876 .. 920px)
 	_draw_tapered_segment(
 		tip_pos + back * 876.0,
 		tip_pos + back * 884.0,
 		wrap_end_r,
 		wrap_end_r + 0.1,
 		perp,
-		Color(0.84, 0.68, 0.30)
+		st["ring"]
 	)
 	_draw_tapered_segment(
 		tip_pos + back * 884.0,
@@ -167,7 +188,7 @@ func _draw() -> void:
 		wrap_end_r + 0.1,
 		butt_r,
 		perp,
-		Color(0.28, 0.15, 0.09)
+		st["butt"]
 	)
 
 	# Subtle specular highlight line along the shaft

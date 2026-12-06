@@ -130,10 +130,16 @@ static func clear_saved_game(save_path: String = SAVE_PATH) -> void:
 		DirAccess.remove_absolute(save_path)
 
 
-static func save_audio_settings(volume_linear: float, muted: bool, path: String = SETTINGS_PATH) -> void:
+static func save_audio_settings(
+	volume_linear: float,
+	muted: bool,
+	path: String = SETTINGS_PATH,
+	ambient_enabled: bool = false
+) -> void:
 	var payload: Dictionary = {
 		"volume_linear": clampf(volume_linear, 0.0, 1.0),
 		"muted": muted,
+		"ambient_enabled": ambient_enabled,
 	}
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
@@ -143,7 +149,7 @@ static func save_audio_settings(volume_linear: float, muted: bool, path: String 
 
 
 static func load_audio_settings(path: String = SETTINGS_PATH) -> Dictionary:
-	var defaults := {"volume_linear": 1.0, "muted": false}
+	var defaults := {"volume_linear": 1.0, "muted": false, "ambient_enabled": false}
 	if not FileAccess.file_exists(path):
 		return defaults
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -158,6 +164,7 @@ static func load_audio_settings(path: String = SETTINGS_PATH) -> Dictionary:
 	return {
 		"volume_linear": clampf(float(d.get("volume_linear", 1.0)), 0.0, 1.0),
 		"muted": bool(d.get("muted", false)),
+		"ambient_enabled": bool(d.get("ambient_enabled", false)),
 	}
 
 

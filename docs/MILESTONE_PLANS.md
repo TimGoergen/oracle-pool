@@ -146,22 +146,23 @@ Leverage Oracle Pool's 100% deterministic 480Hz physics (`BilliardsPhysics.gd`) 
 
 ## Milestone 11: Visual Theme, Juice & Table Customization
 
-**Status:** `[ ] Not Started — PLANNING REQUIRED BEFORE IMPLEMENTATION`
+**Status:** `[x] Implemented on feature/milestone-11-theme-and-juice (Pending Merge to main)`  
+**Full-Scale Blueprint:** [`docs/MILESTONE_11_VISUAL_THEME_AND_JUICE.md`](MILESTONE_11_VISUAL_THEME_AND_JUICE.md)
 
 ### Objective
 Unify the in-game visual presentation with the neon cosmic identity of `Neon Oracle Pool in Deep Space.png`, add selectable table/cue cosmetics, and elevate moment-to-moment tactile "juice" without compromising aiming clarity or 60fps mobile performance.
 
-### Proposed High-Level Scope
-- **Selectable Table Themes & Cues:** Data-driven theme resources (e.g., **Classic Walnut & Emerald**, **Neon Deep Space**, **Midnight Carbon**) controlling backdrop, rail wood/trim, felt color, casting metal, trajectory tint, and cue stick styles — unlockable or selectable via Settings / Shop.
-- **Pocketed Ball Tray in HUD:** Compact visual display of pocketed balls (or remaining Solids/Stripes in 8-Ball, next target order in 9-Ball) integrated cleanly within safe-area header/footer bounds.
-- **Impact & Shot Juice:** Lightweight, pooled particle effects (subtle chalk puff on cue strike, crisp impact sparks on high-speed collisions, pocket glow pulse) and floating callout labels (`BANK SHOT!`, `COMBO x3!`, `CLEAN CLEAR!`).
-- **Audio Layering Polish:** Optional subtle ambient space/lounge toggle and distinct cue/rail/pocket audio variations in `SoundFX.gd`.
+### Implemented Scope
+- **Selectable Table Themes & Cues (`ThemeCatalog.gd`, `Table.gd`, `CueStick.gd`, `TrajectoryRibbon.gd`, `SkillShopPanel.gd`):** 5 high-contrast OLED table themes (*Classic Tournament* & *Neon Deep Space* free starters; *Pro Tournament Blue* `250 CR`, *Midnight Club Gold* `450 CR`, *Astral Prism* `650 CR`) and 5 cue styles (*Classic Maple* & *Neon Oracle* free starters; *Carbon Pro* `200 CR`, *Royal Gold* `350 CR`, *Astral Prism* `550 CR`), accessible via a new **`STYLE`** tab in `SkillShopPanel` with live procedural previews, inline 2-tap `CR` purchase confirmation, and live mid-rack equipping.
+- **HUD Ball Tray:** Intentionally skipped per user decision to keep the header minimal and preserve full table playfield height.
+- **Balanced Tactile Juice (`TableVFX.gd`):** Lightweight pooled `_draw()` overlay adding cue-chalk puffs, restrained hard-impact sparks (`>= 3.8 m/s` only), pocket glow pulses, and clamped outlined floating shot callouts (`BANK SHOT!`, `MULTI-POT ×N!`, `STREAK ×N!`).
+- **Audio Layering Polish (`SoundFX.gd`, `SettingsPanel.gd`, `GameStateStore.gd`):** Distinct rubber cushion thud variants, crisper pocket-jaw knock, obstacle hit, 2-variant pocket rattle drop, punchier hard break strike (`>= 6.5 m/s`), and an optional seamless **Ambient Space Lounge** loop toggle in Settings (off by default, persisted in `settings.json`).
 
-### Planning Decisions Required Before Implementation
-- [ ] **Theme Palette & Contrast Standards:** Ensure every theme maintains high ball-to-felt contrast and crisp white/gold trajectory readability on mobile OLED displays.
-- [ ] **Cosmetic Unlock Model:** Which themes/cues are free by default vs. purchasable with Milestone 6 coins or unlocked via Milestone 10 achievements.
-- [ ] **HUD Real Estate for Ball Tray:** Exact placement of the pocketed-ball tray so it never crowds the camera cutout spacer, turn status text, or table playfield size.
-- [ ] **Performance Budget:** Verify particle/shader additions keep frame times smooth on mid-range Android devices and do not impact headless tests or predictor benchmarks.
+### Planning Decisions Resolved
+- [x] **Theme Palette & Contrast Standards:** All 5 felt palettes validated for ball-to-felt luminance contrast (including black 8-ball) and crisp white/gold trajectory readability.
+- [x] **Cosmetic Unlock Model:** Hybrid — 2 starter themes & 2 starter cues free; remaining cosmetics purchasable with Milestone 6 Credits (`CR`) in the Shop's `STYLE` tab.
+- [x] **HUD Ball Tray:** Skipped to preserve minimal header and maximum table height.
+- [x] **Audio & Juice Tuning:** Balanced tactile juice (sparks restricted to `>= 3.8 m/s` hard hits) + richer table SFX and default-off ambient space/lounge toggle.
 
 ### Planned Verification Gates
 - Visual screenshot verification of every table theme, cue style, and HUD ball tray at 16:9 and 20:9 portrait resolutions.

@@ -44,7 +44,8 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		var audio_cfg: Dictionary = GameStateStore.load_audio_settings()
 		sound_fx.set_volume_linear(float(audio_cfg.get("volume_linear", 1.0)))
-		sound_fx.muted = bool(audio_cfg.get("muted", false))
+		sound_fx.set_muted(bool(audio_cfg.get("muted", false)))
+		sound_fx.set_ambient_enabled(bool(audio_cfg.get("ambient_enabled", false)))
 		progression = GameStateStore.load_progression()
 	else:
 		progression = ProgressionManager.default_progression()
@@ -56,6 +57,7 @@ func _ready() -> void:
 		settings_panel.set_start_screen_mode(true)
 		settings_panel.closed.connect(_on_settings_panel_closed)
 		settings_panel.volume_changed.connect(_on_settings_volume_changed)
+		settings_panel.ambient_toggled.connect(_on_settings_ambient_toggled)
 		settings_panel.reset_progression_requested.connect(_on_reset_progression_requested)
 
 	if skill_shop_panel != null:
@@ -88,7 +90,7 @@ func refresh_skills_button() -> void:
 		return
 	var credits: int = int(progression.get("credits", 0))
 	var affordable: bool = ProgressionManager.has_affordable_purchase(progression)
-	skills_button.text = "SKILLS   ✦ %d CR%s" % [credits, "  ●" if affordable else ""]
+	skills_button.text = "SHOP   ✦ %d CR%s" % [credits, "  ●" if affordable else ""]
 
 	var sk_normal := StyleBoxFlat.new()
 	sk_normal.bg_color = Color(0.08, 0.14, 0.20, 0.92) if affordable else Color(0.05, 0.09, 0.14, 0.88)
@@ -449,7 +451,8 @@ func _on_settings_button_pressed() -> void:
 			selected_mode,
 			selected_vs_ai,
 			float(audio_cfg.get("volume_linear", 1.0)),
-			bool(audio_cfg.get("muted", false))
+			bool(audio_cfg.get("muted", false)),
+			bool(audio_cfg.get("ambient_enabled", false))
 		)
 	settings_button.button_pressed = settings_panel.visible
 
@@ -489,8 +492,21 @@ func reset_progression_data(
 
 
 func _on_settings_volume_changed(vol_linear: float, is_muted: bool) -> void:
+	var amb: bool = false
 	if sound_fx != null:
 		sound_fx.set_volume_linear(vol_linear)
-		sound_fx.muted = is_muted
+		sound_fx.set_muted(is_muted)
+		amb = sound_fx.ambient_enabled
 	if DisplayServer.get_name() != "headless":
-		GameStateStore.save_audio_settings(vol_linear, is_muted)
+		GameStateStore.save_audio_settings(vol_linear, is_muted, GameStateStore.SETTINGS_PATH, amb)
+
+
+func _on_settings_ambient_toggled(enabled: bool) -> void:
+	var vol: float = 1.0
+	var mut: bool = false
+	if sound_fx != null:
+		sound_fx.set_ambient_enabled(enabled)
+		vol = sound_fx.volume_linear
+		mut = sound_fx.muted
+	if DisplayServer.get_name() != "headless":
+		GameStateStore.save_audio_settings(vol, mut, GameStateStore.SETTINGS_PATH, enabled)

@@ -11,6 +11,8 @@ extends Node2D
 
 var _cue_line: Line2D
 var _object_line: Line2D
+var _cue_color: Color = Color(1.0, 1.0, 1.0, 0.92)
+var _object_color: Color = Color(1.0, 0.82, 0.28, 0.92)
 var _ghost_pos_px: Vector2 = Vector2.ZERO
 var _has_ghost: bool = false
 var _ghost_radius_px: float = 18.0
@@ -19,7 +21,7 @@ var _ghost_radius_px: float = 18.0
 func _ready() -> void:
 	_cue_line = Line2D.new()
 	_cue_line.width = cue_line_width
-	_cue_line.default_color = Color(1.0, 1.0, 1.0, 0.92)
+	_cue_line.default_color = _cue_color
 	_cue_line.begin_cap_mode = Line2D.LINE_CAP_ROUND
 	_cue_line.end_cap_mode = Line2D.LINE_CAP_ROUND
 	_cue_line.joint_mode = Line2D.LINE_JOINT_ROUND
@@ -28,12 +30,22 @@ func _ready() -> void:
 
 	_object_line = Line2D.new()
 	_object_line.width = object_line_width
-	_object_line.default_color = Color(1.0, 0.82, 0.28, 0.92)
+	_object_line.default_color = _object_color
 	_object_line.begin_cap_mode = Line2D.LINE_CAP_ROUND
 	_object_line.end_cap_mode = Line2D.LINE_CAP_ROUND
 	_object_line.joint_mode = Line2D.LINE_JOINT_ROUND
 	_object_line.antialiased = true
 	add_child(_object_line)
+
+
+func apply_theme_colors(cue_col: Color, obj_col: Color) -> void:
+	_cue_color = cue_col
+	_object_color = obj_col
+	if _cue_line != null:
+		_cue_line.default_color = _cue_color
+	if _object_line != null:
+		_object_line.default_color = _object_color
+	queue_redraw()
 
 
 func update_trajectory(
@@ -84,9 +96,9 @@ func clear_trajectory() -> void:
 
 
 func _draw() -> void:
-	# Full ball-size solid white ghost circle at every impact/end point
+	# Full ball-size ghost circle at every impact/end point matching active theme cue line
 	if _has_ghost:
-		var white := Color(1.0, 1.0, 1.0, 0.92)
-		draw_circle(_ghost_pos_px, _ghost_radius_px, Color(1.0, 1.0, 1.0, 0.10))
-		draw_arc(_ghost_pos_px, _ghost_radius_px, 0.0, TAU, 40, white, 2.5, true)
-		draw_circle(_ghost_pos_px, 3.0, white)
+		var ring_col: Color = _cue_color
+		draw_circle(_ghost_pos_px, _ghost_radius_px, Color(ring_col.r, ring_col.g, ring_col.b, 0.10))
+		draw_arc(_ghost_pos_px, _ghost_radius_px, 0.0, TAU, 40, ring_col, 2.5, true)
+		draw_circle(_ghost_pos_px, 3.0, ring_col)

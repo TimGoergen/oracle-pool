@@ -34,14 +34,48 @@ class SkillIconBadge extends Control:
 			SkillCatalog.draw_skill_symbol(self, skill_id, c, r * 0.54, Color(0.54, 0.62, 0.68, 0.65))
 
 
+class ThemeSwatchBadge extends Control:
+	var theme_id: String = ThemeCatalog.DEFAULT_THEME_ID
+	var equipped: bool = false
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(96.0, 72.0)
+
+	func _draw() -> void:
+		ThemeCatalog.draw_theme_swatch(self, theme_id, Rect2(Vector2.ZERO, size))
+		var border_col: Color = ThemeCatalog.get_theme(theme_id)["accent"] if equipped else Color(0.30, 0.44, 0.52, 0.72)
+		draw_rect(Rect2(Vector2.ZERO, size), border_col, false, 3.0 if equipped else 1.8)
+
+
+class CuePreviewBadge extends Control:
+	var cue_id: String = ThemeCatalog.DEFAULT_CUE_ID
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(210.0, 34.0)
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.07, 0.10, 0.92), true)
+		ThemeCatalog.draw_cue_preview(self, cue_id, Rect2(Vector2.ZERO, size))
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.24, 0.36, 0.44, 0.55), false, 1.2)
+
+
 var _progression: Dictionary = ProgressionManager.default_progression()
 var _allow_loadout_edit: bool = true
-var _pending_confirm_key: String = "" # "skill:<id>" or "slot:<n>"
+var _active_tab: String = "skills" # "skills" or "style"
+var _pending_confirm_key: String = "" # "skill:<id>", "slot:<n>", "theme:<id>", or "cue:<id>"
 
 var _balance_label: Label
+var _skills_tab_btn: Button
+var _style_tab_btn: Button
+var _skills_container: VBoxContainer
+var _style_container: VBoxContainer
 var _lock_notice_label: Label
 var _slot_buttons: Array[Button] = []
 var _skill_rows: Dictionary = {} # skill_id -> Dictionary of controls
+var _theme_rows: Dictionary = {} # theme_id -> Dictionary of controls
+var _cue_rows: Dictionary = {}   # cue_id -> Dictionary of controls
 
 
 func _ready() -> void:
@@ -53,9 +87,20 @@ func _ready() -> void:
 func open_panel(progression: Dictionary, allow_loadout_edit: bool = true) -> void:
 	_progression = ProgressionManager.sanitize_progression(progression)
 	_allow_loadout_edit = allow_loadout_edit
+	_active_tab = "skills"
 	_pending_confirm_key = ""
 	_refresh_ui()
 	visible = true
+
+
+func set_active_tab(tab_name: String) -> void:
+	_active_tab = "style" if tab_name == "style" else "skills"
+	_pending_confirm_key = ""
+	_refresh_ui()
+
+
+func get_active_tab() -> String:
+	return _active_tab
 
 
 func close_panel() -> void:
@@ -89,7 +134,7 @@ func _build_ui() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
 	var title := Label.new()
-	title.text = "SKILL SHOP"
+	title.text = "SHOP"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 46)
 	title.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
@@ -111,12 +156,39 @@ func _build_ui() -> void:
 	header.add_child(close_btn)
 	root_vbox.add_child(header)
 
-	# 2. Loadout Slot Bar (3 horizontal slots)
+	# 1b. Top Segmented Tabs: SKILLS | STYLE
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 12)
+	_skills_tab_btn = Button.new()
+	_skills_tab_btn.text = "SKILLS & LOADOUT"
+	_skills_tab_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_skills_tab_btn.custom_minimum_size = Vector2(0, 62)
+	_skills_tab_btn.focus_mode = Control.FOCUS_NONE
+	_skills_tab_btn.add_theme_font_size_override("font_size", 30)
+	_skills_tab_btn.pressed.connect(func() -> void: set_active_tab("skills"))
+	tab_row.add_child(_skills_tab_btn)
+
+	_style_tab_btn = Button.new()
+	_style_tab_btn.text = "STYLE (TABLES & CUES)"
+	_style_tab_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_tab_btn.custom_minimum_size = Vector2(0, 62)
+	_style_tab_btn.focus_mode = Control.FOCUS_NONE
+	_style_tab_btn.add_theme_font_size_override("font_size", 30)
+	_style_tab_btn.pressed.connect(func() -> void: set_active_tab("style"))
+	tab_row.add_child(_style_tab_btn)
+	root_vbox.add_child(tab_row)
+
+	# 2. SKILLS TAB CONTAINER
+	_skills_container = VBoxContainer.new()
+	_skills_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_skills_container.add_theme_constant_override("separation", 10)
+	root_vbox.add_child(_skills_container)
+
 	var slot_heading := Label.new()
 	slot_heading.text = "EQUIPPED LOADOUT (UP TO 3 SKILLS)"
 	slot_heading.add_theme_font_size_override("font_size", 28)
 	slot_heading.add_theme_color_override("font_color", Color(0.72, 0.84, 0.88))
-	root_vbox.add_child(slot_heading)
+	_skills_container.add_child(slot_heading)
 
 	var slot_row := HBoxContainer.new()
 	slot_row.add_theme_constant_override("separation", 12)
@@ -131,7 +203,7 @@ func _build_ui() -> void:
 		sbtn.pressed.connect(func() -> void: _on_slot_pressed(slot_idx))
 		slot_row.add_child(sbtn)
 		_slot_buttons.append(sbtn)
-	root_vbox.add_child(slot_row)
+	_skills_container.add_child(slot_row)
 
 	_lock_notice_label = Label.new()
 	_lock_notice_label.text = "Active rack in progress — loadout swaps apply between racks."
@@ -139,16 +211,15 @@ func _build_ui() -> void:
 	_lock_notice_label.add_theme_font_size_override("font_size", 26)
 	_lock_notice_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.34))
 	_lock_notice_label.visible = false
-	root_vbox.add_child(_lock_notice_label)
+	_skills_container.add_child(_lock_notice_label)
 
 	var sep := HSeparator.new()
-	root_vbox.add_child(sep)
+	_skills_container.add_child(sep)
 
-	# 3. Scrollable 6-Skill Catalog
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	root_vbox.add_child(scroll)
+	_skills_container.add_child(scroll)
 
 	var catalog_vbox := VBoxContainer.new()
 	catalog_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -159,6 +230,50 @@ func _build_ui() -> void:
 	for sid in SkillCatalog.SKILL_IDS:
 		var card := _build_skill_card(sid)
 		catalog_vbox.add_child(card)
+
+	# 3. STYLE TAB CONTAINER (Tables & Cues — live mid-rack equip)
+	_style_container = VBoxContainer.new()
+	_style_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_style_container.add_theme_constant_override("separation", 10)
+	_style_container.visible = false
+	root_vbox.add_child(_style_container)
+
+	var style_hint := Label.new()
+	style_hint.text = "Table themes & cue styles equip live anytime."
+	style_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	style_hint.add_theme_font_size_override("font_size", 24)
+	style_hint.add_theme_color_override("font_color", Color(0.68, 0.88, 0.90))
+	_style_container.add_child(style_hint)
+
+	var style_scroll := ScrollContainer.new()
+	style_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	style_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_style_container.add_child(style_scroll)
+
+	var style_vbox := VBoxContainer.new()
+	style_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	style_vbox.add_theme_constant_override("separation", 10)
+	style_scroll.add_child(style_vbox)
+
+	var themes_hdr := Label.new()
+	themes_hdr.text = "TABLE THEMES"
+	themes_hdr.add_theme_font_size_override("font_size", 28)
+	themes_hdr.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
+	style_vbox.add_child(themes_hdr)
+
+	_theme_rows.clear()
+	for tid in ThemeCatalog.THEME_IDS:
+		style_vbox.add_child(_build_theme_card(tid))
+
+	var cues_hdr := Label.new()
+	cues_hdr.text = "CUE STICKS"
+	cues_hdr.add_theme_font_size_override("font_size", 28)
+	cues_hdr.add_theme_color_override("font_color", Color(1.0, 0.86, 0.34))
+	style_vbox.add_child(cues_hdr)
+
+	_cue_rows.clear()
+	for cid in ThemeCatalog.CUE_IDS:
+		style_vbox.add_child(_build_cue_card(cid))
 
 
 func _build_skill_card(skill_id: String) -> PanelContainer:
@@ -237,6 +352,114 @@ func _build_skill_card(skill_id: String) -> PanelContainer:
 	return card
 
 
+func _build_theme_card(theme_id: String) -> PanelContainer:
+	var th: Dictionary = ThemeCatalog.get_theme(theme_id)
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var card_style := StyleBoxFlat.new()
+	card_style.bg_color = Color(0.08, 0.12, 0.16, 0.94)
+	card_style.border_color = Color(0.24, 0.38, 0.44, 0.75)
+	card_style.set_border_width_all(2)
+	card_style.set_corner_radius_all(12)
+	card_style.set_content_margin_all(10)
+	card.add_theme_stylebox_override("panel", card_style)
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 12)
+	card.add_child(hbox)
+
+	var swatch := ThemeSwatchBadge.new()
+	swatch.theme_id = theme_id
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hbox.add_child(swatch)
+
+	var info_vbox := VBoxContainer.new()
+	info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_vbox.add_theme_constant_override("separation", 3)
+	hbox.add_child(info_vbox)
+
+	var name_lbl := Label.new()
+	name_lbl.text = String(th["name"])
+	name_lbl.add_theme_font_size_override("font_size", 30)
+	name_lbl.add_theme_color_override("font_color", Color(0.95, 0.99, 0.99))
+	info_vbox.add_child(name_lbl)
+
+	var desc_lbl := Label.new()
+	desc_lbl.text = String(th["description"])
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.add_theme_font_size_override("font_size", 22)
+	desc_lbl.add_theme_color_override("font_color", Color(0.76, 0.88, 0.90))
+	info_vbox.add_child(desc_lbl)
+
+	var action_btn := Button.new()
+	action_btn.custom_minimum_size = Vector2(236, 62)
+	action_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	action_btn.focus_mode = Control.FOCUS_NONE
+	action_btn.add_theme_font_size_override("font_size", 25)
+	action_btn.pressed.connect(func() -> void: _on_theme_action_pressed(theme_id))
+	hbox.add_child(action_btn)
+
+	_theme_rows[theme_id] = {
+		"swatch": swatch,
+		"action_btn": action_btn,
+	}
+	return card
+
+
+func _build_cue_card(cue_id: String) -> PanelContainer:
+	var st: Dictionary = ThemeCatalog.get_cue(cue_id)
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var card_style := StyleBoxFlat.new()
+	card_style.bg_color = Color(0.08, 0.12, 0.16, 0.94)
+	card_style.border_color = Color(0.24, 0.38, 0.44, 0.75)
+	card_style.set_border_width_all(2)
+	card_style.set_corner_radius_all(12)
+	card_style.set_content_margin_all(10)
+	card.add_theme_stylebox_override("panel", card_style)
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 12)
+	card.add_child(hbox)
+
+	var info_vbox := VBoxContainer.new()
+	info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_vbox.add_theme_constant_override("separation", 5)
+	hbox.add_child(info_vbox)
+
+	var name_lbl := Label.new()
+	name_lbl.text = String(st["name"])
+	name_lbl.add_theme_font_size_override("font_size", 29)
+	name_lbl.add_theme_color_override("font_color", Color(0.95, 0.99, 0.99))
+	info_vbox.add_child(name_lbl)
+
+	var preview := CuePreviewBadge.new()
+	preview.cue_id = cue_id
+	preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_vbox.add_child(preview)
+
+	var desc_lbl := Label.new()
+	desc_lbl.text = String(st["description"])
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.add_theme_font_size_override("font_size", 21)
+	desc_lbl.add_theme_color_override("font_color", Color(0.74, 0.86, 0.88))
+	info_vbox.add_child(desc_lbl)
+
+	var action_btn := Button.new()
+	action_btn.custom_minimum_size = Vector2(236, 62)
+	action_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	action_btn.focus_mode = Control.FOCUS_NONE
+	action_btn.add_theme_font_size_override("font_size", 25)
+	action_btn.pressed.connect(func() -> void: _on_cue_action_pressed(cue_id))
+	hbox.add_child(action_btn)
+
+	_cue_rows[cue_id] = {
+		"preview": preview,
+		"action_btn": action_btn,
+	}
+	return card
+
+
 func _make_btn_style(bg: Color, border: Color, border_w: int = 2) -> StyleBoxFlat:
 	var st := StyleBoxFlat.new()
 	st.bg_color = bg
@@ -264,6 +487,17 @@ func _refresh_ui() -> void:
 
 	if _balance_label != null:
 		_balance_label.text = "✦ %d CR" % credits
+	if _skills_container != null:
+		_skills_container.visible = (_active_tab == "skills")
+	if _style_container != null:
+		_style_container.visible = (_active_tab == "style")
+	if _skills_tab_btn != null and _style_tab_btn != null:
+		if _active_tab == "skills":
+			_apply_btn_style(_skills_tab_btn, Color(0.11, 0.30, 0.28, 0.96), Color(0.31, 0.94, 0.78, 0.98), Color(0.96, 1.0, 0.99))
+			_apply_btn_style(_style_tab_btn, Color(0.06, 0.10, 0.14, 0.86), Color(0.24, 0.36, 0.44, 0.65), Color(0.72, 0.84, 0.88))
+		else:
+			_apply_btn_style(_skills_tab_btn, Color(0.06, 0.10, 0.14, 0.86), Color(0.24, 0.36, 0.44, 0.65), Color(0.72, 0.84, 0.88))
+			_apply_btn_style(_style_tab_btn, Color(0.14, 0.24, 0.36, 0.96), Color(1.0, 0.84, 0.34, 0.98), Color(1.0, 0.97, 0.86))
 	if _lock_notice_label != null:
 		_lock_notice_label.visible = not _allow_loadout_edit
 
@@ -384,6 +618,68 @@ func _refresh_ui() -> void:
 				equip_btn.disabled = not _allow_loadout_edit
 				_apply_btn_style(equip_btn, Color(0.08, 0.18, 0.24, 0.94), Color(0.38, 0.78, 0.96, 0.85), Color(0.90, 0.97, 1.0))
 
+	# Update Table Theme cards
+	var eq_theme: String = ProgressionManager.get_equipped_theme(_progression)
+	for tid in ThemeCatalog.THEME_IDS:
+		if not _theme_rows.has(tid):
+			continue
+		var trow: Dictionary = _theme_rows[tid]
+		var unlocked: bool = ProgressionManager.is_theme_unlocked(_progression, tid)
+		var is_eq: bool = (tid == eq_theme)
+		var sw: ThemeSwatchBadge = trow["swatch"]
+		sw.equipped = is_eq
+		sw.queue_redraw()
+		var btn: Button = trow["action_btn"]
+		var cost: int = ThemeCatalog.get_theme_cost(tid)
+		var ckey: String = "theme:%s" % tid
+		_update_cosmetic_button(btn, unlocked, is_eq, cost, credits, ckey, ThemeCatalog.get_theme(tid)["accent"])
+
+	# Update Cue Stick cards
+	var eq_cue: String = ProgressionManager.get_equipped_cue(_progression)
+	for cid in ThemeCatalog.CUE_IDS:
+		if not _cue_rows.has(cid):
+			continue
+		var crow: Dictionary = _cue_rows[cid]
+		var unlocked: bool = ProgressionManager.is_cue_unlocked(_progression, cid)
+		var is_eq: bool = (cid == eq_cue)
+		var btn: Button = crow["action_btn"]
+		var cost: int = ThemeCatalog.get_cue_cost(cid)
+		var ckey: String = "cue:%s" % cid
+		_update_cosmetic_button(btn, unlocked, is_eq, cost, credits, ckey, ThemeCatalog.get_cue(cid)["ring"])
+
+
+func _update_cosmetic_button(
+	btn: Button,
+	unlocked: bool,
+	is_eq: bool,
+	cost: int,
+	credits: int,
+	confirm_key: String,
+	accent: Color
+) -> void:
+	if is_eq:
+		btn.text = "EQUIPPED"
+		btn.disabled = true
+		_apply_btn_style(btn, Color(0.11, 0.28, 0.24, 0.95), accent, Color(0.96, 1.0, 0.98))
+	elif unlocked:
+		btn.text = "EQUIP"
+		btn.disabled = false
+		_apply_btn_style(btn, Color(0.08, 0.18, 0.26, 0.95), Color(0.38, 0.80, 0.98, 0.88), Color(0.92, 0.98, 1.0))
+	else:
+		var can_afford: bool = credits >= cost
+		if _pending_confirm_key == confirm_key and can_afford:
+			btn.text = "CONFIRM %d CR?" % cost
+			btn.disabled = false
+			_apply_btn_style(btn, Color(0.44, 0.28, 0.06, 0.98), Color(1.0, 0.80, 0.22, 1.0), Color(1.0, 0.96, 0.82))
+		elif can_afford:
+			btn.text = "UNLOCK %d CR" % cost
+			btn.disabled = false
+			_apply_btn_style(btn, Color(0.11, 0.34, 0.30, 0.96), Color(0.31, 0.94, 0.78, 0.95), Color(0.96, 1.0, 0.98))
+		else:
+			btn.text = "LOCKED · %d CR" % cost
+			btn.disabled = true
+			_apply_btn_style(btn, Color(0.07, 0.09, 0.12, 0.82), Color(0.24, 0.30, 0.35, 0.55), Color(0.54, 0.62, 0.66))
+
 
 func _on_slot_pressed(slot_idx: int) -> void:
 	var unlocked_slots: int = clampi(int(_progression.get("unlocked_slots", 1)), 1, SkillCatalog.MAX_SLOTS)
@@ -438,3 +734,43 @@ func _on_equip_skill_pressed(skill_id: String) -> void:
 		if bool(res.get("ok", false)):
 			_refresh_ui()
 			progression_changed.emit(_progression.duplicate(true), false)
+
+
+func _on_theme_action_pressed(theme_id: String) -> void:
+	if ProgressionManager.is_theme_unlocked(_progression, theme_id):
+		_pending_confirm_key = ""
+		var eq_res: Dictionary = ProgressionManager.equip_theme(_progression, theme_id)
+		if bool(eq_res.get("ok", false)):
+			_refresh_ui()
+			progression_changed.emit(_progression.duplicate(true), false)
+		return
+	var confirm_key: String = "theme:%s" % theme_id
+	if _pending_confirm_key != confirm_key:
+		_pending_confirm_key = confirm_key
+		_refresh_ui()
+		return
+	_pending_confirm_key = ""
+	var res: Dictionary = ProgressionManager.purchase_theme(_progression, theme_id, true)
+	_refresh_ui()
+	if bool(res.get("ok", false)):
+		progression_changed.emit(_progression.duplicate(true), true)
+
+
+func _on_cue_action_pressed(cue_id: String) -> void:
+	if ProgressionManager.is_cue_unlocked(_progression, cue_id):
+		_pending_confirm_key = ""
+		var eq_res: Dictionary = ProgressionManager.equip_cue(_progression, cue_id)
+		if bool(eq_res.get("ok", false)):
+			_refresh_ui()
+			progression_changed.emit(_progression.duplicate(true), false)
+		return
+	var confirm_key: String = "cue:%s" % cue_id
+	if _pending_confirm_key != confirm_key:
+		_pending_confirm_key = confirm_key
+		_refresh_ui()
+		return
+	_pending_confirm_key = ""
+	var res: Dictionary = ProgressionManager.purchase_cue(_progression, cue_id, true)
+	_refresh_ui()
+	if bool(res.get("ok", false)):
+		progression_changed.emit(_progression.duplicate(true), true)
