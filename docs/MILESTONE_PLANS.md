@@ -14,7 +14,7 @@
 
 ## Milestone 6: Progression, Credits & Chargeable Active Skills
 
-**Status:** `[x] Implemented on feature/milestone-6-progression (Pending Merge to main)`
+**Status:** `[x] Completed & Merged to main`
 
 ### Objective
 Deliver a persistent Credits (`CR`) progression loop paired with an **Equip-3 Chargeable Active Skills** tactical system — keeping baseline table mechanics crisp and fair while rewarding good play with both Credits and in-match Oracle Charge (`0..150`) to unleash 1-shot skills (plus fixing swept-ball pocket-jaw accuracy in `TrajectoryPredictor.gd`).
@@ -44,7 +44,7 @@ Deliver a persistent Credits (`CR`) progression loop paired with an **Equip-3 Ch
 
 ## Milestone 7: Grounded Table Physics, Spin Settling & Real Impact Dynamics
 
-**Status:** `[x] Implemented on feature/milestone-7-physics-realism (Pending Merge to main)`  
+**Status:** `[x] Completed & Merged to main`  
 **Full-Scale Blueprint:** [`docs/MILESTONE_7_PHYSICS_REALISM.md`](MILESTONE_7_PHYSICS_REALISM.md)
 
 ### Objective
