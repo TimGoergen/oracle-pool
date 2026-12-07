@@ -199,6 +199,8 @@ func start_mode(mode: int, forced_solo_layout_id: String = "", preserve_ball_vis
 	var sb_active: bool = (_hud != null and _hud.upgrade_data != null and _hud.upgrade_data.sandbox_override_enabled)
 	progression_session.begin_match(game_mode, vs_ai, initial_obj_count, progression, sb_active)
 	_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
+	if _hud != null and _hud.result_banner != null:
+		_hud.result_banner.visible = false
 	if _table_vfx != null:
 		_table_vfx.clear_all()
 	skills_state_changed.emit()
@@ -795,7 +797,13 @@ func _compute_true_bank_ball_ids() -> Array[int]:
 	return banked
 
 
+func _is_modal_blocking_game() -> bool:
+	return _hud != null and _hud.is_any_modal_open()
+
+
 func _physics_process(delta: float) -> void:
+	if _is_modal_blocking_game():
+		return
 	if not is_simulating:
 		if _ai_turn_timer >= 0.0:
 			_ai_turn_timer -= delta
@@ -977,7 +985,7 @@ func _execute_ai_turn() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_simulating or is_ai_turn():
+	if is_simulating or is_ai_turn() or _is_modal_blocking_game():
 		return
 
 	# Hybrid aiming: quick tap jumps reticle to tapped spot; hold or drag uses relative drag model.

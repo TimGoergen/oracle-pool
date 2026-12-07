@@ -38,6 +38,7 @@ var _last_receipt: Dictionary = {}
 @onready var settings_button: Button = $BottomSafeMargin/BottomPanel/ThumbRow/SettingsButton
 @onready var skill_bar: SkillBar = $SkillBar
 @onready var power_plunger: PowerPlunger = $PowerPlunger
+@onready var modal_backdrop: ColorRect = get_node_or_null("ModalBackdrop")
 @onready var sandbox_panel: SandboxPanel = $SandboxPanel
 @onready var settings_panel: SettingsPanel = $SettingsPanel
 @onready var spin_dialog: SpinDialog = $SpinDialog
@@ -207,12 +208,15 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 		spin_dialog.offset_bottom = half_h
 
 	if skill_shop_panel != null:
-		var shop_w: float = minf(980.0, viewport_size.x - 48.0)
-		var shop_h: float = minf(1220.0, viewport_size.y - top_px - bottom_px - 80.0)
+		var top_y: float = maxf(top_px + 18.0, 24.0)
+		var bottom_y: float = viewport_size.y - maxf(bottom_px + 18.0, 24.0)
+		var shop_w: float = minf(1052.0, viewport_size.x - 28.0)
+		var shop_h: float = maxf(760.0, bottom_y - top_y)
+		var center_y_offset: float = (top_y + bottom_y) * 0.5 - viewport_size.y * 0.5
 		skill_shop_panel.offset_left = -shop_w * 0.5
 		skill_shop_panel.offset_right = shop_w * 0.5
-		skill_shop_panel.offset_top = -shop_h * 0.5
-		skill_shop_panel.offset_bottom = shop_h * 0.5
+		skill_shop_panel.offset_top = center_y_offset - shop_h * 0.5
+		skill_shop_panel.offset_bottom = center_y_offset + shop_h * 0.5
 
 
 func _on_viewport_size_changed() -> void:
@@ -262,6 +266,25 @@ func _wire_controls() -> void:
 	result_action_button.pressed.connect(_on_result_action_pressed)
 	if result_start_screen_button != null:
 		result_start_screen_button.pressed.connect(_on_result_start_screen_pressed)
+	for modal_node in [sandbox_panel, settings_panel, spin_dialog, result_banner, skill_shop_panel]:
+		if modal_node != null:
+			(modal_node as Control).visibility_changed.connect(_sync_modal_backdrop)
+	_sync_modal_backdrop()
+
+
+func is_any_modal_open() -> bool:
+	return (
+		(sandbox_panel != null and sandbox_panel.visible)
+		or (settings_panel != null and settings_panel.visible)
+		or (spin_dialog != null and spin_dialog.visible)
+		or (result_banner != null and result_banner.visible)
+		or (skill_shop_panel != null and skill_shop_panel.visible)
+	)
+
+
+func _sync_modal_backdrop() -> void:
+	if modal_backdrop != null:
+		modal_backdrop.visible = is_any_modal_open()
 
 
 func _apply_upgrade_data() -> void:

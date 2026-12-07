@@ -202,10 +202,79 @@ func _test_shop_style_tab_and_live_equip(failures: Array[String]) -> void:
 	var prog: Dictionary = ProgressionManager.default_progression()
 	prog["credits"] = 400
 	table.sync_progression_update(prog, false)
+	hud.apply_safe_area_insets(Vector2(1080.0, 1920.0), Rect2i())
+
+	if hud.modal_backdrop == null or hud.modal_backdrop.visible:
+		failures.append("HUD ModalBackdrop: expected hidden ModalBackdrop before opening Shop.")
+
 	shop.open_panel(table.progression, false)
+	if hud.modal_backdrop == null or not hud.modal_backdrop.visible or hud.modal_backdrop.mouse_filter != Control.MOUSE_FILTER_STOP:
+		failures.append("HUD ModalBackdrop: opening Shop must show a MOUSE_FILTER_STOP backdrop blocking background controls.")
+	if not table._is_modal_blocking_game():
+		failures.append("Table modal block: expected Table._is_modal_blocking_game() == true while Shop is open.")
+
+	# Verify paused physics behind open Shop dialog
+	var cue: BallState = table._get_cue_ball()
+	if cue != null:
+		var prev_pos: Vector2 = cue.position
+		cue.velocity = Vector2(0.0, -4.0)
+		table.is_simulating = true
+		table._physics_process(BilliardsPhysics.FRAME_DELTA)
+		if cue.position.distance_to(prev_pos) > 1e-9:
+			failures.append("Table modal block: physics stepped while Shop modal was open.")
+		table.is_simulating = false
+		cue.velocity = Vector2.ZERO
+
+	# Verify enlarged Shop dialog dimensions on 16:9 and 20:9
+	var shop_w_16_9: float = shop.offset_right - shop.offset_left
+	var shop_h_16_9: float = shop.offset_bottom - shop.offset_top
+	if shop_w_16_9 < 1040.0 or shop_h_16_9 < 1750.0:
+		failures.append("Shop sizing 16:9: expected enlarged modal (>=1040x1750), got %.0fx%.0f." % [shop_w_16_9, shop_h_16_9])
+	hud.apply_safe_area_insets(Vector2(1080.0, 2400.0), Rect2i())
+	var shop_h_20_9: float = shop.offset_bottom - shop.offset_top
+	if shop_h_20_9 < 2050.0:
+		failures.append("Shop sizing 20:9: expected enlarged modal height >=2050, got %.0f." % shop_h_20_9)
+
 	shop.set_active_tab("style")
 	if shop.get_active_tab() != "style":
 		failures.append("SkillShopPanel M11: failed switching to 'style' tab.")
+
+	# Verify Style tab touch-drag scrolling works cleanly
+	var style_scroll: ScrollContainer = shop.get_style_scroll()
+	if style_scroll == null:
+		failures.append("SkillShopPanel M11: missing style_scroll container.")
+	else:
+		# Force synchronous container sizing so VScrollBar bounds populate in headless single-frame test
+		shop.position = Vector2(14.0, 40.0)
+		shop.size = Vector2(1052.0, 1840.0)
+		style_scroll.size = Vector2(1008.0, 1480.0)
+		var vbar: VScrollBar = style_scroll.get_v_scroll_bar()
+		var content_ctrl: Control = style_scroll.get_child(0) as Control
+		var content_h: float = maxf(2400.0, content_ctrl.get_combined_minimum_size().y) if content_ctrl != null else 2400.0
+		if vbar != null:
+			vbar.max_value = content_h
+			vbar.page = style_scroll.size.y
+		var g_rect: Rect2 = style_scroll.get_global_rect()
+		var start_pt: Vector2 = g_rect.get_center() + Vector2(0.0, 200.0)
+		var down_ev := InputEventScreenTouch.new()
+		down_ev.index = 0
+		down_ev.pressed = true
+		down_ev.position = start_pt
+		style_scroll._input(down_ev)
+
+		var drag_ev := InputEventScreenDrag.new()
+		drag_ev.index = 0
+		drag_ev.position = start_pt + Vector2(0.0, -240.0)
+		style_scroll._input(drag_ev)
+
+		var up_ev := InputEventScreenTouch.new()
+		up_ev.index = 0
+		up_ev.pressed = false
+		up_ev.position = start_pt + Vector2(0.0, -240.0)
+		style_scroll._input(up_ev)
+
+		if style_scroll.scroll_vertical < 100:
+			failures.append("SkillShopPanel M11: touch-drag on Style tab failed to scroll (scroll_vertical=%d)." % style_scroll.scroll_vertical)
 
 	# Equip free Neon Deep Space live mid-rack
 	shop._on_theme_action_pressed("neon_deep_space")
@@ -219,6 +288,10 @@ func _test_shop_style_tab_and_live_equip(failures: Array[String]) -> void:
 	shop._on_cue_action_pressed("carbon_pro")
 	if table.active_cue_id != "carbon_pro" or int(table.progression["credits"]) != 200:
 		failures.append("SkillShopPanel M11: 2nd tap on locked cue failed to buy & live-equip carbon_pro.")
+
+	shop.close_panel()
+	if hud.modal_backdrop != null and hud.modal_backdrop.visible:
+		failures.append("HUD ModalBackdrop: closing Shop must hide ModalBackdrop.")
 
 	tree.root.remove_child(table)
 	table.free()

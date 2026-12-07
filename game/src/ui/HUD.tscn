@@ -170,6 +170,17 @@ offset_right = 1068.0
 offset_bottom = 1580.0
 script = ExtResource("4_plunger")
 
+[node name="ModalBackdrop" type="ColorRect" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+color = Color(0.02, 0.04, 0.07, 0.72)
+
 [node name="SandboxPanel" type="PanelContainer" parent="."]
 visible = false
 layout_mode = 1

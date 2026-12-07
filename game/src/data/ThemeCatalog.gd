@@ -278,7 +278,7 @@ static func get_free_cue_ids() -> Array[String]:
 	return out
 
 
-## Draws a crisp mini table-corner preview swatch inside `rect` for the Style Shop tab.
+## Draws a crisp proportional table-bed preview swatch inside `rect` for the Style Shop tab.
 static func draw_theme_swatch(canvas: CanvasItem, theme_id: String, rect: Rect2) -> void:
 	var th: Dictionary = get_theme(theme_id)
 	var backdrop: Color = th["backdrop"]
@@ -291,65 +291,107 @@ static func draw_theme_swatch(canvas: CanvasItem, theme_id: String, rect: Rect2)
 	var diamond: Color = th["diamond"]
 	var accent_line: Color = th["rail_accent_line"]
 
+	var min_dim: float = minf(rect.size.x, rect.size.y)
+	var pad: float = maxf(4.0, min_dim * 0.05)
+	var rail_w: float = maxf(10.0, min_dim * 0.14)
+	var cush_w: float = maxf(3.0, min_dim * 0.045)
+
 	canvas.draw_rect(rect, backdrop, true)
-	var inner: Rect2 = rect.grow(-4.0)
+	var inner: Rect2 = rect.grow(-pad)
 	canvas.draw_rect(inner, rail_outer, true)
-	canvas.draw_rect(inner.grow(-3.0), rail_mid, true)
+	canvas.draw_rect(inner.grow(-maxf(2.5, rail_w * 0.25)), rail_mid, true)
 	if accent_line.a > 0.01:
-		canvas.draw_rect(inner.grow(-2.0), accent_line, false, 1.5)
+		canvas.draw_rect(inner.grow(-2.0), accent_line, false, maxf(1.8, min_dim * 0.018))
 
 	# Corner metal casting blocks
-	var corner_s: float = minf(rect.size.x, rect.size.y) * 0.24
+	var corner_s: float = min_dim * 0.24
 	canvas.draw_rect(Rect2(inner.position, Vector2(corner_s, corner_s)), casting, true)
 	canvas.draw_rect(Rect2(Vector2(inner.end.x - corner_s, inner.position.y), Vector2(corner_s, corner_s)), casting, true)
 	canvas.draw_rect(Rect2(Vector2(inner.position.x, inner.end.y - corner_s), Vector2(corner_s, corner_s)), casting, true)
 	canvas.draw_rect(Rect2(inner.end - Vector2(corner_s, corner_s), Vector2(corner_s, corner_s)), casting, true)
 
 	# Cushion & felt center
-	var felt_r: Rect2 = inner.grow(-11.0)
-	canvas.draw_rect(felt_r.grow(3.0), cushion, true)
+	var felt_r: Rect2 = inner.grow(-rail_w)
+	canvas.draw_rect(felt_r.grow(cush_w), cushion, true)
 	canvas.draw_rect(felt_r, felt, true)
-	canvas.draw_rect(felt_r, highlight, false, 1.6)
+	canvas.draw_rect(felt_r, highlight, false, maxf(1.8, min_dim * 0.018))
 
-	# Mini pocket corners + sight diamond dots
-	var pocket_r: float = maxf(3.0, corner_s * 0.34)
-	canvas.draw_circle(inner.position + Vector2(pocket_r + 2.0, pocket_r + 2.0), pocket_r, Color(0.02, 0.025, 0.03))
-	canvas.draw_circle(Vector2(inner.end.x - pocket_r - 2.0, inner.position.y + pocket_r + 2.0), pocket_r, Color(0.02, 0.025, 0.03))
-	canvas.draw_circle(Vector2(inner.position.x + rect.size.x * 0.5 - 4.0, inner.position.y + 5.5), 2.2, diamond)
-	canvas.draw_circle(Vector2(inner.position.x + rect.size.x * 0.5 - 4.0, inner.end.y - 5.5), 2.2, diamond)
+	# Subtle head-string line + foot spot inside the felt preview
+	var head_x: float = lerpf(felt_r.position.x, felt_r.end.x, 0.26)
+	canvas.draw_line(
+		Vector2(head_x, felt_r.position.y + 3.0),
+		Vector2(head_x, felt_r.end.y - 3.0),
+		th["marking_line"],
+		maxf(1.2, min_dim * 0.014)
+	)
+	canvas.draw_circle(Vector2(lerpf(felt_r.position.x, felt_r.end.x, 0.72), felt_r.get_center().y), maxf(2.2, min_dim * 0.025), th["marking_spot"])
+
+	# All 4 corner pockets + rail sight diamonds
+	var pocket_r: float = maxf(4.0, corner_s * 0.36)
+	var pk_off: float = pocket_r + maxf(2.0, min_dim * 0.02)
+	var well_col := Color(0.02, 0.025, 0.03)
+	canvas.draw_circle(inner.position + Vector2(pk_off, pk_off), pocket_r, well_col)
+	canvas.draw_circle(Vector2(inner.end.x - pk_off, inner.position.y + pk_off), pocket_r, well_col)
+	canvas.draw_circle(Vector2(inner.position.x + pk_off, inner.end.y - pk_off), pocket_r, well_col)
+	canvas.draw_circle(inner.end - Vector2(pk_off, pk_off), pocket_r, well_col)
+
+	var dia_r: float = maxf(2.4, min_dim * 0.024)
+	var rail_mid_off: float = rail_w * 0.45
+	for frac in [0.35, 0.5, 0.65]:
+		var dx: float = lerpf(inner.position.x, inner.end.x, frac)
+		canvas.draw_circle(Vector2(dx, inner.position.y + rail_mid_off), dia_r, diamond)
+		canvas.draw_circle(Vector2(dx, inner.end.y - rail_mid_off), dia_r, diamond)
 
 
-## Draws a crisp mini horizontal cue stick preview inside `rect` for the Style Shop tab.
+## Draws a crisp proportional horizontal cue stick preview inside `rect` for the Style Shop tab.
 static func draw_cue_preview(canvas: CanvasItem, cue_id: String, rect: Rect2) -> void:
 	var st: Dictionary = get_cue(cue_id)
 	var cy: float = rect.get_center().y
-	var x0: float = rect.position.x + 8.0
-	var x1: float = rect.end.x - 8.0
-	var span: float = maxf(24.0, x1 - x0)
+	var pad_x: float = maxf(12.0, rect.size.x * 0.025)
+	var x0: float = rect.position.x + pad_x
+	var x1: float = rect.end.x - pad_x
+	var span: float = maxf(40.0, x1 - x0)
 
-	var tip_x1: float = x0 + span * 0.06
-	var ferr_x1: float = x0 + span * 0.13
-	var shaft_x1: float = x0 + span * 0.56
+	# Scale thickness proportionally to preview box height so larger Style cards show a bold, crisp cue
+	var scale_r: float = clampf(rect.size.y / 38.0, 0.9, 2.2)
+	var tip_x1: float = x0 + span * 0.045
+	var ferr_x1: float = x0 + span * 0.105
+	var shaft_x1: float = x0 + span * 0.55
 	var wrap_x1: float = x0 + span * 0.89
-	var ring_x1: float = x0 + span * 0.93
+	var ring_x1: float = x0 + span * 0.935
 
-	# Drop shadow
-	canvas.draw_line(Vector2(x0, cy + 3.0), Vector2(x1, cy + 3.0), Color(0.0, 0.0, 0.0, 0.35), 9.0, true)
+	var r_tip: float = 3.2 * scale_r
+	var r_ferr: float = 3.8 * scale_r
+	var r_mid: float = 5.8 * scale_r
+	var r_wrap: float = 7.8 * scale_r
+	var r_butt: float = 8.4 * scale_r
 
-	_draw_cue_bar(canvas, x0, tip_x1, cy, 3.0, 3.2, st["tip"])
-	_draw_cue_bar(canvas, tip_x1, ferr_x1, cy, 3.2, 3.6, st["ferrule"])
-	_draw_cue_bar(canvas, ferr_x1, shaft_x1, cy, 3.6, 5.2, st["shaft"])
-	_draw_cue_bar(canvas, shaft_x1, wrap_x1, cy, 5.2, 6.8, st["wrap"])
+	# Soft drop shadow underneath cue
+	canvas.draw_line(Vector2(x0, cy + 4.0 * scale_r), Vector2(x1, cy + 4.0 * scale_r), Color(0.0, 0.0, 0.0, 0.38), 11.0 * scale_r, true)
+
+	_draw_cue_bar(canvas, x0, tip_x1, cy, r_tip, r_tip + 0.3 * scale_r, st["tip"])
+	_draw_cue_bar(canvas, tip_x1, ferr_x1, cy, r_tip + 0.3 * scale_r, r_ferr, st["ferrule"])
+	_draw_cue_bar(canvas, ferr_x1, shaft_x1, cy, r_ferr, r_mid, st["shaft"])
+	_draw_cue_bar(canvas, shaft_x1, wrap_x1, cy, r_mid, r_wrap, st["wrap"])
 	var band: Color = st["band"]
 	if band.a > 0.01:
 		var bx0: float = lerpf(shaft_x1, wrap_x1, 0.14)
 		var bx1: float = lerpf(shaft_x1, wrap_x1, 0.22)
-		_draw_cue_bar(canvas, bx0, bx1, cy, 5.4, 5.6, band)
+		_draw_cue_bar(canvas, bx0, bx1, cy, lerpf(r_mid, r_wrap, 0.14), lerpf(r_mid, r_wrap, 0.22), band)
 		var bx2: float = lerpf(shaft_x1, wrap_x1, 0.72)
 		var bx3: float = lerpf(shaft_x1, wrap_x1, 0.80)
-		_draw_cue_bar(canvas, bx2, bx3, cy, 6.3, 6.5, band)
-	_draw_cue_bar(canvas, wrap_x1, ring_x1, cy, 6.8, 7.0, st["ring"])
-	_draw_cue_bar(canvas, ring_x1, x1, cy, 7.0, 7.2, st["butt"])
+		_draw_cue_bar(canvas, bx2, bx3, cy, lerpf(r_mid, r_wrap, 0.72), lerpf(r_mid, r_wrap, 0.80), band)
+	_draw_cue_bar(canvas, wrap_x1, ring_x1, cy, r_wrap, r_wrap + 0.3 * scale_r, st["ring"])
+	_draw_cue_bar(canvas, ring_x1, x1, cy, r_wrap + 0.3 * scale_r, r_butt, st["butt"])
+
+	# Crisp specular gloss line along the upper edge of the cue stick
+	canvas.draw_line(
+		Vector2(ferr_x1, cy - r_ferr * 0.45),
+		Vector2(wrap_x1, cy - r_wrap * 0.45),
+		Color(1.0, 1.0, 1.0, 0.26),
+		maxf(1.5, 1.3 * scale_r),
+		true
+	)
 
 
 static func _draw_cue_bar(
