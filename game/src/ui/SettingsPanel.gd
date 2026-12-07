@@ -7,8 +7,10 @@ extends PanelContainer
 
 signal closed
 signal skills_requested
+signal trophies_requested
 signal sandbox_requested
 signal restart_requested(game_mode: int, vs_ai: bool)
+signal return_to_start_requested
 signal forfeit_requested
 signal volume_changed(volume_linear: float, muted: bool)
 signal ambient_toggled(enabled: bool)
@@ -87,7 +89,7 @@ func _build_ui() -> void:
 	add_theme_stylebox_override("panel", style)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 20)
+	vbox.add_theme_constant_override("separation", 16)
 	add_child(vbox)
 
 	# Title row
@@ -223,12 +225,16 @@ func _build_ui() -> void:
 	vbox.add_child(sep2)
 	_ingame_nodes.append(sep2)
 
-	# 3. Shop & Sandbox buttons (in-game only)
+	# 3. Shop, Trophies & Sandbox buttons (in-game only)
+	var meta_row := HBoxContainer.new()
+	meta_row.add_theme_constant_override("separation", 14)
+
 	var skills_btn := Button.new()
-	skills_btn.text = "SHOP — SKILLS & STYLE"
-	skills_btn.custom_minimum_size = Vector2(0, 82)
+	skills_btn.text = "SHOP"
+	skills_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	skills_btn.custom_minimum_size = Vector2(0, 78)
 	skills_btn.focus_mode = Control.FOCUS_NONE
-	skills_btn.add_theme_font_size_override("font_size", 42)
+	skills_btn.add_theme_font_size_override("font_size", 40)
 	var skills_style := StyleBoxFlat.new()
 	skills_style.bg_color = Color(0.08, 0.22, 0.24, 0.95)
 	skills_style.border_color = Color(0.31, 0.94, 0.78, 0.88)
@@ -237,28 +243,64 @@ func _build_ui() -> void:
 	skills_btn.add_theme_stylebox_override("normal", skills_style)
 	skills_btn.add_theme_stylebox_override("hover", skills_style)
 	skills_btn.pressed.connect(_on_skills_pressed)
-	vbox.add_child(skills_btn)
-	_ingame_nodes.append(skills_btn)
+	meta_row.add_child(skills_btn)
+
+	var trophies_btn := Button.new()
+	trophies_btn.text = "TROPHIES"
+	trophies_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trophies_btn.custom_minimum_size = Vector2(0, 78)
+	trophies_btn.focus_mode = Control.FOCUS_NONE
+	trophies_btn.add_theme_font_size_override("font_size", 40)
+	var trophies_style := StyleBoxFlat.new()
+	trophies_style.bg_color = Color(0.18, 0.15, 0.06, 0.95)
+	trophies_style.border_color = Color(1.0, 0.84, 0.30, 0.90)
+	trophies_style.set_border_width_all(2)
+	trophies_style.set_corner_radius_all(10)
+	trophies_btn.add_theme_stylebox_override("normal", trophies_style)
+	trophies_btn.add_theme_stylebox_override("hover", trophies_style)
+	trophies_btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.80))
+	trophies_btn.pressed.connect(_on_trophies_pressed)
+	meta_row.add_child(trophies_btn)
+
+	vbox.add_child(meta_row)
+	_ingame_nodes.append(meta_row)
 
 	var sandbox_btn := Button.new()
 	sandbox_btn.text = "TOY SANDBOX SETTINGS"
-	sandbox_btn.custom_minimum_size = Vector2(0, 82)
+	sandbox_btn.custom_minimum_size = Vector2(0, 76)
 	sandbox_btn.focus_mode = Control.FOCUS_NONE
-	sandbox_btn.add_theme_font_size_override("font_size", 42)
+	sandbox_btn.add_theme_font_size_override("font_size", 40)
 	sandbox_btn.pressed.connect(_on_sandbox_pressed)
 	vbox.add_child(sandbox_btn)
 	_ingame_nodes.append(sandbox_btn)
 
-	# 3b. Forfeit active game -> return to Start Screen (in-game only, guarded by confirmation)
+	# 3b. Save & Start Screen + Forfeit active game (in-game only)
 	var sep_forfeit := HSeparator.new()
 	vbox.add_child(sep_forfeit)
 	_ingame_nodes.append(sep_forfeit)
 
+	var save_return_btn := Button.new()
+	save_return_btn.text = "SAVE & START SCREEN"
+	save_return_btn.custom_minimum_size = Vector2(0, 78)
+	save_return_btn.focus_mode = Control.FOCUS_NONE
+	save_return_btn.add_theme_font_size_override("font_size", 38)
+	var save_ret_style := StyleBoxFlat.new()
+	save_ret_style.bg_color = Color(0.08, 0.16, 0.22, 0.95)
+	save_ret_style.border_color = Color(0.42, 0.78, 0.92, 0.86)
+	save_ret_style.set_border_width_all(2)
+	save_ret_style.set_corner_radius_all(10)
+	save_return_btn.add_theme_stylebox_override("normal", save_ret_style)
+	save_return_btn.add_theme_stylebox_override("hover", save_ret_style)
+	save_return_btn.add_theme_color_override("font_color", Color(0.90, 0.97, 1.0))
+	save_return_btn.pressed.connect(_on_return_to_start_pressed)
+	vbox.add_child(save_return_btn)
+	_ingame_nodes.append(save_return_btn)
+
 	_forfeit_btn = Button.new()
 	_forfeit_btn.text = "FORFEIT GAME"
-	_forfeit_btn.custom_minimum_size = Vector2(0, 80)
+	_forfeit_btn.custom_minimum_size = Vector2(0, 76)
 	_forfeit_btn.focus_mode = Control.FOCUS_NONE
-	_forfeit_btn.add_theme_font_size_override("font_size", 40)
+	_forfeit_btn.add_theme_font_size_override("font_size", 38)
 	var forfeit_style := StyleBoxFlat.new()
 	forfeit_style.bg_color = Color(0.24, 0.08, 0.09, 0.94)
 	forfeit_style.border_color = Color(0.96, 0.42, 0.36, 0.88)
@@ -337,7 +379,7 @@ func _build_ui() -> void:
 	_reset_confirm_box.add_theme_constant_override("separation", 12)
 	_reset_confirm_box.visible = false
 	var warn_lbl := Label.new()
-	warn_lbl.text = "Reset all Credits, Skills, Slots, and saved match?"
+	warn_lbl.text = "Reset all Credits, Skills, Trophies, Stats, and saved match?"
 	warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	warn_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	warn_lbl.add_theme_font_size_override("font_size", 32)
@@ -450,10 +492,22 @@ func _on_skills_pressed() -> void:
 	skills_requested.emit()
 
 
+func _on_trophies_pressed() -> void:
+	visible = false
+	closed.emit()
+	trophies_requested.emit()
+
+
 func _on_sandbox_pressed() -> void:
 	visible = false
 	closed.emit()
 	sandbox_requested.emit()
+
+
+func _on_return_to_start_pressed() -> void:
+	visible = false
+	closed.emit()
+	return_to_start_requested.emit()
 
 
 func _on_forfeit_clicked() -> void:

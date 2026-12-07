@@ -13,6 +13,7 @@ enum LaunchAction {
 const SAVE_PATH: String = "user://save_game.json"
 const SETTINGS_PATH: String = "user://settings.json"
 const PROGRESSION_PATH: String = "user://progression.json"
+const STATS_PATH: String = "user://stats.json"
 
 static var pending_action: int = LaunchAction.DEFAULT
 static var pending_mode: int = 0
@@ -89,11 +90,13 @@ static func save_game(table: Table, shots_taken: int = 0, save_path: String = SA
 			rules_dict["push_out_declared"] = nr.push_out_declared
 
 	var payload: Dictionary = {
-		"version": 3,
+		"version": 4,
 		"game_mode": table.game_mode,
 		"vs_ai": table.vs_ai,
 		"solo_layout_id": table.current_solo_layout_id,
 		"solo_ball_visuals": table.current_solo_ball_visuals.duplicate(true),
+		"solo_lives_lost": table.match_lives_lost,
+		"match_break_run_valid": table.match_break_run_valid,
 		"aim_angle": table.aim_angle,
 		"is_ball_in_hand": table.is_ball_in_hand,
 		"shots_taken": shots_taken,
@@ -192,8 +195,37 @@ static func save_progression(data: Dictionary, path: String = PROGRESSION_PATH) 
 	return true
 
 
-static func reset_progression(prog_path: String = PROGRESSION_PATH, save_path: String = SAVE_PATH) -> Dictionary:
+static func load_stats(path: String = STATS_PATH) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return StatsManager.default_stats()
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return StatsManager.default_stats()
+	var raw: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(raw)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return StatsManager.default_stats()
+	return StatsManager.sanitize_stats(parsed as Dictionary)
+
+
+static func save_stats(data: Dictionary, path: String = STATS_PATH) -> bool:
+	var clean: Dictionary = StatsManager.sanitize_stats(data)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(clean))
+	file.close()
+	return true
+
+
+static func reset_progression(
+	prog_path: String = PROGRESSION_PATH,
+	save_path: String = SAVE_PATH,
+	stats_path: String = STATS_PATH
+) -> Dictionary:
 	var fresh: Dictionary = ProgressionManager.default_progression()
 	save_progression(fresh, prog_path)
+	save_stats(StatsManager.default_stats(), stats_path)
 	clear_saved_game(save_path)
 	return fresh

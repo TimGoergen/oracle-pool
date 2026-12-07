@@ -117,30 +117,29 @@ Expose the competitive rules features already modeled in the rule engines (`Eigh
 
 ---
 
-## Milestone 10: Player Stats, Achievements & Deterministic Shot Replay / Rewind
+## Milestone 10: Career Stats, Achievements & Navigation Polish
 
-**Status:** `[ ] Not Started — PLANNING REQUIRED BEFORE IMPLEMENTATION`
+**Status:** `[x] Implemented on feature/milestone-10-stats-and-achievements`  
+**Full-Scale Blueprint:** [`docs/MILESTONE_10_STATS_AND_ACHIEVEMENTS.md`](MILESTONE_10_STATS_AND_ACHIEVEMENTS.md)
 
 ### Objective
-Leverage Oracle Pool's 100% deterministic 480Hz physics (`BilliardsPhysics.gd`) to deliver career stats, unlockable achievements, and instant deterministic shot replay / optional rewind mechanics.
+Deliver persistent Career Stats, a 14-Achievement Trophy System (`1,050 CR` bonus credit pool) with queued non-blocking toast notifications, and an auto-saving **Save & Start Screen** navigation option in Settings (Shot Replay & Rewind intentionally omitted to keep the HUD uncluttered).
 
-### Proposed High-Level Scope
-- **Persistent Career Stats:** Track matches played/won by mode, best (fewest-shot) Solo Clear, longest consecutive pocketing streak, total balls pocketed, bank shots, caroms, and total fouls in `GameStateStore.gd`.
-- **Achievements / Milestones:** Data-driven achievement definitions (e.g., *Break & Run*, *Bank Shot Specialist*, *Clean Sweep*, *Defeat Oracle Master AI*) with non-intrusive toast notifications on unlock and optional coin rewards tying back to Milestone 6.
-- **Deterministic Shot Replay:** Record lightweight pre-shot snapshots (`balls` state + `strike_vector` + `spin_offset` + `cue_elevation_rad`) and allow replaying the last shot (normal or slow-motion) directly through the deterministic simulation.
-- **Optional Oracle Rewind:** Decide during planning whether to offer limited "Oracle Rewind" undo tokens (e.g., in Solo / Arcade modes) using the exact same pre-shot snapshot.
-- **Navigation Polish:** Add a **"Return to Start Screen"** option in `SettingsPanel.gd` (auto-saving the active game so Continue works immediately).
+### Implemented Scope
+- **Persistent Career Stats & 14 Achievements (`AchievementCatalog.gd`, `StatsManager.gd`, `GameStateStore.gd`):** Tracks Match Record (*Solo Cleared/Played*, *Clean Sweeps*, *Best 15-Ball Solo Shots*, *8-Ball/9-Ball AI Wins*, *Break & Runs*) and Shot Mastery (*Shots*, *Balls Pocketed*, *Best Streak*, *True Bank Shots*, *Combo Shots*, *Carom Shots*, *Multi-Pots*, *Skills Used*, *Fouls*) in `user://stats.json`, strictly excluding Sandbox and 2P Local matches. Unlocking achievements auto-credits `+25` to `+150 CR` (`1,050 CR` total) into `user://progression.json`.
+- **Shot Classification & VFX (`Table.gd`):** Deterministic Combo, Carom, Clean Sweep (`match_lives_lost == 0`), and Break & Run tracking persisted across Save/Continue, with `COMBO SHOT!` and `CAROM SHOT!` callouts.
+- **Trophies UI & Navigation (`StatsPanel.gd`, `AchievementToast.gd`, `StartScreen.gd`, `SettingsPanel.gd`, `HUD.gd`):** Shared touch-scrollable `ACHIEVEMENTS` / `CAREER STATS` modal accessible from Start Screen (`SHOP | TROPHIES` in Row 2) and Settings (`SHOP | TROPHIES`), queued `MOUSE_FILTER_IGNORE` top-of-playfield toast banner, and auto-saving `SAVE & START SCREEN` button above `FORFEIT GAME`.
 
-### Planning Decisions Required Before Implementation
-- [ ] **Shot Classification Rules:** Exact definitions for tracking Bank Shots (rail contact before pocket), Combos (object-ball-to-object-ball pocket), Caroms, and Break & Run.
-- [ ] **Replay Controls & UX:** Where the "Replay Last Shot" button lives (e.g., subtle HUD button after a highlight shot vs. always available) and playback speeds (`1.0x` / `0.5x`).
-- [ ] **Rewind / Undo Scope:** Whether Undo/Rewind is enabled in Solo/Arcade only, capped per match, or omitted from competitive 8-Ball/9-Ball.
-- [ ] **Stats & Achievements UI Location:** Dedicated modal/tab reachable from `StartScreen` and/or `SettingsPanel`.
+### Planning Decisions Resolved
+- [x] **Scope:** Career Stats, 14 Achievements (`1,050 CR` pool), and auto-saving Return to Start Screen; Shot Replay & Rewind omitted.
+- [x] **Shot Classification Rules:** Deterministic Bank, Combo (obj-to-obj), Carom (cue secondary contact), Clean Sweep (`lives_lost == 0`), and Break & Run.
+- [x] **Integrity & Economy:** Sandbox-tainted racks and 2P Local matches never mutate stats or unlock achievements; Start Screen Reset wipes `stats.json` alongside `progression.json` and `save_game.json`.
+- [x] **UI Placement:** Dedicated `StatsPanel` modal on `StartScreen` and `SettingsPanel` + queued `AchievementToast` below HUD header.
 
-### Planned Verification Gates
-- Unit tests proving deterministic replay reproduces identical end-of-shot ball coordinates (`<= 0.1 mm`) and pocketed IDs, plus stats/achievement persistence and unlock conditions.
-- Visual verification of Stats/Achievements screens and achievement toast layout under safe-area insets.
-- Full `tools/run_gates.ps1` pass.
+### Verification Gates
+- [x] `9/9` headless unit test suites + boot passing (including `test_stats_and_achievements.gd`).
+- [x] Visual screenshot verification at 16:9 (`1080×1920`) and 20:9 (`1080×2400`) portrait aspect ratios.
+- [x] Full `tools/run_gates.ps1` pass.
 
 ---
 

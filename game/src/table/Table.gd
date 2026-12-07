@@ -15,6 +15,7 @@ signal rules_updated(outcome: BaseRuleset.ShotOutcome)
 signal skills_state_changed
 signal skill_feedback_message(message: String)
 signal match_rewards_finalized(receipt: Dictionary)
+signal achievements_unlocked(achievements: Array[Dictionary])
 
 const BALL_SCENE := preload("res://src/table/Ball.tscn")
 
@@ -82,7 +83,10 @@ var _bih_position_valid: bool = true
 var _ai_turn_timer: float = -1.0
 var sound_fx: SoundFX = null
 var progression: Dictionary = ProgressionManager.default_progression()
+var stats: Dictionary = StatsManager.default_stats()
 var progression_session: ProgressionManager.MatchSession = ProgressionManager.MatchSession.new()
+var match_lives_lost: int = 0
+var match_break_run_valid: bool = false
 var _shot_shooter_id: int = BaseRuleset.PlayerId.PLAYER_1
 var _shot_was_break: bool = false
 var _shot_player_group_before: int = 0
@@ -98,6 +102,8 @@ var _shot_pocketed_ids: Array[int] = []
 var _shot_pocketed_map: Dictionary = {}
 var _shot_rail_ball_ids: Array[int] = []
 var _shot_ball_cushion_impacts: Dictionary = {} # int ball_id -> Array[Dictionary] (non-facing impacts)
+var _shot_obj_hit_ball_ids: Dictionary = {}     # int ball_id -> true (object-to-object contact)
+var _shot_cue_after_first_hit_ids: Dictionary = {} # int ball_id -> true (cue hit after first contact)
 const TAP_MAX_DURATION_MS: int = 250
 const TAP_MAX_MOVE_PX: float = 12.0
 const AIM_DRAG_DAMPING: float = 0.24 # Weighted drag damping for fluid, steady aiming
@@ -130,8 +136,10 @@ func _ready() -> void:
 	sound_fx.set_ambient_enabled(bool(audio_cfg.get("ambient_enabled", false)))
 	if DisplayServer.get_name() != "headless":
 		progression = GameStateStore.load_progression()
+		stats = GameStateStore.load_stats()
 	else:
 		progression = ProgressionManager.default_progression()
+		stats = StatsManager.default_stats()
 
 	apply_equipped_cosmetics()
 
@@ -208,6 +216,8 @@ func start_mode(mode: int, forced_solo_layout_id: String = "", preserve_ball_vis
 	var initial_obj_count: int = maxi(1, balls.size() - 1)
 	var sb_active: bool = (_hud != null and _hud.upgrade_data != null and _hud.upgrade_data.sandbox_override_enabled)
 	progression_session.begin_match(game_mode, vs_ai, initial_obj_count, progression, sb_active)
+	match_lives_lost = 0
+	match_break_run_valid = (game_mode == GameMode.EIGHT_BALL or game_mode == GameMode.NINE_BALL) and vs_ai
 	_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 	if _hud != null and _hud.result_banner != null:
 		_hud.result_banner.visible = false
@@ -292,11 +302,40 @@ func activate_skill(skill_id: String) -> bool:
 			])
 	if sound_fx != null:
 		sound_fx.play_skill_activate()
+	if _is_stats_eligible():
+		var unlocked_now: Array[Dictionary] = StatsManager.record_skill_activated(stats, progression, true)
+		_handle_stats_updated(unlocked_now)
 	skills_state_changed.emit()
 	_auto_save_game()
 	refresh_foresight()
 	queue_redraw()
 	return true
+
+
+func _is_stats_eligible() -> bool:
+	return (
+		progression_session != null
+		and not progression_session.is_2p_local
+		and not progression_session.sandbox_tainted
+	)
+
+
+func _handle_stats_updated(newly_unlocked: Array[Dictionary]) -> void:
+	if DisplayServer.get_name() != "headless":
+		GameStateStore.save_stats(stats)
+	if newly_unlocked.is_empty():
+		return
+	if DisplayServer.get_name() != "headless":
+		GameStateStore.save_progression(progression)
+	if sound_fx != null:
+		sound_fx.play_upgrade_chime()
+	skills_state_changed.emit()
+	achievements_unlocked.emit(newly_unlocked)
+
+
+func save_active_game(save_path: String = GameStateStore.SAVE_PATH) -> bool:
+	var shots: int = _hud.get_shots_taken() if _hud != null else (ruleset.shot_count if ruleset != null else 0)
+	return GameStateStore.save_game(self, shots, save_path)
 
 
 func sync_progression_update(updated_prog: Dictionary, persist: bool = true) -> void:
@@ -429,6 +468,8 @@ func restore_saved_game(data: Dictionary) -> bool:
 		return false
 
 	GameStateStore.pending_restored_shots = int(data.get("shots_taken", 0))
+	match_lives_lost = maxi(0, int(data.get("solo_lives_lost", 0)))
+	match_break_run_valid = bool(data.get("match_break_run_valid", false))
 	var saved_session: Variant = data.get("progression_session", {})
 	var session_dict: Dictionary = saved_session as Dictionary if typeof(saved_session) == TYPE_DICTIONARY else {}
 	var initial_obj_count: int = maxi(1, restored_balls.size() - 1)
@@ -769,6 +810,8 @@ func execute_strike(power_mps: float) -> void:
 	_shot_pocketed_map.clear()
 	_shot_rail_ball_ids.clear()
 	_shot_ball_cushion_impacts.clear()
+	_shot_obj_hit_ball_ids.clear()
+	_shot_cue_after_first_hit_ids.clear()
 	_shot_lowest_ball_before = _find_lowest_active_ball_id()
 	is_ball_in_hand = false
 	_ai_turn_timer = -1.0
@@ -854,6 +897,26 @@ func _compute_true_bank_ball_ids() -> Array[int]:
 	return banked
 
 
+## Classifies non-break pocketed object balls (excluding first_contact_id) into:
+## - carom_ball_ids: struck directly by the cue ball AFTER contacting first_contact_id.
+## - combo_ball_ids: driven by an object-to-object ball collision rather than directly by cue ball.
+func _compute_combo_and_carom_ball_ids() -> Dictionary:
+	var combos: Array[int] = []
+	var caroms: Array[int] = []
+	if _shot_was_break or _shot_first_contact_id <= 0:
+		return {"combo_ball_ids": combos, "carom_ball_ids": caroms}
+	for bid in _shot_pocketed_ids:
+		if bid == 0 or bid == _shot_first_contact_id:
+			continue
+		if _shot_cue_after_first_hit_ids.has(bid):
+			if not caroms.has(bid):
+				caroms.append(bid)
+		elif _shot_obj_hit_ball_ids.has(bid):
+			if not combos.has(bid):
+				combos.append(bid)
+	return {"combo_ball_ids": combos, "carom_ball_ids": caroms}
+
+
 func _is_modal_blocking_game() -> bool:
 	return _hud != null and _hud.is_any_modal_open()
 
@@ -897,8 +960,15 @@ func _physics_process(delta: float) -> void:
 	for col in _step_events.ball_collisions:
 		var a: int = col["a"]
 		var b: int = col["b"]
-		if _shot_first_contact_id == -1 and (a == 0 or b == 0):
-			_shot_first_contact_id = b if a == 0 else a
+		if a == 0 or b == 0:
+			var other: int = b if a == 0 else a
+			if _shot_first_contact_id == -1:
+				_shot_first_contact_id = other
+			elif other != _shot_first_contact_id:
+				_shot_cue_after_first_hit_ids[other] = true
+		elif a >= 1 and b >= 1:
+			_shot_obj_hit_ball_ids[a] = true
+			_shot_obj_hit_ball_ids[b] = true
 		if _table_vfx != null:
 			var col_px: Vector2 = meters_to_local(col["pos"])
 			_table_vfx.spawn_impact_sparks(col_px, float(col["speed"]), active_theme["accent"])
@@ -979,6 +1049,7 @@ func _physics_process(delta: float) -> void:
 		is_simulating = false
 		if _table_vfx != null:
 			_table_vfx.begin_settle_ball_fx()
+		var cc: Dictionary = _compute_combo_and_carom_ball_ids()
 		var summary := {
 			"first_contact_id": _shot_first_contact_id,
 			"rail_after_contact": _shot_rail_hit_after_contact,
@@ -986,6 +1057,8 @@ func _physics_process(delta: float) -> void:
 			"pocketed_pockets": _shot_pocketed_map.duplicate(),
 			"rail_contact_ball_ids": _shot_rail_ball_ids.duplicate(),
 			"bank_shot_ball_ids": _compute_true_bank_ball_ids(),
+			"combo_ball_ids": cc["combo_ball_ids"],
+			"carom_ball_ids": cc["carom_ball_ids"],
 			"lowest_ball_before_shot": _shot_lowest_ball_before,
 			"cue_scratched": _shot_pocketed_ids.has(0),
 		}
@@ -1007,7 +1080,12 @@ func _physics_process(delta: float) -> void:
 						filtered_pockets.append(int(pid_item))
 				eval_summary["pocketed_ids"] = filtered_pockets
 
+			var lives_before: int = (ruleset as SoloClearRules).lives_remaining if (ruleset is SoloClearRules) else 0
 			var outcome: BaseRuleset.ShotOutcome = ruleset.evaluate_shot(eval_summary, balls)
+			if ruleset is SoloClearRules:
+				var lives_after: int = (ruleset as SoloClearRules).lives_remaining
+				if lives_after < lives_before:
+					match_lives_lost += (lives_before - lives_after)
 			if shield_triggered:
 				var is_vs_opponent: bool = (ruleset is EightBallRules or ruleset is NineBallRules)
 				if shield_rank == 1 and is_vs_opponent and not outcome.match_over and outcome.turn_continues:
@@ -1018,6 +1096,15 @@ func _physics_process(delta: float) -> void:
 					outcome.next_state = BaseRuleset.TurnState.PLAY
 					outcome.turn_continues = false
 				outcome.message = "SHIELDED! %s" % outcome.message
+
+			# Track Break & Run validity in 8-Ball / 9-Ball vs AI
+			if game_mode == GameMode.EIGHT_BALL or game_mode == GameMode.NINE_BALL:
+				if _shot_shooter_id != BaseRuleset.PlayerId.PLAYER_1:
+					match_break_run_valid = false
+				elif outcome.is_foul or (bool(summary["cue_scratched"]) and not shield_triggered):
+					match_break_run_valid = false
+				elif not outcome.match_over and outcome.next_player != BaseRuleset.PlayerId.PLAYER_1:
+					match_break_run_valid = false
 
 			for r_id in outcome.respot_ball_ids:
 				respot_ball(r_id)
@@ -1037,18 +1124,51 @@ func _physics_process(delta: float) -> void:
 					shield_keeps_streak
 				)
 
+			var newly_unlocked: Array[Dictionary] = []
+			if _is_stats_eligible():
+				var cur_streak: int = progression_session.streak if progression_session != null else 0
+				newly_unlocked.append_array(StatsManager.record_shot(
+					stats,
+					progression,
+					true,
+					game_mode,
+					_shot_shooter_id,
+					_shot_was_break,
+					_shot_player_group_before,
+					summary,
+					outcome,
+					cur_streak,
+					shield_triggered
+				))
+
 			_emit_shot_vfx_callouts(summary, outcome)
 
 			_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 			if outcome.match_over:
 				if outcome.winner == BaseRuleset.PlayerId.PLAYER_1 and sound_fx != null:
 					sound_fx.play_win_chime()
+				var shots_for_bonus: int = _hud.get_shots_taken() if _hud != null else ruleset.shot_count
+				if _is_stats_eligible():
+					var init_balls: int = progression_session.initial_ball_count if progression_session != null else maxi(1, balls.size() - 1)
+					var won_match: bool = outcome.winner == BaseRuleset.PlayerId.PLAYER_1
+					newly_unlocked.append_array(StatsManager.record_match_finished(
+						stats,
+						progression,
+						true,
+						game_mode,
+						won_match,
+						shots_for_bonus,
+						init_balls,
+						match_lives_lost,
+						won_match and match_break_run_valid
+					))
 				if progression_session != null:
-					var shots_for_bonus: int = _hud.get_shots_taken() if _hud != null else ruleset.shot_count
 					var receipt: Dictionary = progression_session.finalize_match(shots_for_bonus, outcome, progression)
 					if DisplayServer.get_name() != "headless":
 						GameStateStore.save_progression(progression)
 					match_rewards_finalized.emit(receipt)
+			if _is_stats_eligible():
+				_handle_stats_updated(newly_unlocked)
 			rules_updated.emit(outcome)
 		elif summary["cue_scratched"]:
 			respot_ball(0)
@@ -1110,13 +1230,7 @@ func _begin_table_drag(screen_pos: Vector2) -> void:
 	# Never allow touches in the header/footer bands or while a modal overlay is open to affect aiming
 	if _playfield_rect.size.y > 0.0 and (screen_pos.y < _playfield_rect.position.y or screen_pos.y > _playfield_rect.end.y):
 		return
-	if _hud != null and (
-		_hud.sandbox_panel.visible
-		or _hud.settings_panel.visible
-		or _hud.spin_dialog.visible
-		or _hud.result_banner.visible
-		or (_hud.skill_shop_panel != null and _hud.skill_shop_panel.visible)
-	):
+	if _is_modal_blocking_game():
 		return
 
 	_is_dragging_aim = true
@@ -1766,8 +1880,14 @@ func _emit_shot_vfx_callouts(summary: Dictionary, outcome: BaseRuleset.ShotOutco
 			anchor_px = meters_to_local(_get_visual_pocket_center_m(pk_idx)).lerp(felt_rect.get_center(), 0.28)
 
 	var bank_ids: Array = summary.get("bank_shot_ball_ids", []) as Array
+	var combo_ids: Array = summary.get("combo_ball_ids", []) as Array
+	var carom_ids: Array = summary.get("carom_ball_ids", []) as Array
 	if not bank_ids.is_empty():
 		_table_vfx.spawn_callout(anchor_px, "BANK SHOT!", Color(1.0, 0.86, 0.32), felt_rect)
+	if not combo_ids.is_empty():
+		_table_vfx.spawn_callout(anchor_px + Vector2(0.0, -38.0), "COMBO SHOT!", Color(0.74, 0.56, 1.0), felt_rect)
+	elif not carom_ids.is_empty():
+		_table_vfx.spawn_callout(anchor_px + Vector2(0.0, -38.0), "CAROM SHOT!", Color(1.0, 0.56, 0.80), felt_rect)
 	if not _shot_was_break and obj_pocked.size() >= 2:
 		_table_vfx.spawn_callout(anchor_px + Vector2(0.0, -40.0), "MULTI-POT ×%d!" % obj_pocked.size(), Color(0.32, 0.94, 1.0), felt_rect)
 	if progression_session != null and progression_session.streak >= 3:

@@ -12,6 +12,7 @@ const TEST_SUITES: Array[String] = [
 	"res://tests/unit/test_audio_and_polish.gd",
 	"res://tests/unit/test_progression_and_skills.gd",
 	"res://tests/unit/test_themes_and_juice.gd",
+	"res://tests/unit/test_stats_and_achievements.gd",
 ]
 
 

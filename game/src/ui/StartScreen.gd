@@ -17,6 +17,7 @@ const MODE_DESCRIPTIONS: Array[String] = [
 var selected_mode: int = 0
 var selected_vs_ai: bool = true
 var progression: Dictionary = ProgressionManager.default_progression()
+var stats: Dictionary = StatsManager.default_stats()
 var sound_fx: SoundFX = null
 
 var _mode_buttons: Array[Button] = []
@@ -29,13 +30,15 @@ var _p2_btn: Button
 @onready var bottom_third: Control = $BottomThird
 @onready var bottom_margin: MarginContainer = $BottomThird/BottomMargin
 @onready var continue_button: Button = $BottomThird/BottomMargin/ButtonStack/ContinueButton
-@onready var skills_button: Button = $BottomThird/BottomMargin/ButtonStack/SkillsButton
+@onready var skills_button: Button = $BottomThird/BottomMargin/ButtonStack/MetaRow/SkillsButton
+@onready var trophies_button: Button = $BottomThird/BottomMargin/ButtonStack/MetaRow/TrophiesButton
 @onready var start_button: Button = $BottomThird/BottomMargin/ButtonStack/ActionRow/StartButton
 @onready var settings_button: Button = $BottomThird/BottomMargin/ButtonStack/ActionRow/SettingsButton
 @onready var modal_backdrop: ColorRect = $ModalBackdrop
 @onready var mode_dialog: PanelContainer = $ModeDialog
 @onready var settings_panel: SettingsPanel = $SettingsPanel
 @onready var skill_shop_panel: SkillShopPanel = $SkillShopPanel
+@onready var stats_panel: StatsPanel = get_node_or_null("StatsPanel")
 
 
 func _ready() -> void:
@@ -47,8 +50,10 @@ func _ready() -> void:
 		sound_fx.set_muted(bool(audio_cfg.get("muted", false)))
 		sound_fx.set_ambient_enabled(bool(audio_cfg.get("ambient_enabled", false)))
 		progression = GameStateStore.load_progression()
+		stats = GameStateStore.load_stats()
 	else:
 		progression = ProgressionManager.default_progression()
+		stats = StatsManager.default_stats()
 
 	_style_buttons()
 	_build_mode_dialog()
@@ -64,13 +69,19 @@ func _ready() -> void:
 		skill_shop_panel.closed.connect(_on_skill_shop_closed)
 		skill_shop_panel.progression_changed.connect(_on_shop_progression_changed)
 
+	if stats_panel != null:
+		stats_panel.closed.connect(_on_stats_panel_closed)
+
 	continue_button.pressed.connect(_on_continue_pressed)
 	skills_button.pressed.connect(_on_skills_button_pressed)
+	if trophies_button != null:
+		trophies_button.pressed.connect(_on_trophies_button_pressed)
 	start_button.pressed.connect(_on_start_pressed)
 	settings_button.pressed.connect(_on_settings_button_pressed)
 
 	refresh_continue_state()
 	refresh_skills_button()
+	refresh_trophies_button()
 
 	if get_viewport() != null:
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
@@ -107,12 +118,42 @@ func refresh_skills_button() -> void:
 	sk_pressed.set_content_margin_all(14)
 
 	skills_button.focus_mode = Control.FOCUS_NONE
-	skills_button.add_theme_font_size_override("font_size", 42)
+	skills_button.add_theme_font_size_override("font_size", 38)
 	skills_button.add_theme_color_override("font_color", Color(1.0, 0.94, 0.74) if affordable else Color(0.88, 0.98, 0.96))
 	skills_button.add_theme_stylebox_override("normal", sk_normal)
 	skills_button.add_theme_stylebox_override("hover", sk_normal)
 	skills_button.add_theme_stylebox_override("pressed", sk_pressed)
 	skills_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+
+func refresh_trophies_button() -> void:
+	if trophies_button == null:
+		return
+	var unlocked_n: int = StatsManager.get_unlocked_count(stats)
+	var total_n: int = AchievementCatalog.ACHIEVEMENT_IDS.size()
+	trophies_button.text = "TROPHIES %d/%d" % [unlocked_n, total_n]
+
+	var tr_normal := StyleBoxFlat.new()
+	tr_normal.bg_color = Color(0.11, 0.10, 0.06, 0.90)
+	tr_normal.border_color = Color(1.0, 0.84, 0.30, 0.86)
+	tr_normal.set_border_width_all(2)
+	tr_normal.set_corner_radius_all(18)
+	tr_normal.set_content_margin_all(14)
+
+	var tr_pressed := StyleBoxFlat.new()
+	tr_pressed.bg_color = Color(0.22, 0.18, 0.08, 0.96)
+	tr_pressed.border_color = Color(1.0, 0.92, 0.48, 1.0)
+	tr_pressed.set_border_width_all(3)
+	tr_pressed.set_corner_radius_all(18)
+	tr_pressed.set_content_margin_all(14)
+
+	trophies_button.focus_mode = Control.FOCUS_NONE
+	trophies_button.add_theme_font_size_override("font_size", 34)
+	trophies_button.add_theme_color_override("font_color", Color(1.0, 0.94, 0.72))
+	trophies_button.add_theme_stylebox_override("normal", tr_normal)
+	trophies_button.add_theme_stylebox_override("hover", tr_normal)
+	trophies_button.add_theme_stylebox_override("pressed", tr_pressed)
+	trophies_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 
 func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()) -> void:
@@ -138,16 +179,23 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 
 	bottom_margin.add_theme_constant_override("margin_bottom", int(roundf(bottom_px)) + 28)
 
+	var top_y: float = maxf(top_px + 18.0, 24.0)
+	var bottom_y: float = viewport_size.y - maxf(bottom_px + 18.0, 24.0)
+	var shop_w: float = minf(1052.0, viewport_size.x - 28.0)
+	var shop_h: float = maxf(760.0, bottom_y - top_y)
+	var center_y_offset: float = (top_y + bottom_y) * 0.5 - viewport_size.y * 0.5
+
 	if skill_shop_panel != null:
-		var top_y: float = maxf(top_px + 18.0, 24.0)
-		var bottom_y: float = viewport_size.y - maxf(bottom_px + 18.0, 24.0)
-		var shop_w: float = minf(1052.0, viewport_size.x - 28.0)
-		var shop_h: float = maxf(760.0, bottom_y - top_y)
-		var center_y_offset: float = (top_y + bottom_y) * 0.5 - viewport_size.y * 0.5
 		skill_shop_panel.offset_left = -shop_w * 0.5
 		skill_shop_panel.offset_right = shop_w * 0.5
 		skill_shop_panel.offset_top = center_y_offset - shop_h * 0.5
 		skill_shop_panel.offset_bottom = center_y_offset + shop_h * 0.5
+
+	if stats_panel != null:
+		stats_panel.offset_left = -shop_w * 0.5
+		stats_panel.offset_right = shop_w * 0.5
+		stats_panel.offset_top = center_y_offset - shop_h * 0.5
+		stats_panel.offset_bottom = center_y_offset + shop_h * 0.5
 
 
 func _on_viewport_size_changed() -> void:
@@ -364,6 +412,8 @@ func open_mode_dialog() -> void:
 		settings_panel.close_panel()
 	if skill_shop_panel != null and skill_shop_panel.visible:
 		skill_shop_panel.close_panel()
+	if stats_panel != null and stats_panel.visible:
+		stats_panel.close_panel()
 	_refresh_mode_dialog_visuals()
 	if modal_backdrop != null:
 		modal_backdrop.visible = true
@@ -380,12 +430,27 @@ func close_mode_dialog() -> void:
 func open_skill_shop() -> void:
 	if settings_panel != null and settings_panel.visible:
 		settings_panel.close_panel()
+	if stats_panel != null and stats_panel.visible:
+		stats_panel.close_panel()
 	if mode_dialog != null and mode_dialog.visible:
 		mode_dialog.visible = false
 	if modal_backdrop != null:
 		modal_backdrop.visible = true
 	if skill_shop_panel != null:
 		skill_shop_panel.open_panel(progression, true)
+
+
+func open_stats_panel(initial_tab: String = "achievements") -> void:
+	if settings_panel != null and settings_panel.visible:
+		settings_panel.close_panel()
+	if skill_shop_panel != null and skill_shop_panel.visible:
+		skill_shop_panel.close_panel()
+	if mode_dialog != null and mode_dialog.visible:
+		mode_dialog.visible = false
+	if modal_backdrop != null:
+		modal_backdrop.visible = true
+	if stats_panel != null:
+		stats_panel.open_panel(stats, initial_tab)
 
 
 func _sync_modal_backdrop() -> void:
@@ -395,6 +460,7 @@ func _sync_modal_backdrop() -> void:
 		(mode_dialog != null and mode_dialog.visible)
 		or (settings_panel != null and settings_panel.visible)
 		or (skill_shop_panel != null and skill_shop_panel.visible)
+		or (stats_panel != null and stats_panel.visible)
 	)
 	modal_backdrop.visible = any_open
 
@@ -438,6 +504,10 @@ func _on_skills_button_pressed() -> void:
 	open_skill_shop()
 
 
+func _on_trophies_button_pressed() -> void:
+	open_stats_panel()
+
+
 func _on_launch_new_round_pressed() -> void:
 	GameStateStore.request_new_game(selected_mode, selected_vs_ai)
 	get_tree().change_scene_to_file(TABLE_SCENE_PATH)
@@ -452,6 +522,8 @@ func _on_settings_button_pressed() -> void:
 		close_mode_dialog()
 		if skill_shop_panel != null and skill_shop_panel.visible:
 			skill_shop_panel.close_panel()
+		if stats_panel != null and stats_panel.visible:
+			stats_panel.close_panel()
 		var audio_cfg: Dictionary = GameStateStore.load_audio_settings()
 		if modal_backdrop != null:
 			modal_backdrop.visible = true
@@ -474,6 +546,10 @@ func _on_skill_shop_closed() -> void:
 	_sync_modal_backdrop()
 
 
+func _on_stats_panel_closed() -> void:
+	_sync_modal_backdrop()
+
+
 func _on_shop_progression_changed(updated_prog: Dictionary, did_purchase: bool) -> void:
 	progression = ProgressionManager.sanitize_progression(updated_prog)
 	if DisplayServer.get_name() != "headless":
@@ -489,14 +565,18 @@ func _on_reset_progression_requested() -> void:
 
 func reset_progression_data(
 	prog_path: String = GameStateStore.PROGRESSION_PATH,
-	save_path: String = GameStateStore.SAVE_PATH
+	save_path: String = GameStateStore.SAVE_PATH,
+	stats_path: String = GameStateStore.STATS_PATH
 ) -> void:
 	if DisplayServer.get_name() != "headless" or prog_path != GameStateStore.PROGRESSION_PATH:
-		progression = GameStateStore.reset_progression(prog_path, save_path)
+		progression = GameStateStore.reset_progression(prog_path, save_path, stats_path)
+		stats = GameStateStore.load_stats(stats_path)
 	else:
 		progression = ProgressionManager.default_progression()
+		stats = StatsManager.default_stats()
 	refresh_continue_state(save_path)
 	refresh_skills_button()
+	refresh_trophies_button()
 
 
 func _on_settings_volume_changed(vol_linear: float, is_muted: bool) -> void:

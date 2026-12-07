@@ -43,6 +43,8 @@ var _last_receipt: Dictionary = {}
 @onready var settings_panel: SettingsPanel = $SettingsPanel
 @onready var spin_dialog: SpinDialog = $SpinDialog
 @onready var skill_shop_panel: SkillShopPanel = $SkillShopPanel
+@onready var stats_panel: StatsPanel = get_node_or_null("StatsPanel")
+@onready var achievement_toast: AchievementToast = get_node_or_null("AchievementToast")
 @onready var result_banner: PanelContainer = $ResultBanner
 @onready var result_title: Label = $ResultBanner/ResultVBox/ResultTitle
 @onready var reward_breakdown_box: VBoxContainer = $ResultBanner/ResultVBox/RewardBreakdownBox
@@ -87,6 +89,8 @@ func bind_table(table: Table) -> void:
 		_table.skill_feedback_message.connect(_on_table_skill_feedback_message)
 	if not _table.match_rewards_finalized.is_connected(_on_match_rewards_finalized):
 		_table.match_rewards_finalized.connect(_on_match_rewards_finalized)
+	if not _table.achievements_unlocked.is_connected(_on_table_achievements_unlocked):
+		_table.achievements_unlocked.connect(_on_table_achievements_unlocked)
 
 	if GameStateStore.pending_restored_shots >= 0:
 		_shots_taken = GameStateStore.pending_restored_shots
@@ -207,16 +211,26 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 		spin_dialog.offset_top = -half_h
 		spin_dialog.offset_bottom = half_h
 
+	var top_y: float = maxf(top_px + 18.0, 24.0)
+	var bottom_y: float = viewport_size.y - maxf(bottom_px + 18.0, 24.0)
+	var modal_w: float = minf(1052.0, viewport_size.x - 28.0)
+	var modal_h: float = maxf(760.0, bottom_y - top_y)
+	var center_y_offset: float = (top_y + bottom_y) * 0.5 - viewport_size.y * 0.5
+
 	if skill_shop_panel != null:
-		var top_y: float = maxf(top_px + 18.0, 24.0)
-		var bottom_y: float = viewport_size.y - maxf(bottom_px + 18.0, 24.0)
-		var shop_w: float = minf(1052.0, viewport_size.x - 28.0)
-		var shop_h: float = maxf(760.0, bottom_y - top_y)
-		var center_y_offset: float = (top_y + bottom_y) * 0.5 - viewport_size.y * 0.5
-		skill_shop_panel.offset_left = -shop_w * 0.5
-		skill_shop_panel.offset_right = shop_w * 0.5
-		skill_shop_panel.offset_top = center_y_offset - shop_h * 0.5
-		skill_shop_panel.offset_bottom = center_y_offset + shop_h * 0.5
+		skill_shop_panel.offset_left = -modal_w * 0.5
+		skill_shop_panel.offset_right = modal_w * 0.5
+		skill_shop_panel.offset_top = center_y_offset - modal_h * 0.5
+		skill_shop_panel.offset_bottom = center_y_offset + modal_h * 0.5
+
+	if stats_panel != null:
+		stats_panel.offset_left = -modal_w * 0.5
+		stats_panel.offset_right = modal_w * 0.5
+		stats_panel.offset_top = center_y_offset - modal_h * 0.5
+		stats_panel.offset_bottom = center_y_offset + modal_h * 0.5
+
+	if achievement_toast != null:
+		achievement_toast.set_anchor_top(top_panel_h + 12.0)
 
 
 func _on_viewport_size_changed() -> void:
@@ -250,8 +264,10 @@ func _wire_controls() -> void:
 	settings_button.pressed.connect(_on_settings_button_pressed)
 	settings_panel.closed.connect(_on_settings_panel_closed)
 	settings_panel.skills_requested.connect(_on_settings_skills_requested)
+	settings_panel.trophies_requested.connect(_on_settings_trophies_requested)
 	settings_panel.sandbox_requested.connect(_on_settings_sandbox_requested)
 	settings_panel.restart_requested.connect(_on_settings_restart_requested)
+	settings_panel.return_to_start_requested.connect(_on_settings_return_to_start_requested)
 	settings_panel.forfeit_requested.connect(_on_settings_forfeit_requested)
 	settings_panel.volume_changed.connect(_on_settings_volume_changed)
 	settings_panel.ambient_toggled.connect(_on_settings_ambient_toggled)
@@ -266,7 +282,7 @@ func _wire_controls() -> void:
 	result_action_button.pressed.connect(_on_result_action_pressed)
 	if result_start_screen_button != null:
 		result_start_screen_button.pressed.connect(_on_result_start_screen_pressed)
-	for modal_node in [sandbox_panel, settings_panel, spin_dialog, result_banner, skill_shop_panel]:
+	for modal_node in [sandbox_panel, settings_panel, spin_dialog, result_banner, skill_shop_panel, stats_panel]:
 		if modal_node != null:
 			(modal_node as Control).visibility_changed.connect(_sync_modal_backdrop)
 	_sync_modal_backdrop()
@@ -279,6 +295,7 @@ func is_any_modal_open() -> bool:
 		or (spin_dialog != null and spin_dialog.visible)
 		or (result_banner != null and result_banner.visible)
 		or (skill_shop_panel != null and skill_shop_panel.visible)
+		or (stats_panel != null and stats_panel.visible)
 	)
 
 
@@ -491,6 +508,13 @@ func _on_match_rewards_finalized(receipt: Dictionary) -> void:
 	_refresh_credit_label()
 
 
+func _on_table_achievements_unlocked(achievements: Array[Dictionary]) -> void:
+	if achievement_toast != null and not achievements.is_empty():
+		achievement_toast.enqueue(achievements)
+	_refresh_credit_label()
+	_refresh_result_skills_button()
+
+
 func _on_skill_bar_activated(skill_id: String) -> void:
 	if _table != null:
 		_table.activate_skill(skill_id)
@@ -513,8 +537,20 @@ func _on_settings_skills_requested() -> void:
 		return
 	sandbox_panel.close_panel()
 	spin_dialog.close_dialog()
+	if stats_panel != null:
+		stats_panel.close_panel()
 	var match_over: bool = _table.ruleset != null and _table.ruleset.turn_state == BaseRuleset.TurnState.MATCH_OVER
 	skill_shop_panel.open_panel(_table.progression, match_over)
+
+
+func _on_settings_trophies_requested() -> void:
+	if stats_panel == null or _table == null:
+		return
+	sandbox_panel.close_panel()
+	spin_dialog.close_dialog()
+	if skill_shop_panel != null:
+		skill_shop_panel.close_panel()
+	stats_panel.open_panel(_table.stats)
 
 
 func _on_result_skills_pressed() -> void:
@@ -748,6 +784,8 @@ func _on_settings_button_pressed() -> void:
 		spin_dialog.close_dialog()
 		if skill_shop_panel != null:
 			skill_shop_panel.close_panel()
+		if stats_panel != null:
+			stats_panel.close_panel()
 		var cur_mode: int = _table.game_mode if _table != null else 0
 		var cur_ai: bool = _table.vs_ai if _table != null else true
 		var cur_vol: float = _table.sound_fx.volume_linear if (_table != null and _table.sound_fx != null) else 1.0
@@ -781,6 +819,29 @@ func _on_settings_restart_requested(new_mode: int, new_vs_ai: bool) -> void:
 		_refresh_credit_label()
 
 
+func save_and_return_to_start(save_path: String = GameStateStore.SAVE_PATH, change_scene: bool = true) -> bool:
+	result_banner.visible = false
+	_last_receipt = {}
+	sandbox_panel.close_panel()
+	spin_dialog.close_dialog()
+	if skill_shop_panel != null:
+		skill_shop_panel.close_panel()
+	if stats_panel != null:
+		stats_panel.close_panel()
+	var saved_ok: bool = false
+	if _table != null:
+		_table.is_simulating = false
+		saved_ok = _table.save_active_game(save_path)
+	GameStateStore.clear_pending_launch()
+	if change_scene and get_tree() != null:
+		get_tree().change_scene_to_file(START_SCREEN_SCENE_PATH)
+	return saved_ok
+
+
+func _on_settings_return_to_start_requested() -> void:
+	save_and_return_to_start()
+
+
 func _on_settings_forfeit_requested() -> void:
 	result_banner.visible = false
 	_last_receipt = {}
@@ -788,6 +849,8 @@ func _on_settings_forfeit_requested() -> void:
 	spin_dialog.close_dialog()
 	if skill_shop_panel != null:
 		skill_shop_panel.close_panel()
+	if stats_panel != null:
+		stats_panel.close_panel()
 	if _table != null:
 		_table.is_simulating = false
 	if DisplayServer.get_name() != "headless":
