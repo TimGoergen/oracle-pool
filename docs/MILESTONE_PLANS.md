@@ -146,7 +146,7 @@ Leverage Oracle Pool's 100% deterministic 480Hz physics (`BilliardsPhysics.gd`) 
 
 ## Milestone 11: Visual Theme, Juice & Table Customization
 
-**Status:** `[x] Implemented on feature/milestone-11-theme-and-juice (Pending Merge to main)`  
+**Status:** `[x] Completed & Merged to main`  
 **Full-Scale Blueprint:** [`docs/MILESTONE_11_VISUAL_THEME_AND_JUICE.md`](MILESTONE_11_VISUAL_THEME_AND_JUICE.md)
 
 ### Objective

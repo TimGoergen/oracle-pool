@@ -1,6 +1,6 @@
 # Milestone 11: Visual Theme, Juice & Table Customization
 
-**Status:** `[x] Implemented on feature/milestone-11-theme-and-juice (Pending Merge to main)`  
+**Status:** `[x] Completed & Merged to main`  
 **Recommended Branch:** `feature/milestone-11-theme-and-juice`  
 **Scope:** Selectable Table Themes & Cue Styles (Hybrid CR Shop), Balanced Tactile Juice (`TableVFX`), Richer Table SFX Variations & Optional Ambient Space Lounge Toggle
 
@@ -38,4 +38,4 @@
 
 - [x] **All unit test suites pass (`8/8` suites + boot)** via `tools/run_gates.ps1` (`TrajectoryPredictor` avg `1.590 ms < 1.75 ms`).
 - [x] **Visual screenshot verification** (OpenGL3 at 16:9 `1080×1920` and 20:9 `1080×2400`) covering all 5 table themes, cue styles, `STYLE` Shop tab, `SettingsPanel` Ambient toggle, and active `TableVFX`.
-- [ ] **CI & Firebase App Distribution build green** on `feature/milestone-11-theme-and-juice`.
+- [x] **CI & Firebase App Distribution build green** on `feature/milestone-11-theme-and-juice` (`0.0.0.0092` / `07c79c7`).
