@@ -11,6 +11,7 @@ signal sandbox_requested
 signal restart_requested(game_mode: int, vs_ai: bool)
 signal forfeit_requested
 signal volume_changed(volume_linear: float, muted: bool)
+signal ambient_toggled(enabled: bool)
 signal reset_progression_requested
 
 const MODE_LABELS: Array[String] = ["SOLO", "8-BALL", "9-BALL"]
@@ -19,6 +20,7 @@ var selected_mode: int = 0
 var selected_vs_ai: bool = true
 var current_volume: float = 1.0
 var is_muted: bool = false
+var is_ambient_enabled: bool = false
 var start_screen_mode: bool = false
 
 var _mode_buttons: Array[Button] = []
@@ -28,6 +30,7 @@ var _player_row: HBoxContainer
 var _vol_slider: HSlider
 var _vol_label: Label
 var _mute_toggle: CheckButton
+var _ambient_toggle: CheckButton
 var _ingame_nodes: Array[Control] = []
 var _start_only_nodes: Array[Control] = []
 var _forfeit_btn: Button
@@ -43,16 +46,19 @@ func _ready() -> void:
 	_build_ui()
 
 
-func open_panel(mode: int, vs_ai: bool, vol: float = 1.0, muted: bool = false) -> void:
+func open_panel(mode: int, vs_ai: bool, vol: float = 1.0, muted: bool = false, ambient_enabled: bool = false) -> void:
 	_syncing = true
 	selected_mode = clampi(mode, 0, MODE_LABELS.size() - 1)
 	selected_vs_ai = vs_ai
 	current_volume = clampf(vol, 0.0, 1.0)
 	is_muted = muted
+	is_ambient_enabled = ambient_enabled
 	if _vol_slider != null:
 		_vol_slider.value = current_volume * 100.0
 	if _mute_toggle != null:
 		_mute_toggle.button_pressed = is_muted
+	if _ambient_toggle != null:
+		_ambient_toggle.button_pressed = is_ambient_enabled
 	if _forfeit_confirm_box != null:
 		_forfeit_confirm_box.visible = false
 	if _reset_confirm_box != null:
@@ -133,6 +139,13 @@ func _build_ui() -> void:
 	_mute_toggle.toggled.connect(_on_mute_toggled)
 	vbox.add_child(_mute_toggle)
 
+	_ambient_toggle = CheckButton.new()
+	_ambient_toggle.text = "Ambient Space Lounge"
+	_ambient_toggle.focus_mode = Control.FOCUS_NONE
+	_ambient_toggle.add_theme_font_size_override("font_size", 40)
+	_ambient_toggle.toggled.connect(_on_ambient_toggled)
+	vbox.add_child(_ambient_toggle)
+
 	var sep1 := HSeparator.new()
 	vbox.add_child(sep1)
 	_ingame_nodes.append(sep1)
@@ -210,9 +223,9 @@ func _build_ui() -> void:
 	vbox.add_child(sep2)
 	_ingame_nodes.append(sep2)
 
-	# 3. Skill Shop & Sandbox buttons (in-game only)
+	# 3. Shop & Sandbox buttons (in-game only)
 	var skills_btn := Button.new()
-	skills_btn.text = "SKILL SHOP & LOADOUT"
+	skills_btn.text = "SHOP — SKILLS & STYLE"
 	skills_btn.custom_minimum_size = Vector2(0, 82)
 	skills_btn.focus_mode = Control.FOCUS_NONE
 	skills_btn.add_theme_font_size_override("font_size", 42)
@@ -416,6 +429,13 @@ func _on_mute_toggled(toggled: bool) -> void:
 	is_muted = toggled
 	_refresh_selection_visuals()
 	volume_changed.emit(current_volume, is_muted)
+
+
+func _on_ambient_toggled(toggled: bool) -> void:
+	if _syncing:
+		return
+	is_ambient_enabled = toggled
+	ambient_toggled.emit(is_ambient_enabled)
 
 
 func _on_restart_pressed() -> void:

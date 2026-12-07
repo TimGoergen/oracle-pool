@@ -68,6 +68,8 @@ var vs_ai: bool = true
 var ai_difficulty: int = BilliardAI.Difficulty.INTERMEDIATE
 var current_solo_layout_id: String = ""
 var current_solo_ball_visuals: Dictionary = {}
+var active_theme_id: String = ThemeCatalog.DEFAULT_THEME_ID
+var active_cue_id: String = ThemeCatalog.DEFAULT_CUE_ID
 var ruleset: BaseRuleset = SoloClearRules.new()
 var is_ball_in_hand: bool = false
 var _bih_position_valid: bool = true
@@ -107,6 +109,7 @@ var _aim_haptic_accum_deg: float = 0.0
 @onready var _balls_container: Node2D = $BallsContainer
 @onready var _trajectory_ribbon: TrajectoryRibbon = $TrajectoryRibbon
 @onready var _cue_stick: CueStick = get_node_or_null("CueStick")
+@onready var _table_vfx: TableVFX = get_node_or_null("TableVFX")
 @onready var _hud: HUD = get_node_or_null("HUDLayer/HUD")
 
 
@@ -117,11 +120,14 @@ func _ready() -> void:
 	add_child(sound_fx)
 	var audio_cfg: Dictionary = GameStateStore.load_audio_settings()
 	sound_fx.set_volume_linear(float(audio_cfg.get("volume_linear", 1.0)))
-	sound_fx.muted = bool(audio_cfg.get("muted", false))
+	sound_fx.set_muted(bool(audio_cfg.get("muted", false)))
+	sound_fx.set_ambient_enabled(bool(audio_cfg.get("ambient_enabled", false)))
 	if DisplayServer.get_name() != "headless":
 		progression = GameStateStore.load_progression()
 	else:
 		progression = ProgressionManager.default_progression()
+
+	apply_equipped_cosmetics()
 
 	pockets = BilliardsPhysics.get_default_pockets(table_bounds)
 	var felt_size_px: Vector2 = table_bounds.size * pixels_per_meter
@@ -193,9 +199,29 @@ func start_mode(mode: int, forced_solo_layout_id: String = "", preserve_ball_vis
 	var sb_active: bool = (_hud != null and _hud.upgrade_data != null and _hud.upgrade_data.sandbox_override_enabled)
 	progression_session.begin_match(game_mode, vs_ai, initial_obj_count, progression, sb_active)
 	_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
+	if _table_vfx != null:
+		_table_vfx.clear_all()
 	skills_state_changed.emit()
 	rules_updated.emit(null)
 	aim_at_closest_ball()
+	queue_redraw()
+
+
+func apply_equipped_cosmetics() -> void:
+	set_theme_and_cue(
+		ProgressionManager.get_equipped_theme(progression),
+		ProgressionManager.get_equipped_cue(progression)
+	)
+
+
+func set_theme_and_cue(theme_id: String, cue_id: String) -> void:
+	active_theme_id = theme_id if ThemeCatalog.is_valid_theme(theme_id) else ThemeCatalog.DEFAULT_THEME_ID
+	active_cue_id = cue_id if ThemeCatalog.is_valid_cue(cue_id) else ThemeCatalog.DEFAULT_CUE_ID
+	var th: Dictionary = ThemeCatalog.get_theme(active_theme_id)
+	if _cue_stick != null:
+		_cue_stick.apply_cue_style(active_cue_id)
+	if _trajectory_ribbon != null:
+		_trajectory_ribbon.apply_theme_colors(th["cue_line"], th["object_line"])
 	queue_redraw()
 
 
@@ -235,6 +261,7 @@ func activate_skill(skill_id: String) -> bool:
 
 func sync_progression_update(updated_prog: Dictionary, persist: bool = true) -> void:
 	progression = ProgressionManager.sanitize_progression(updated_prog)
+	apply_equipped_cosmetics()
 	if progression_session != null:
 		progression_session.sync_ranks_from_progression(progression)
 	if persist and DisplayServer.get_name() != "headless":
@@ -710,6 +737,11 @@ func execute_strike(power_mps: float) -> void:
 	queue_redraw()
 	if _cue_stick != null:
 		_cue_stick.play_strike_thrust(maxf(_cue_stick.pull_ratio, power_mps / 11.5))
+	if _table_vfx != null:
+		var strike_dir: Vector2 = Vector2.from_angle(aim_angle)
+		var contact_px: Vector2 = meters_to_local(cue.position) - strike_dir * (get_ball_radius_px() * 0.92)
+		var chalk_col: Color = _cue_stick.get_chalk_color() if _cue_stick != null else ThemeCatalog.get_cue(active_cue_id)["tip"]
+		_table_vfx.spawn_chalk_puff(contact_px, strike_dir, chalk_col, clampf(power_mps / 10.5, 0.15, 1.0))
 	if sound_fx != null:
 		sound_fx.play_cue_strike(power_mps)
 	shot_started.emit(strike_vec, spin_offset)
@@ -785,31 +817,36 @@ func _physics_process(delta: float) -> void:
 		obstacles
 	)
 
+	var active_theme: Dictionary = ThemeCatalog.get_theme(active_theme_id)
 	for col in _step_events.ball_collisions:
 		var a: int = col["a"]
 		var b: int = col["b"]
 		if _shot_first_contact_id == -1 and (a == 0 or b == 0):
 			_shot_first_contact_id = b if a == 0 else a
+		if _table_vfx != null:
+			_table_vfx.spawn_impact_sparks(meters_to_local(col["pos"]), float(col["speed"]), active_theme["accent"])
 		if sound_fx != null:
 			sound_fx.play_ball_collision(col["speed"])
 		ball_hit.emit(a, b, col["speed"])
 
 	for rail in _step_events.rail_collisions:
 		var rbid: int = rail["ball"]
+		var is_facing: bool = bool(rail.get("is_pocket_facing", false))
+		var is_obs: bool = bool(rail.get("is_obstacle", false))
 		if _shot_first_contact_id != -1:
 			_shot_rail_hit_after_contact = true
 		if rbid != 0:
 			if not _shot_rail_ball_ids.has(rbid):
 				_shot_rail_ball_ids.append(rbid)
-			if not bool(rail.get("is_pocket_facing", false)):
+			if not is_facing:
 				if not _shot_ball_cushion_impacts.has(rbid):
 					_shot_ball_cushion_impacts[rbid] = []
 				(_shot_ball_cushion_impacts[rbid] as Array).append({
 					"normal": rail.get("normal", Vector2.ZERO),
-					"is_obstacle": bool(rail.get("is_obstacle", false)),
+					"is_obstacle": is_obs,
 				})
 		if sound_fx != null:
-			sound_fx.play_rail_impact(rail["speed"])
+			sound_fx.play_rail_impact(rail["speed"], is_facing, is_obs)
 		rail_hit.emit(rbid, rail["speed"])
 
 	for pock in _step_events.pocketed_balls:
@@ -818,11 +855,15 @@ func _physics_process(delta: float) -> void:
 		var entry_vel: Vector2 = pock.get("velocity", Vector2.ZERO)
 		_shot_pocketed_ids.append(bid)
 		_shot_pocketed_map[bid] = pkid
-		if _ball_nodes.has(bid) and pkid >= 0 and pkid < pockets.size():
-			var p_node: Ball = _ball_nodes[bid]
+		if pkid >= 0 and pkid < pockets.size():
 			var pk_px: Vector2 = meters_to_local(_get_visual_pocket_center_m(pkid))
 			var pk_r_px: float = POCKET_WELL_RADIUS_M * pixels_per_meter
-			p_node.play_pocket_animation(p_node.position, pk_px, entry_vel, pk_r_px, table_center_px)
+			if _ball_nodes.has(bid):
+				var p_node: Ball = _ball_nodes[bid]
+				p_node.play_pocket_animation(p_node.position, pk_px, entry_vel, pk_r_px, table_center_px)
+			if _table_vfx != null:
+				var pulse_col: Color = Color(1.0, 0.32, 0.30) if bid == 0 else _get_ball_pulse_color(bid, active_theme["accent"])
+				_table_vfx.spawn_pocket_pulse(pk_px, pk_r_px, pulse_col)
 		if sound_fx != null:
 			sound_fx.play_pocket_drop()
 		ball_pocketed.emit(bid, pkid)
@@ -888,6 +929,8 @@ func _physics_process(delta: float) -> void:
 					outcome,
 					shield_keeps_streak
 				)
+
+			_emit_shot_vfx_callouts(summary, outcome)
 
 			_shot_pocket_radius = BilliardsPhysics.DEFAULT_POCKET_RADIUS
 			if outcome.match_over:
@@ -1070,6 +1113,14 @@ func _draw() -> void:
 	var cushion_rect := felt_rect.grow(cushion_depth_px)
 	var outer_rect := felt_rect.grow(rail_frame_width_px)
 	var outer_corner_r: float = rail_frame_width_px * 0.68
+	var th: Dictionary = ThemeCatalog.get_theme(active_theme_id)
+
+	# 0. Full-viewport themed studio / deep-space backdrop behind the table
+	var vp_rect: Rect2 = get_viewport_rect()
+	if vp_rect.size.x > 0.0 and vp_rect.size.y > 0.0:
+		draw_rect(vp_rect, th["backdrop"], true)
+		if bool(th["starfield"]):
+			_draw_theme_starfield(vp_rect, outer_rect, th["star_color"])
 
 	var fx0: float = felt_rect.position.x
 	var fx1: float = felt_rect.end.x
@@ -1080,22 +1131,25 @@ func _draw() -> void:
 	var s_jaw_px: float = BilliardsPhysics.SIDE_JAW_OFFSET * pixels_per_meter
 	var c_jaw_px: float = BilliardsPhysics.CORNER_JAW_OFFSET * pixels_per_meter
 
-	# 1. Outer table drop shadow & rounded walnut/mahogany wood rail frame
+	# 1. Outer table drop shadow & rounded wood / cosmic rail frame
 	_draw_rounded_rect(outer_rect.grow(6.0), outer_corner_r + 4.0, Color(0.0, 0.0, 0.0, 0.45))
-	_draw_rounded_rect(outer_rect, outer_corner_r, Color(0.36, 0.21, 0.12))
-	_draw_rounded_rect(outer_rect.grow(-4.0), maxf(4.0, outer_corner_r - 4.0), Color(0.45, 0.27, 0.15))
-	_draw_rounded_rect(outer_rect.grow(-9.0), maxf(4.0, outer_corner_r - 9.0), Color(0.38, 0.22, 0.12))
+	_draw_rounded_rect(outer_rect, outer_corner_r, th["rail_outer"])
+	_draw_rounded_rect(outer_rect.grow(-4.0), maxf(4.0, outer_corner_r - 4.0), th["rail_mid"])
+	_draw_rounded_rect(outer_rect.grow(-9.0), maxf(4.0, outer_corner_r - 9.0), th["rail_inner"])
+	var rail_accent: Color = th["rail_accent_line"]
+	if rail_accent.a > 0.01:
+		_draw_rounded_rect_outline(outer_rect.grow(-3.0), maxf(4.0, outer_corner_r - 3.0), rail_accent, 2.0)
 
-	# 2. Flush brushed-chrome corner castings & side pocket plates (following outer_rect silhouette cleanly)
-	var chrome_light := Color(0.76, 0.79, 0.82)
-	var chrome_dark := Color(0.40, 0.43, 0.46)
+	# 2. Flush corner castings & side pocket plates (following outer_rect silhouette cleanly)
+	var chrome_light: Color = th["casting_light"]
+	var chrome_dark: Color = th["casting_dark"]
 	var corner_arm: float = rail_frame_width_px + c_jaw_px * 0.62
 	_draw_corner_casting(outer_rect, outer_corner_r, 0, corner_arm, chrome_dark, chrome_light)
 	_draw_corner_casting(outer_rect, outer_corner_r, 1, corner_arm, chrome_dark, chrome_light)
 	_draw_corner_casting(outer_rect, outer_corner_r, 2, corner_arm, chrome_dark, chrome_light)
 	_draw_corner_casting(outer_rect, outer_corner_r, 3, corner_arm, chrome_dark, chrome_light)
 
-	# Side-pocket chrome plates flush inside left & right wood rails
+	# Side-pocket metal plates flush inside left & right rails
 	var side_plate_h: float = s_jaw_px * 2.15
 	var side_plate_w: float = rail_frame_width_px - cushion_depth_px - 4.0
 	var left_plate := Rect2(Vector2(outer_rect.position.x + 2.0, fym - side_plate_h * 0.5), Vector2(side_plate_w + 6.0, side_plate_h))
@@ -1105,8 +1159,8 @@ func _draw() -> void:
 	_draw_rounded_rect(right_plate, 6.0, chrome_dark)
 	_draw_rounded_rect(right_plate.grow(-2.5), 4.0, chrome_light)
 
-	# 3. Tournament teal-emerald felt bed + cached worsted cloth grain + subtle overhead lamp lighting
-	var felt_color := Color(0.07, 0.54, 0.42)
+	# 3. Themed tournament felt bed + cached neutral worsted cloth grain + subtle overhead lamp lighting
+	var felt_color: Color = th["felt"]
 	draw_rect(cushion_rect, felt_color, true)
 	draw_texture_rect(_get_felt_grain_texture(), cushion_rect, true)
 	draw_texture_rect_region(
@@ -1146,9 +1200,9 @@ func _draw() -> void:
 
 	# 5. Six straight-edged cushion rail segments built directly from BilliardsPhysics.get_pocket_facings()
 	#    so the visible straight pocket side walls match the physical collision walls 1:1.
-	var cushion_top := Color(0.05, 0.44, 0.34)
-	var cushion_shadow := Color(0.02, 0.26, 0.20)
-	var cushion_highlight := Color(0.14, 0.62, 0.50, 0.85)
+	var cushion_top: Color = th["cushion_top"]
+	var cushion_shadow: Color = th["cushion_shadow"]
+	var cushion_highlight: Color = th["cushion_highlight"]
 
 	# Facing index pairs from BilliardsPhysics.get_pocket_facings():
 	# 0: TL_top (nose=0, back=1)    1: TL_left (nose=2, back=3)
@@ -1174,7 +1228,7 @@ func _draw() -> void:
 	]
 
 	var felt_mid: Vector2 = felt_rect.get_center()
-	var rail_under_shadow := Color(0.01, 0.13, 0.09, 0.34)
+	var rail_under_shadow: Color = th["rail_under_shadow"]
 	for quad in rail_quads:
 		var poly := PackedVector2Array([
 			meters_to_local(quad[0]),
@@ -1194,9 +1248,9 @@ func _draw() -> void:
 		draw_polyline(PackedVector2Array([poly[0], poly[3], poly[2], poly[1]]), cushion_highlight, 2.0, true)
 		draw_line(poly[0], poly[1], cushion_shadow, 2.5, true)
 
-	# 6. Pearl rail sight diamonds inlaid along the wood rails
+	# 6. Rail sight diamonds inlaid along the rails
 	var rail_mid_offset: float = (cushion_depth_px + rail_frame_width_px) * 0.5
-	var diamond_col := Color(0.92, 0.90, 0.82, 0.82)
+	var diamond_col: Color = th["diamond"]
 	for frac in [0.25, 0.5, 0.75]:
 		var dx: float = lerpf(fx0, fx1, frac)
 		draw_circle(Vector2(dx, fy0 - rail_mid_offset), 3.2, diamond_col)
@@ -1211,13 +1265,13 @@ func _draw() -> void:
 	draw_line(
 		Vector2(felt_rect.position.x + 8.0, head_y),
 		Vector2(felt_rect.end.x - 8.0, head_y),
-		Color(0.90, 0.96, 0.94, 0.22),
+		th["marking_line"],
 		2.0
 	)
 	var foot_spot := meters_to_local(Vector2(table_bounds.size.x * 0.5, table_bounds.size.y * 0.25))
 	var head_spot := meters_to_local(Vector2(table_bounds.size.x * 0.5, table_bounds.size.y * 0.75))
-	draw_circle(foot_spot, 4.5, Color(0.92, 0.96, 0.94, 0.42))
-	draw_circle(head_spot, 4.5, Color(0.92, 0.96, 0.94, 0.42))
+	draw_circle(foot_spot, 4.5, th["marking_spot"])
+	draw_circle(head_spot, 4.5, th["marking_spot"])
 
 	# 8. Custom Obstacle Blocks (if any)
 	for rect_m in obstacles:
@@ -1492,19 +1546,19 @@ static func _get_felt_grain_texture() -> ImageTexture:
 			# Crisp deterministic per-texel wool fiber micro-grain
 			var micro: float = _felt_hash01(x, y, 668265263) - 0.5
 
-			# Keep luminance delta subtle (~+/-2.5-3.5%) so trajectory lines and dark 8-ball stay crisp
+			# Neutral warm-white highlights & deep charcoal shadows work across all felt themes
 			var grain_val: float = micro * 0.46 + twill * 0.24 + nap * 0.30
 			if grain_val >= 0.0:
 				var a_hi: int = clampi(int(round(grain_val * 2.0 * 13.0)), 0, 15)
-				bytes[idx] = 224
-				bytes[idx + 1] = 255
-				bytes[idx + 2] = 245
+				bytes[idx] = 245
+				bytes[idx + 1] = 252
+				bytes[idx + 2] = 250
 				bytes[idx + 3] = a_hi
 			else:
 				var a_lo: int = clampi(int(round((-grain_val) * 2.0 * 16.0)), 0, 18)
-				bytes[idx] = 4
-				bytes[idx + 1] = 34
-				bytes[idx + 2] = 26
+				bytes[idx] = 6
+				bytes[idx + 1] = 12
+				bytes[idx + 2] = 14
 				bytes[idx + 3] = a_lo
 			idx += 4
 
@@ -1531,7 +1585,7 @@ static func _get_lamp_vignette_texture() -> ImageTexture:
 			var dx: float = (u - 0.44) / 0.58
 			var r2: float = dx * dx + dy * dy
 
-			# Soft warm-bright overhead center lift (~+4%) tapering to richer emerald vignette (~-7%) near rails
+			# Soft warm-bright overhead center lift (~+4%) tapering to subtle rail vignette (~-7%) across any felt color
 			var center_t: float = clampf(1.0 - r2 * 1.15, 0.0, 1.0)
 			center_t = center_t * center_t * (3.0 - 2.0 * center_t)
 			var edge_t: float = clampf((r2 - 0.42) / 1.35, 0.0, 1.0)
@@ -1539,17 +1593,104 @@ static func _get_lamp_vignette_texture() -> ImageTexture:
 
 			var net: float = center_t * 0.052 - edge_t * 0.135
 			if net >= 0.0:
-				bytes[idx] = 228
-				bytes[idx + 1] = 255
-				bytes[idx + 2] = 242
+				bytes[idx] = 248
+				bytes[idx + 1] = 252
+				bytes[idx + 2] = 246
 				bytes[idx + 3] = clampi(int(round(net * 255.0)), 0, 22)
 			else:
-				bytes[idx] = 2
-				bytes[idx + 1] = 26
-				bytes[idx + 2] = 20
+				bytes[idx] = 4
+				bytes[idx + 1] = 10
+				bytes[idx + 2] = 12
 				bytes[idx + 3] = clampi(int(round((-net) * 255.0)), 0, 42)
 			idx += 4
 
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, bytes)
 	_lamp_vignette_texture = ImageTexture.create_from_image(img)
 	return _lamp_vignette_texture
+
+
+func _get_ball_pulse_color(ball_id: int, fallback: Color) -> Color:
+	var spec: Dictionary = _get_ball_visual_spec(ball_id)
+	var col_hex: String = String(spec.get("color", ""))
+	if col_hex != "":
+		return Color.from_string(col_hex, fallback).lerp(Color.WHITE, 0.25)
+	if ball_id >= 1 and ball_id < Ball.BALL_COLORS.size():
+		if ball_id == 8:
+			return fallback
+		return Ball.BALL_COLORS[ball_id].lerp(Color.WHITE, 0.22)
+	return fallback
+
+
+func _emit_shot_vfx_callouts(summary: Dictionary, outcome: BaseRuleset.ShotOutcome) -> void:
+	if _table_vfx == null or outcome == null or outcome.match_over:
+		return
+	if outcome.is_foul or bool(summary.get("cue_scratched", false)):
+		return
+	if _shot_shooter_id != BaseRuleset.PlayerId.PLAYER_1 and vs_ai:
+		return
+
+	var felt_rect := Rect2(_felt_origin_px, table_bounds.size * pixels_per_meter)
+	var pock_ids: Array = summary.get("pocketed_ids", []) as Array
+	var obj_pocked: Array[int] = []
+	for item in pock_ids:
+		var bid: int = int(item)
+		if bid != 0:
+			obj_pocked.append(bid)
+	if obj_pocked.is_empty():
+		return
+
+	var anchor_px: Vector2 = felt_rect.get_center()
+	var pock_map: Dictionary = summary.get("pocketed_pockets", {}) as Dictionary
+	var last_bid: int = obj_pocked[obj_pocked.size() - 1]
+	if pock_map.has(last_bid):
+		var pk_idx: int = int(pock_map[last_bid])
+		if pk_idx >= 0 and pk_idx < pockets.size():
+			anchor_px = meters_to_local(_get_visual_pocket_center_m(pk_idx)).lerp(felt_rect.get_center(), 0.28)
+
+	var bank_ids: Array = summary.get("bank_shot_ball_ids", []) as Array
+	if not bank_ids.is_empty():
+		_table_vfx.spawn_callout(anchor_px, "BANK SHOT!", Color(1.0, 0.86, 0.32), felt_rect)
+	if not _shot_was_break and obj_pocked.size() >= 2:
+		_table_vfx.spawn_callout(anchor_px + Vector2(0.0, -40.0), "MULTI-POT ×%d!" % obj_pocked.size(), Color(0.32, 0.94, 1.0), felt_rect)
+	if progression_session != null and progression_session.streak >= 3:
+		_table_vfx.spawn_callout(felt_rect.get_center() + Vector2(0.0, -32.0), "STREAK ×%d!" % progression_session.streak, Color(0.42, 1.0, 0.78), felt_rect)
+
+
+func _draw_rounded_rect_outline(rect: Rect2, radius: float, color: Color, width: float) -> void:
+	var r: float = clampf(radius, 0.0, minf(rect.size.x, rect.size.y) * 0.5)
+	if r <= 0.5:
+		draw_rect(rect, color, false, width)
+		return
+	var pts := PackedVector2Array()
+	var segs: int = 6
+	var corners: Array = [
+		[Vector2(rect.end.x - r, rect.position.y + r), -PI * 0.5, 0.0],
+		[Vector2(rect.end.x - r, rect.end.y - r), 0.0, PI * 0.5],
+		[Vector2(rect.position.x + r, rect.end.y - r), PI * 0.5, PI],
+		[Vector2(rect.position.x + r, rect.position.y + r), PI, PI * 1.5],
+	]
+	for c in corners:
+		var center: Vector2 = c[0]
+		var a0: float = c[1]
+		var a1: float = c[2]
+		for s in range(segs + 1):
+			var a: float = lerpf(a0, a1, float(s) / float(segs))
+			pts.append(center + Vector2(cos(a), sin(a)) * r)
+	pts.append(pts[0])
+	draw_polyline(pts, color, width, true)
+
+
+func _draw_theme_starfield(vp_rect: Rect2, table_outer_rect: Rect2, star_tint: Color) -> void:
+	var expanded_table: Rect2 = table_outer_rect.grow(10.0)
+	var count: int = 76
+	for i in range(count):
+		var sx: float = vp_rect.position.x + _felt_hash01(i, 17, 918273) * vp_rect.size.x
+		var sy: float = vp_rect.position.y + _felt_hash01(i, 53, 372819) * vp_rect.size.y
+		var pt := Vector2(sx, sy)
+		if expanded_table.has_point(pt):
+			continue
+		var bright: float = _felt_hash01(i, 97, 551199)
+		var r: float = lerpf(0.9, 2.2, bright * bright)
+		var a: float = star_tint.a * lerpf(0.28, 1.0, bright)
+		var col := Color(star_tint.r, star_tint.g, star_tint.b, a)
+		draw_circle(pt, r, col)

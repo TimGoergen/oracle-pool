@@ -32,6 +32,10 @@ static func default_progression() -> Dictionary:
 		"unlocked_slots": 1,
 		"skill_ranks": {},
 		"equipped_skills": [],
+		"unlocked_themes": ThemeCatalog.get_free_theme_ids(),
+		"unlocked_cues": ThemeCatalog.get_free_cue_ids(),
+		"equipped_theme": ThemeCatalog.DEFAULT_THEME_ID,
+		"equipped_cue": ThemeCatalog.DEFAULT_CUE_ID,
 	}
 
 
@@ -57,12 +61,41 @@ static func sanitize_progression(raw: Dictionary) -> Dictionary:
 			if clean_ranks.has(sid) and not clean_equipped.has(sid) and clean_equipped.size() < unlocked_slots:
 				clean_equipped.append(sid)
 
+	# Cosmetics: always guarantee free starter themes & cues exist (backwards-compatible save upgrade)
+	var clean_themes: Array[String] = ThemeCatalog.get_free_theme_ids()
+	var raw_themes: Variant = raw.get("unlocked_themes", [])
+	if typeof(raw_themes) == TYPE_ARRAY:
+		for item in (raw_themes as Array):
+			var tid: String = String(item)
+			if ThemeCatalog.is_valid_theme(tid) and not clean_themes.has(tid):
+				clean_themes.append(tid)
+
+	var clean_cues: Array[String] = ThemeCatalog.get_free_cue_ids()
+	var raw_cues: Variant = raw.get("unlocked_cues", [])
+	if typeof(raw_cues) == TYPE_ARRAY:
+		for item in (raw_cues as Array):
+			var cid: String = String(item)
+			if ThemeCatalog.is_valid_cue(cid) and not clean_cues.has(cid):
+				clean_cues.append(cid)
+
+	var eq_theme: String = String(raw.get("equipped_theme", ThemeCatalog.DEFAULT_THEME_ID))
+	if not clean_themes.has(eq_theme):
+		eq_theme = ThemeCatalog.DEFAULT_THEME_ID
+
+	var eq_cue: String = String(raw.get("equipped_cue", ThemeCatalog.DEFAULT_CUE_ID))
+	if not clean_cues.has(eq_cue):
+		eq_cue = ThemeCatalog.DEFAULT_CUE_ID
+
 	return {
 		"version": 1,
 		"credits": credits,
 		"unlocked_slots": unlocked_slots,
 		"skill_ranks": clean_ranks,
 		"equipped_skills": clean_equipped,
+		"unlocked_themes": clean_themes,
+		"unlocked_cues": clean_cues,
+		"equipped_theme": eq_theme,
+		"equipped_cue": eq_cue,
 	}
 
 
@@ -108,7 +141,115 @@ static func has_affordable_purchase(prog: Dictionary) -> bool:
 		var c: int = get_next_skill_cost(prog, sid)
 		if c > 0 and credits >= c:
 			return true
+	for tid in ThemeCatalog.THEME_IDS:
+		if not is_theme_unlocked(prog, tid):
+			var tc: int = ThemeCatalog.get_theme_cost(tid)
+			if tc > 0 and credits >= tc:
+				return true
+	for cid in ThemeCatalog.CUE_IDS:
+		if not is_cue_unlocked(prog, cid):
+			var cc: int = ThemeCatalog.get_cue_cost(cid)
+			if cc > 0 and credits >= cc:
+				return true
 	return false
+
+
+static func is_theme_unlocked(prog: Dictionary, theme_id: String) -> bool:
+	if not ThemeCatalog.is_valid_theme(theme_id):
+		return false
+	if ThemeCatalog.get_theme_cost(theme_id) <= 0:
+		return true
+	var arr: Array = prog.get("unlocked_themes", []) as Array
+	return arr.has(theme_id)
+
+
+static func is_cue_unlocked(prog: Dictionary, cue_id: String) -> bool:
+	if not ThemeCatalog.is_valid_cue(cue_id):
+		return false
+	if ThemeCatalog.get_cue_cost(cue_id) <= 0:
+		return true
+	var arr: Array = prog.get("unlocked_cues", []) as Array
+	return arr.has(cue_id)
+
+
+static func get_equipped_theme(prog: Dictionary) -> String:
+	var tid: String = String(prog.get("equipped_theme", ThemeCatalog.DEFAULT_THEME_ID))
+	return tid if is_theme_unlocked(prog, tid) else ThemeCatalog.DEFAULT_THEME_ID
+
+
+static func get_equipped_cue(prog: Dictionary) -> String:
+	var cid: String = String(prog.get("equipped_cue", ThemeCatalog.DEFAULT_CUE_ID))
+	return cid if is_cue_unlocked(prog, cid) else ThemeCatalog.DEFAULT_CUE_ID
+
+
+static func purchase_theme(prog: Dictionary, theme_id: String, auto_equip: bool = true) -> Dictionary:
+	if not ThemeCatalog.is_valid_theme(theme_id):
+		return {"ok": false, "reason": "invalid_theme"}
+	if is_theme_unlocked(prog, theme_id):
+		return {"ok": false, "reason": "already_unlocked"}
+	var cost: int = ThemeCatalog.get_theme_cost(theme_id)
+	var credits: int = int(prog.get("credits", 0))
+	if credits < cost:
+		return {"ok": false, "reason": "insufficient_credits", "cost": cost}
+	prog["credits"] = credits - cost
+	var unlocked: Array[String] = ThemeCatalog.get_free_theme_ids()
+	for item in (prog.get("unlocked_themes", []) as Array):
+		var s: String = String(item)
+		if ThemeCatalog.is_valid_theme(s) and not unlocked.has(s):
+			unlocked.append(s)
+	if not unlocked.has(theme_id):
+		unlocked.append(theme_id)
+	prog["unlocked_themes"] = unlocked
+	if auto_equip:
+		prog["equipped_theme"] = theme_id
+	return {
+		"ok": true,
+		"cost": cost,
+		"theme_id": theme_id,
+		"remaining_credits": int(prog["credits"]),
+	}
+
+
+static func equip_theme(prog: Dictionary, theme_id: String) -> Dictionary:
+	if not is_theme_unlocked(prog, theme_id):
+		return {"ok": false, "reason": "not_unlocked"}
+	prog["equipped_theme"] = theme_id
+	return {"ok": true, "equipped_theme": theme_id}
+
+
+static func purchase_cue(prog: Dictionary, cue_id: String, auto_equip: bool = true) -> Dictionary:
+	if not ThemeCatalog.is_valid_cue(cue_id):
+		return {"ok": false, "reason": "invalid_cue"}
+	if is_cue_unlocked(prog, cue_id):
+		return {"ok": false, "reason": "already_unlocked"}
+	var cost: int = ThemeCatalog.get_cue_cost(cue_id)
+	var credits: int = int(prog.get("credits", 0))
+	if credits < cost:
+		return {"ok": false, "reason": "insufficient_credits", "cost": cost}
+	prog["credits"] = credits - cost
+	var unlocked: Array[String] = ThemeCatalog.get_free_cue_ids()
+	for item in (prog.get("unlocked_cues", []) as Array):
+		var s: String = String(item)
+		if ThemeCatalog.is_valid_cue(s) and not unlocked.has(s):
+			unlocked.append(s)
+	if not unlocked.has(cue_id):
+		unlocked.append(cue_id)
+	prog["unlocked_cues"] = unlocked
+	if auto_equip:
+		prog["equipped_cue"] = cue_id
+	return {
+		"ok": true,
+		"cost": cost,
+		"cue_id": cue_id,
+		"remaining_credits": int(prog["credits"]),
+	}
+
+
+static func equip_cue(prog: Dictionary, cue_id: String) -> Dictionary:
+	if not is_cue_unlocked(prog, cue_id):
+		return {"ok": false, "reason": "not_unlocked"}
+	prog["equipped_cue"] = cue_id
+	return {"ok": true, "equipped_cue": cue_id}
 
 
 static func purchase_skill(prog: Dictionary, skill_id: String, auto_equip: bool = false) -> Dictionary:

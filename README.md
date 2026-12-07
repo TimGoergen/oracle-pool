@@ -26,4 +26,4 @@ Exit code `0` indicates all headless unit tests and the project boot check passe
 - [x] **Milestone 8:** Visual Grounding — Contact Shadows & Procedural Felt *(see [docs/MILESTONE_8_VISUAL_GROUNDING.md](docs/MILESTONE_8_VISUAL_GROUNDING.md))*
 - [ ] **Milestone 9:** Competitive Rules Polish & Daily Challenge *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
 - [ ] **Milestone 10:** Player Stats, Achievements & Deterministic Shot Replay / Rewind *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
-- [ ] **Milestone 11:** Visual Theme, Juice & Table Customization *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
+- [x] **Milestone 11:** Visual Theme, Juice & Table Customization *(see [docs/MILESTONE_11_VISUAL_THEME_AND_JUICE.md](docs/MILESTONE_11_VISUAL_THEME_AND_JUICE.md))*

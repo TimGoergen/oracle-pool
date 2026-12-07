@@ -250,6 +250,7 @@ func _wire_controls() -> void:
 	settings_panel.restart_requested.connect(_on_settings_restart_requested)
 	settings_panel.forfeit_requested.connect(_on_settings_forfeit_requested)
 	settings_panel.volume_changed.connect(_on_settings_volume_changed)
+	settings_panel.ambient_toggled.connect(_on_settings_ambient_toggled)
 	sandbox_panel.fill_charge_requested.connect(_on_sandbox_fill_charge_requested)
 	sandbox_panel.grant_credits_requested.connect(_on_sandbox_grant_credits_requested)
 	if skill_bar != null:
@@ -728,7 +729,8 @@ func _on_settings_button_pressed() -> void:
 		var cur_ai: bool = _table.vs_ai if _table != null else true
 		var cur_vol: float = _table.sound_fx.volume_linear if (_table != null and _table.sound_fx != null) else 1.0
 		var cur_mute: bool = _table.sound_fx.muted if (_table != null and _table.sound_fx != null) else false
-		settings_panel.open_panel(cur_mode, cur_ai, cur_vol, cur_mute)
+		var cur_ambient: bool = _table.sound_fx.ambient_enabled if (_table != null and _table.sound_fx != null) else false
+		settings_panel.open_panel(cur_mode, cur_ai, cur_vol, cur_mute, cur_ambient)
 	settings_button.button_pressed = settings_panel.visible
 
 
@@ -773,11 +775,24 @@ func _on_settings_forfeit_requested() -> void:
 
 
 func _on_settings_volume_changed(vol_linear: float, is_muted: bool) -> void:
+	var amb: bool = false
 	if _table != null and _table.sound_fx != null:
 		_table.sound_fx.set_volume_linear(vol_linear)
-		_table.sound_fx.muted = is_muted
+		_table.sound_fx.set_muted(is_muted)
+		amb = _table.sound_fx.ambient_enabled
 	if DisplayServer.get_name() != "headless":
-		GameStateStore.save_audio_settings(vol_linear, is_muted)
+		GameStateStore.save_audio_settings(vol_linear, is_muted, GameStateStore.SETTINGS_PATH, amb)
+
+
+func _on_settings_ambient_toggled(enabled: bool) -> void:
+	var vol: float = 1.0
+	var mut: bool = false
+	if _table != null and _table.sound_fx != null:
+		_table.sound_fx.set_ambient_enabled(enabled)
+		vol = _table.sound_fx.volume_linear
+		mut = _table.sound_fx.muted
+	if DisplayServer.get_name() != "headless":
+		GameStateStore.save_audio_settings(vol, mut, GameStateStore.SETTINGS_PATH, enabled)
 
 
 func _on_spin_dialog_open_requested() -> void:
