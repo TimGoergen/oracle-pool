@@ -34,18 +34,122 @@ class SkillIconBadge extends Control:
 			SkillCatalog.draw_skill_symbol(self, skill_id, c, r * 0.54, Color(0.54, 0.62, 0.68, 0.65))
 
 
+class TouchScrollContainer extends ScrollContainer:
+	## Touch-friendly ScrollContainer supporting smooth finger drag + momentum scrolling
+	## anywhere inside its rect (including over cards and buttons) without triggering
+	## accidental taps on release.
+	const DRAG_THRESHOLD_PX: float = 14.0
+
+	var _dragging: bool = false
+	var _drag_moved: bool = false
+	var _suppress_next_mouse_release: bool = false
+	var _touch_index: int = -1
+	var _start_y: float = 0.0
+	var _last_y: float = 0.0
+	var _velocity_y: float = 0.0
+	var _scroll_f: float = 0.0
+
+	func _ready() -> void:
+		horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		scroll_deadzone = 16
+		follow_focus = false
+		mouse_filter = Control.MOUSE_FILTER_PASS
+
+	func reset_scroll() -> void:
+		_dragging = false
+		_drag_moved = false
+		_suppress_next_mouse_release = false
+		_touch_index = -1
+		_velocity_y = 0.0
+		_scroll_f = 0.0
+		scroll_vertical = 0
+
+	func _max_scroll_y() -> float:
+		var vbar: VScrollBar = get_v_scroll_bar()
+		if vbar != null and vbar.max_value > vbar.page:
+			return maxf(0.0, vbar.max_value - vbar.page)
+		if get_child_count() > 0:
+			var child_ctrl: Control = get_child(0) as Control
+			if child_ctrl != null:
+				return maxf(0.0, maxf(child_ctrl.size.y, child_ctrl.get_combined_minimum_size().y) - size.y)
+		return 0.0
+
+	func _apply_scroll_delta(delta_y: float) -> void:
+		var max_y: float = _max_scroll_y()
+		_scroll_f = clampf(_scroll_f + delta_y, 0.0, max_y)
+		scroll_vertical = int(roundf(_scroll_f))
+
+	func _input(event: InputEvent) -> void:
+		if not is_visible_in_tree():
+			return
+
+		if event is InputEventMouseButton:
+			var mb: InputEventMouseButton = event as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed and _suppress_next_mouse_release:
+				_suppress_next_mouse_release = false
+				get_viewport().set_input_as_handled()
+				return
+		elif event is InputEventMouseMotion and _drag_moved:
+			get_viewport().set_input_as_handled()
+			return
+
+		if event is InputEventScreenTouch:
+			var st: InputEventScreenTouch = event as InputEventScreenTouch
+			if st.pressed:
+				if not _dragging and get_global_rect().has_point(st.position):
+					_dragging = true
+					_drag_moved = false
+					_suppress_next_mouse_release = false
+					_touch_index = st.index
+					_start_y = st.position.y
+					_last_y = st.position.y
+					_velocity_y = 0.0
+					_scroll_f = float(scroll_vertical)
+			elif _dragging and st.index == _touch_index:
+				var was_moved: bool = _drag_moved
+				_dragging = false
+				_drag_moved = false
+				_touch_index = -1
+				if was_moved:
+					_suppress_next_mouse_release = true
+					get_viewport().set_input_as_handled()
+		elif event is InputEventScreenDrag and _dragging:
+			var sd: InputEventScreenDrag = event as InputEventScreenDrag
+			if sd.index != _touch_index:
+				return
+			if not _drag_moved and absf(sd.position.y - _start_y) >= DRAG_THRESHOLD_PX:
+				_drag_moved = true
+				get_viewport().gui_release_focus()
+			var dy: float = sd.position.y - _last_y
+			_last_y = sd.position.y
+			if _drag_moved:
+				_apply_scroll_delta(-dy)
+				_velocity_y = lerpf(_velocity_y, -dy * 60.0, 0.45)
+				get_viewport().set_input_as_handled()
+
+	func _process(delta: float) -> void:
+		if _dragging or absf(_velocity_y) < 12.0 or not is_visible_in_tree():
+			if not _dragging and absf(_velocity_y) < 12.0:
+				_velocity_y = 0.0
+			return
+		_scroll_f = float(scroll_vertical)
+		_apply_scroll_delta(_velocity_y * delta)
+		_velocity_y *= pow(0.88, delta * 60.0)
+
+
 class ThemeSwatchBadge extends Control:
 	var theme_id: String = ThemeCatalog.DEFAULT_THEME_ID
 	var equipped: bool = false
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(96.0, 72.0)
+		custom_minimum_size = Vector2(168.0, 124.0)
 
 	func _draw() -> void:
 		ThemeCatalog.draw_theme_swatch(self, theme_id, Rect2(Vector2.ZERO, size))
 		var border_col: Color = ThemeCatalog.get_theme(theme_id)["accent"] if equipped else Color(0.30, 0.44, 0.52, 0.72)
-		draw_rect(Rect2(Vector2.ZERO, size), border_col, false, 3.0 if equipped else 1.8)
+		draw_rect(Rect2(Vector2.ZERO, size), border_col, false, 3.5 if equipped else 2.0)
 
 
 class CuePreviewBadge extends Control:
@@ -53,12 +157,12 @@ class CuePreviewBadge extends Control:
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(210.0, 34.0)
+		custom_minimum_size = Vector2(360.0, 68.0)
 
 	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.07, 0.10, 0.92), true)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.07, 0.10, 0.94), true)
 		ThemeCatalog.draw_cue_preview(self, cue_id, Rect2(Vector2.ZERO, size))
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.24, 0.36, 0.44, 0.55), false, 1.2)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.26, 0.40, 0.48, 0.65), false, 1.6)
 
 
 var _progression: Dictionary = ProgressionManager.default_progression()
@@ -71,6 +175,8 @@ var _skills_tab_btn: Button
 var _style_tab_btn: Button
 var _skills_container: VBoxContainer
 var _style_container: VBoxContainer
+var _skills_scroll: TouchScrollContainer
+var _style_scroll: TouchScrollContainer
 var _lock_notice_label: Label
 var _slot_buttons: Array[Button] = []
 var _skill_rows: Dictionary = {} # skill_id -> Dictionary of controls
@@ -89,6 +195,10 @@ func open_panel(progression: Dictionary, allow_loadout_edit: bool = true) -> voi
 	_allow_loadout_edit = allow_loadout_edit
 	_active_tab = "skills"
 	_pending_confirm_key = ""
+	if _skills_scroll != null:
+		_skills_scroll.reset_scroll()
+	if _style_scroll != null:
+		_style_scroll.reset_scroll()
 	_refresh_ui()
 	visible = true
 
@@ -96,11 +206,23 @@ func open_panel(progression: Dictionary, allow_loadout_edit: bool = true) -> voi
 func set_active_tab(tab_name: String) -> void:
 	_active_tab = "style" if tab_name == "style" else "skills"
 	_pending_confirm_key = ""
+	if _skills_scroll != null:
+		_skills_scroll.reset_scroll()
+	if _style_scroll != null:
+		_style_scroll.reset_scroll()
 	_refresh_ui()
 
 
 func get_active_tab() -> String:
 	return _active_tab
+
+
+func get_style_scroll() -> ScrollContainer:
+	return _style_scroll
+
+
+func get_skills_scroll() -> ScrollContainer:
+	return _skills_scroll
 
 
 func close_panel() -> void:
@@ -127,53 +249,53 @@ func _build_ui() -> void:
 	add_theme_stylebox_override("panel", panel_style)
 
 	var root_vbox := VBoxContainer.new()
-	root_vbox.add_theme_constant_override("separation", 10)
+	root_vbox.add_theme_constant_override("separation", 14)
 	add_child(root_vbox)
 
 	# 1. Header Row: Title | Credits Balance | CLOSE
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 12)
+	header.add_theme_constant_override("separation", 14)
 	var title := Label.new()
 	title.text = "SHOP"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 46)
+	title.add_theme_font_size_override("font_size", 52)
 	title.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
 	header.add_child(title)
 
 	_balance_label = Label.new()
 	_balance_label.text = "✦ 0 CR"
 	_balance_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_balance_label.add_theme_font_size_override("font_size", 40)
+	_balance_label.add_theme_font_size_override("font_size", 44)
 	_balance_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.34))
 	header.add_child(_balance_label)
 
 	var close_btn := Button.new()
 	close_btn.text = "CLOSE"
-	close_btn.custom_minimum_size = Vector2(156, 66)
+	close_btn.custom_minimum_size = Vector2(180, 74)
 	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.add_theme_font_size_override("font_size", 34)
+	close_btn.add_theme_font_size_override("font_size", 36)
 	close_btn.pressed.connect(close_panel)
 	header.add_child(close_btn)
 	root_vbox.add_child(header)
 
 	# 1b. Top Segmented Tabs: SKILLS | STYLE
 	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 12)
+	tab_row.add_theme_constant_override("separation", 14)
 	_skills_tab_btn = Button.new()
 	_skills_tab_btn.text = "SKILLS & LOADOUT"
 	_skills_tab_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_skills_tab_btn.custom_minimum_size = Vector2(0, 62)
+	_skills_tab_btn.custom_minimum_size = Vector2(0, 76)
 	_skills_tab_btn.focus_mode = Control.FOCUS_NONE
-	_skills_tab_btn.add_theme_font_size_override("font_size", 30)
+	_skills_tab_btn.add_theme_font_size_override("font_size", 33)
 	_skills_tab_btn.pressed.connect(func() -> void: set_active_tab("skills"))
 	tab_row.add_child(_skills_tab_btn)
 
 	_style_tab_btn = Button.new()
 	_style_tab_btn.text = "STYLE (TABLES & CUES)"
 	_style_tab_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_tab_btn.custom_minimum_size = Vector2(0, 62)
+	_style_tab_btn.custom_minimum_size = Vector2(0, 76)
 	_style_tab_btn.focus_mode = Control.FOCUS_NONE
-	_style_tab_btn.add_theme_font_size_override("font_size", 30)
+	_style_tab_btn.add_theme_font_size_override("font_size", 33)
 	_style_tab_btn.pressed.connect(func() -> void: set_active_tab("style"))
 	tab_row.add_child(_style_tab_btn)
 	root_vbox.add_child(tab_row)
@@ -181,12 +303,12 @@ func _build_ui() -> void:
 	# 2. SKILLS TAB CONTAINER
 	_skills_container = VBoxContainer.new()
 	_skills_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_skills_container.add_theme_constant_override("separation", 10)
+	_skills_container.add_theme_constant_override("separation", 12)
 	root_vbox.add_child(_skills_container)
 
 	var slot_heading := Label.new()
 	slot_heading.text = "EQUIPPED LOADOUT (UP TO 3 SKILLS)"
-	slot_heading.add_theme_font_size_override("font_size", 28)
+	slot_heading.add_theme_font_size_override("font_size", 30)
 	slot_heading.add_theme_color_override("font_color", Color(0.72, 0.84, 0.88))
 	_skills_container.add_child(slot_heading)
 
@@ -196,9 +318,9 @@ func _build_ui() -> void:
 	for i in range(SkillCatalog.MAX_SLOTS):
 		var sbtn := Button.new()
 		sbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sbtn.custom_minimum_size = Vector2(0, 86)
+		sbtn.custom_minimum_size = Vector2(0, 96)
 		sbtn.focus_mode = Control.FOCUS_NONE
-		sbtn.add_theme_font_size_override("font_size", 26)
+		sbtn.add_theme_font_size_override("font_size", 29)
 		var slot_idx: int = i
 		sbtn.pressed.connect(func() -> void: _on_slot_pressed(slot_idx))
 		slot_row.add_child(sbtn)
@@ -208,7 +330,7 @@ func _build_ui() -> void:
 	_lock_notice_label = Label.new()
 	_lock_notice_label.text = "Active rack in progress — loadout swaps apply between racks."
 	_lock_notice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lock_notice_label.add_theme_font_size_override("font_size", 26)
+	_lock_notice_label.add_theme_font_size_override("font_size", 28)
 	_lock_notice_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.34))
 	_lock_notice_label.visible = false
 	_skills_container.add_child(_lock_notice_label)
@@ -216,15 +338,16 @@ func _build_ui() -> void:
 	var sep := HSeparator.new()
 	_skills_container.add_child(sep)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_skills_container.add_child(scroll)
+	_skills_scroll = TouchScrollContainer.new()
+	_skills_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_skills_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_skills_container.add_child(_skills_scroll)
 
 	var catalog_vbox := VBoxContainer.new()
 	catalog_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	catalog_vbox.add_theme_constant_override("separation", 9)
-	scroll.add_child(catalog_vbox)
+	catalog_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
+	catalog_vbox.add_theme_constant_override("separation", 12)
+	_skills_scroll.add_child(catalog_vbox)
 
 	_skill_rows.clear()
 	for sid in SkillCatalog.SKILL_IDS:
@@ -234,30 +357,32 @@ func _build_ui() -> void:
 	# 3. STYLE TAB CONTAINER (Tables & Cues — live mid-rack equip)
 	_style_container = VBoxContainer.new()
 	_style_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_style_container.add_theme_constant_override("separation", 10)
+	_style_container.add_theme_constant_override("separation", 12)
 	_style_container.visible = false
 	root_vbox.add_child(_style_container)
 
 	var style_hint := Label.new()
-	style_hint.text = "Table themes & cue styles equip live anytime."
+	style_hint.text = "Table themes & cue styles equip live anytime. Swipe to browse."
 	style_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	style_hint.add_theme_font_size_override("font_size", 24)
+	style_hint.add_theme_font_size_override("font_size", 28)
 	style_hint.add_theme_color_override("font_color", Color(0.68, 0.88, 0.90))
 	_style_container.add_child(style_hint)
 
-	var style_scroll := ScrollContainer.new()
-	style_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	style_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_style_container.add_child(style_scroll)
+	_style_scroll = TouchScrollContainer.new()
+	_style_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_style_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_container.add_child(_style_scroll)
 
 	var style_vbox := VBoxContainer.new()
 	style_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	style_vbox.add_theme_constant_override("separation", 10)
-	style_scroll.add_child(style_vbox)
+	style_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
+	style_vbox.add_theme_constant_override("separation", 14)
+	_style_scroll.add_child(style_vbox)
 
 	var themes_hdr := Label.new()
 	themes_hdr.text = "TABLE THEMES"
-	themes_hdr.add_theme_font_size_override("font_size", 28)
+	themes_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	themes_hdr.add_theme_font_size_override("font_size", 36)
 	themes_hdr.add_theme_color_override("font_color", Color(0.31, 0.94, 0.78))
 	style_vbox.add_child(themes_hdr)
 
@@ -267,7 +392,8 @@ func _build_ui() -> void:
 
 	var cues_hdr := Label.new()
 	cues_hdr.text = "CUE STICKS"
-	cues_hdr.add_theme_font_size_override("font_size", 28)
+	cues_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cues_hdr.add_theme_font_size_override("font_size", 36)
 	cues_hdr.add_theme_color_override("font_color", Color(1.0, 0.86, 0.34))
 	style_vbox.add_child(cues_hdr)
 
@@ -275,68 +401,83 @@ func _build_ui() -> void:
 	for cid in ThemeCatalog.CUE_IDS:
 		style_vbox.add_child(_build_cue_card(cid))
 
+	# Small bottom spacer so the last Cue card scrolls comfortably clear of the bottom frame
+	var bottom_pad := Control.new()
+	bottom_pad.custom_minimum_size = Vector2(0, 16)
+	bottom_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	style_vbox.add_child(bottom_pad)
+
 
 func _build_skill_card(skill_id: String) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
 	var card_style := StyleBoxFlat.new()
 	card_style.bg_color = Color(0.08, 0.12, 0.16, 0.94)
 	card_style.border_color = Color(0.24, 0.38, 0.44, 0.75)
 	card_style.set_border_width_all(2)
-	card_style.set_corner_radius_all(12)
-	card_style.set_content_margin_all(10)
+	card_style.set_corner_radius_all(14)
+	card_style.set_content_margin_all(14)
 	card.add_theme_stylebox_override("panel", card_style)
 
 	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 12)
+	hbox.mouse_filter = Control.MOUSE_FILTER_PASS
+	hbox.add_theme_constant_override("separation", 14)
 	card.add_child(hbox)
 
 	var badge := SkillIconBadge.new()
 	badge.skill_id = skill_id
 	badge.accent = SkillCatalog.get_accent_color(skill_id)
-	badge.custom_minimum_size = Vector2(68.0, 68.0)
+	badge.custom_minimum_size = Vector2(84.0, 84.0)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hbox.add_child(badge)
 
 	var info_vbox := VBoxContainer.new()
 	info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_vbox.add_theme_constant_override("separation", 2)
+	info_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_vbox.add_theme_constant_override("separation", 4)
 	hbox.add_child(info_vbox)
 
 	var name_lbl := Label.new()
-	name_lbl.add_theme_font_size_override("font_size", 30)
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_lbl.add_theme_font_size_override("font_size", 35)
 	name_lbl.add_theme_color_override("font_color", Color(0.94, 0.98, 0.98))
 	info_vbox.add_child(name_lbl)
 
 	var desc_lbl := Label.new()
+	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_lbl.add_theme_font_size_override("font_size", 22)
+	desc_lbl.add_theme_font_size_override("font_size", 26)
 	desc_lbl.add_theme_color_override("font_color", Color(0.76, 0.88, 0.90))
 	info_vbox.add_child(desc_lbl)
 
 	var next_lbl := Label.new()
+	next_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	next_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	next_lbl.add_theme_font_size_override("font_size", 20)
+	next_lbl.add_theme_font_size_override("font_size", 24)
 	next_lbl.add_theme_color_override("font_color", Color(0.56, 0.74, 0.78))
 	info_vbox.add_child(next_lbl)
 
 	var action_vbox := VBoxContainer.new()
-	action_vbox.custom_minimum_size = Vector2(236, 0)
+	action_vbox.custom_minimum_size = Vector2(256, 0)
 	action_vbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	action_vbox.add_theme_constant_override("separation", 6)
+	action_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
+	action_vbox.add_theme_constant_override("separation", 8)
 	hbox.add_child(action_vbox)
 
 	var buy_btn := Button.new()
-	buy_btn.custom_minimum_size = Vector2(236, 56)
+	buy_btn.custom_minimum_size = Vector2(256, 64)
 	buy_btn.focus_mode = Control.FOCUS_NONE
-	buy_btn.add_theme_font_size_override("font_size", 25)
+	buy_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	buy_btn.add_theme_font_size_override("font_size", 28)
 	buy_btn.pressed.connect(func() -> void: _on_buy_skill_pressed(skill_id))
 	action_vbox.add_child(buy_btn)
 
 	var equip_btn := Button.new()
-	equip_btn.custom_minimum_size = Vector2(236, 48)
+	equip_btn.custom_minimum_size = Vector2(256, 56)
 	equip_btn.focus_mode = Control.FOCUS_NONE
-	equip_btn.add_theme_font_size_override("font_size", 24)
+	equip_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	equip_btn.add_theme_font_size_override("font_size", 26)
 	equip_btn.pressed.connect(func() -> void: _on_equip_skill_pressed(skill_id))
 	action_vbox.add_child(equip_btn)
 
@@ -356,16 +497,18 @@ func _build_theme_card(theme_id: String) -> PanelContainer:
 	var th: Dictionary = ThemeCatalog.get_theme(theme_id)
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
 	var card_style := StyleBoxFlat.new()
 	card_style.bg_color = Color(0.08, 0.12, 0.16, 0.94)
 	card_style.border_color = Color(0.24, 0.38, 0.44, 0.75)
 	card_style.set_border_width_all(2)
-	card_style.set_corner_radius_all(12)
-	card_style.set_content_margin_all(10)
+	card_style.set_corner_radius_all(14)
+	card_style.set_content_margin_all(16)
 	card.add_theme_stylebox_override("panel", card_style)
 
 	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 12)
+	hbox.mouse_filter = Control.MOUSE_FILTER_PASS
+	hbox.add_theme_constant_override("separation", 18)
 	card.add_child(hbox)
 
 	var swatch := ThemeSwatchBadge.new()
@@ -375,31 +518,37 @@ func _build_theme_card(theme_id: String) -> PanelContainer:
 
 	var info_vbox := VBoxContainer.new()
 	info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_vbox.add_theme_constant_override("separation", 3)
+	info_vbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_vbox.add_theme_constant_override("separation", 6)
 	hbox.add_child(info_vbox)
 
 	var name_lbl := Label.new()
 	name_lbl.text = String(th["name"])
-	name_lbl.add_theme_font_size_override("font_size", 30)
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_lbl.add_theme_font_size_override("font_size", 38)
 	name_lbl.add_theme_color_override("font_color", Color(0.95, 0.99, 0.99))
 	info_vbox.add_child(name_lbl)
 
 	var desc_lbl := Label.new()
 	desc_lbl.text = String(th["description"])
+	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_lbl.add_theme_font_size_override("font_size", 22)
+	desc_lbl.add_theme_font_size_override("font_size", 28)
 	desc_lbl.add_theme_color_override("font_color", Color(0.76, 0.88, 0.90))
 	info_vbox.add_child(desc_lbl)
 
 	var action_btn := Button.new()
-	action_btn.custom_minimum_size = Vector2(236, 62)
+	action_btn.custom_minimum_size = Vector2(256, 78)
 	action_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	action_btn.focus_mode = Control.FOCUS_NONE
-	action_btn.add_theme_font_size_override("font_size", 25)
+	action_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	action_btn.add_theme_font_size_override("font_size", 30)
 	action_btn.pressed.connect(func() -> void: _on_theme_action_pressed(theme_id))
 	hbox.add_child(action_btn)
 
 	_theme_rows[theme_id] = {
+		"card": card,
 		"swatch": swatch,
 		"action_btn": action_btn,
 	}
@@ -410,50 +559,58 @@ func _build_cue_card(cue_id: String) -> PanelContainer:
 	var st: Dictionary = ThemeCatalog.get_cue(cue_id)
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
 	var card_style := StyleBoxFlat.new()
 	card_style.bg_color = Color(0.08, 0.12, 0.16, 0.94)
 	card_style.border_color = Color(0.24, 0.38, 0.44, 0.75)
 	card_style.set_border_width_all(2)
-	card_style.set_corner_radius_all(12)
-	card_style.set_content_margin_all(10)
+	card_style.set_corner_radius_all(14)
+	card_style.set_content_margin_all(16)
 	card.add_theme_stylebox_override("panel", card_style)
 
-	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 12)
-	card.add_child(hbox)
+	var outer_vbox := VBoxContainer.new()
+	outer_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
+	outer_vbox.add_theme_constant_override("separation", 10)
+	card.add_child(outer_vbox)
 
-	var info_vbox := VBoxContainer.new()
-	info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_vbox.add_theme_constant_override("separation", 5)
-	hbox.add_child(info_vbox)
+	var top_row := HBoxContainer.new()
+	top_row.mouse_filter = Control.MOUSE_FILTER_PASS
+	top_row.add_theme_constant_override("separation", 14)
+	outer_vbox.add_child(top_row)
 
 	var name_lbl := Label.new()
 	name_lbl.text = String(st["name"])
-	name_lbl.add_theme_font_size_override("font_size", 29)
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_lbl.add_theme_font_size_override("font_size", 38)
 	name_lbl.add_theme_color_override("font_color", Color(0.95, 0.99, 0.99))
-	info_vbox.add_child(name_lbl)
+	top_row.add_child(name_lbl)
+
+	var action_btn := Button.new()
+	action_btn.custom_minimum_size = Vector2(256, 74)
+	action_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	action_btn.focus_mode = Control.FOCUS_NONE
+	action_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	action_btn.add_theme_font_size_override("font_size", 30)
+	action_btn.pressed.connect(func() -> void: _on_cue_action_pressed(cue_id))
+	top_row.add_child(action_btn)
 
 	var preview := CuePreviewBadge.new()
 	preview.cue_id = cue_id
 	preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_vbox.add_child(preview)
+	outer_vbox.add_child(preview)
 
 	var desc_lbl := Label.new()
 	desc_lbl.text = String(st["description"])
+	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_lbl.add_theme_font_size_override("font_size", 21)
+	desc_lbl.add_theme_font_size_override("font_size", 28)
 	desc_lbl.add_theme_color_override("font_color", Color(0.74, 0.86, 0.88))
-	info_vbox.add_child(desc_lbl)
-
-	var action_btn := Button.new()
-	action_btn.custom_minimum_size = Vector2(236, 62)
-	action_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	action_btn.focus_mode = Control.FOCUS_NONE
-	action_btn.add_theme_font_size_override("font_size", 25)
-	action_btn.pressed.connect(func() -> void: _on_cue_action_pressed(cue_id))
-	hbox.add_child(action_btn)
+	outer_vbox.add_child(desc_lbl)
 
 	_cue_rows[cue_id] = {
+		"card": card,
 		"preview": preview,
 		"action_btn": action_btn,
 	}

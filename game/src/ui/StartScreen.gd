@@ -119,27 +119,35 @@ func apply_safe_area_insets(viewport_size: Vector2, safe_rect: Rect2i = Rect2i()
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0 or bottom_margin == null:
 		return
 
+	var top_px: float = 0.0
 	var bottom_px: float = 0.0
 	if safe_rect.size.x > 0 and safe_rect.size.y > 0:
+		top_px = maxf(0.0, float(safe_rect.position.y))
 		bottom_px = maxf(0.0, viewport_size.y - float(safe_rect.position.y + safe_rect.size.y))
 	else:
 		var aspect: float = viewport_size.y / viewport_size.x
 		if aspect >= 2.15:
+			top_px = 132.0
 			bottom_px = DEFAULT_BOTTOM_SAFE_INSET_PX
 		elif aspect >= 1.95:
+			top_px = 86.0
 			bottom_px = DEFAULT_BOTTOM_SAFE_INSET_PX * 0.65
 		else:
+			top_px = 16.0
 			bottom_px = 32.0
 
 	bottom_margin.add_theme_constant_override("margin_bottom", int(roundf(bottom_px)) + 28)
 
 	if skill_shop_panel != null:
-		var shop_w: float = minf(980.0, viewport_size.x - 48.0)
-		var shop_h: float = minf(1220.0, viewport_size.y - bottom_px - 140.0)
+		var top_y: float = maxf(top_px + 18.0, 24.0)
+		var bottom_y: float = viewport_size.y - maxf(bottom_px + 18.0, 24.0)
+		var shop_w: float = minf(1052.0, viewport_size.x - 28.0)
+		var shop_h: float = maxf(760.0, bottom_y - top_y)
+		var center_y_offset: float = (top_y + bottom_y) * 0.5 - viewport_size.y * 0.5
 		skill_shop_panel.offset_left = -shop_w * 0.5
 		skill_shop_panel.offset_right = shop_w * 0.5
-		skill_shop_panel.offset_top = -shop_h * 0.5
-		skill_shop_panel.offset_bottom = shop_h * 0.5
+		skill_shop_panel.offset_top = center_y_offset - shop_h * 0.5
+		skill_shop_panel.offset_bottom = center_y_offset + shop_h * 0.5
 
 
 func _on_viewport_size_changed() -> void:
