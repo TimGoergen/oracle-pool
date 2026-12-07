@@ -18,6 +18,7 @@ var pull_ratio: float = 0.0
 var spin_offset: Vector2 = Vector2.ZERO
 var is_aiming_visible: bool = true
 var cue_style_id: String = ThemeCatalog.DEFAULT_CUE_ID
+var cue_color_id: String = ""
 
 var _is_thrusting: bool = false
 var _is_sliding_off: bool = false
@@ -49,13 +50,14 @@ func set_pull_ratio(ratio: float) -> void:
 		queue_redraw()
 
 
-func apply_cue_style(style_id: String) -> void:
+func apply_cue_style(style_id: String, color_id: String = "") -> void:
 	cue_style_id = style_id if ThemeCatalog.is_valid_cue(style_id) else ThemeCatalog.DEFAULT_CUE_ID
+	cue_color_id = color_id
 	queue_redraw()
 
 
 func get_chalk_color() -> Color:
-	return ThemeCatalog.get_cue(cue_style_id)["tip"]
+	return ThemeCatalog.get_resolved_cue(cue_style_id, cue_color_id)["tip"]
 
 
 func play_strike_thrust(from_pull_ratio: float) -> void:
@@ -124,7 +126,7 @@ func _draw() -> void:
 		Color(0.0, 0.0, 0.0, 0.25)
 	)
 
-	var st: Dictionary = ThemeCatalog.get_cue(cue_style_id)
+	var st: Dictionary = ThemeCatalog.get_resolved_cue(cue_style_id, cue_color_id)
 
 	# 1. Chalked leather tip (0 .. 5px)
 	_draw_tapered_segment(
@@ -164,15 +166,30 @@ func _draw() -> void:
 		perp,
 		st["wrap"]
 	)
-	# 4b. Optional decorative energy / gold inlay bands on themed cues
+	# 4b. Optional decorative energy / metallic inlay bands on themed cues
 	var band_col: Color = st["band"]
+	var pattern: String = String(st.get("pattern", "dual_band"))
 	if band_col.a > 0.01:
-		for band_d in [538.0, 772.0]:
+		var band_ds: Array[float] = [538.0, 772.0]
+		if pattern == "tri_band" or pattern == "viper":
+			band_ds = [528.0, 668.0, 804.0]
+		for band_d in band_ds:
 			var b0: float = float(band_d)
-			var b1: float = b0 + 11.0
+			var b1: float = b0 + 12.0
 			var br0: float = lerpf(tip_r, butt_r, b0 / STICK_LENGTH_PX)
 			var br1: float = lerpf(tip_r, butt_r, b1 / STICK_LENGTH_PX)
 			_draw_tapered_segment(tip_pos + back * b0, tip_pos + back * b1, br0, br1, perp, band_col)
+		if pattern == "tri_band":
+			var c0: float = 472.0
+			var c1: float = 492.0
+			_draw_tapered_segment(
+				tip_pos + back * c0,
+				tip_pos + back * c1,
+				lerpf(tip_r, butt_r, c0 / STICK_LENGTH_PX),
+				lerpf(tip_r, butt_r, c1 / STICK_LENGTH_PX),
+				perp,
+				st["ring"]
+			)
 	# 5. Decorative ring & butt cap (876 .. 920px)
 	_draw_tapered_segment(
 		tip_pos + back * 876.0,

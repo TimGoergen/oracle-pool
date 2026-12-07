@@ -34,8 +34,14 @@ static func default_progression() -> Dictionary:
 		"equipped_skills": [],
 		"unlocked_themes": ThemeCatalog.get_free_theme_ids(),
 		"unlocked_cues": ThemeCatalog.get_free_cue_ids(),
+		"unlocked_fx": ThemeCatalog.get_free_fx_ids(),
+		"unlocked_ball_skins": ThemeCatalog.get_free_ball_skin_ids(),
 		"equipped_theme": ThemeCatalog.DEFAULT_THEME_ID,
 		"equipped_cue": ThemeCatalog.DEFAULT_CUE_ID,
+		"equipped_fx": ThemeCatalog.DEFAULT_FX_ID,
+		"equipped_ball_skin": ThemeCatalog.DEFAULT_BALL_SKIN_ID,
+		"unlocked_colors": {},
+		"equipped_colors": {},
 	}
 
 
@@ -61,7 +67,7 @@ static func sanitize_progression(raw: Dictionary) -> Dictionary:
 			if clean_ranks.has(sid) and not clean_equipped.has(sid) and clean_equipped.size() < unlocked_slots:
 				clean_equipped.append(sid)
 
-	# Cosmetics: always guarantee free starter themes & cues exist (backwards-compatible save upgrade)
+	# Cosmetics: always guarantee free starter items exist (backwards-compatible save upgrade)
 	var clean_themes: Array[String] = ThemeCatalog.get_free_theme_ids()
 	var raw_themes: Variant = raw.get("unlocked_themes", [])
 	if typeof(raw_themes) == TYPE_ARRAY:
@@ -78,6 +84,22 @@ static func sanitize_progression(raw: Dictionary) -> Dictionary:
 			if ThemeCatalog.is_valid_cue(cid) and not clean_cues.has(cid):
 				clean_cues.append(cid)
 
+	var clean_fx: Array[String] = ThemeCatalog.get_free_fx_ids()
+	var raw_fx: Variant = raw.get("unlocked_fx", [])
+	if typeof(raw_fx) == TYPE_ARRAY:
+		for item in (raw_fx as Array):
+			var fid: String = String(item)
+			if ThemeCatalog.is_valid_fx(fid) and not clean_fx.has(fid):
+				clean_fx.append(fid)
+
+	var clean_ball_skins: Array[String] = ThemeCatalog.get_free_ball_skin_ids()
+	var raw_skins: Variant = raw.get("unlocked_ball_skins", [])
+	if typeof(raw_skins) == TYPE_ARRAY:
+		for item in (raw_skins as Array):
+			var bid: String = String(item)
+			if ThemeCatalog.is_valid_ball_skin(bid) and not clean_ball_skins.has(bid):
+				clean_ball_skins.append(bid)
+
 	var eq_theme: String = String(raw.get("equipped_theme", ThemeCatalog.DEFAULT_THEME_ID))
 	if not clean_themes.has(eq_theme):
 		eq_theme = ThemeCatalog.DEFAULT_THEME_ID
@@ -85,6 +107,59 @@ static func sanitize_progression(raw: Dictionary) -> Dictionary:
 	var eq_cue: String = String(raw.get("equipped_cue", ThemeCatalog.DEFAULT_CUE_ID))
 	if not clean_cues.has(eq_cue):
 		eq_cue = ThemeCatalog.DEFAULT_CUE_ID
+
+	var eq_fx: String = String(raw.get("equipped_fx", ThemeCatalog.DEFAULT_FX_ID))
+	if not clean_fx.has(eq_fx):
+		eq_fx = ThemeCatalog.DEFAULT_FX_ID
+
+	var eq_ball_skin: String = String(raw.get("equipped_ball_skin", ThemeCatalog.DEFAULT_BALL_SKIN_ID))
+	if not clean_ball_skins.has(eq_ball_skin):
+		eq_ball_skin = ThemeCatalog.DEFAULT_BALL_SKIN_ID
+
+	# Per-item color unlocks & equipped color selections
+	var clean_unlocked_colors: Dictionary = {}
+	var raw_uc: Variant = raw.get("unlocked_colors", {})
+	if typeof(raw_uc) == TYPE_DICTIONARY:
+		for composite_k in (raw_uc as Dictionary).keys():
+			var key_str: String = String(composite_k)
+			var parts: PackedStringArray = key_str.split(":", false, 1)
+			if parts.size() != 2:
+				continue
+			var cat: String = parts[0]
+			var item_id: String = parts[1]
+			if not _is_item_in_clean_lists(cat, item_id, clean_themes, clean_cues, clean_fx, clean_ball_skins):
+				continue
+			var def_c: String = ThemeCatalog.get_default_color_id(cat, item_id)
+			var arr_v: Variant = (raw_uc as Dictionary)[composite_k]
+			if typeof(arr_v) != TYPE_ARRAY:
+				continue
+			var clean_list: Array[String] = []
+			if def_c != "":
+				clean_list.append(def_c)
+			for c_item in (arr_v as Array):
+				var cid: String = String(c_item)
+				if ThemeCatalog.is_valid_color(cat, item_id, cid) and not clean_list.has(cid):
+					clean_list.append(cid)
+			if not clean_list.is_empty():
+				clean_unlocked_colors[key_str] = clean_list
+
+	var clean_equipped_colors: Dictionary = {}
+	var raw_ec: Variant = raw.get("equipped_colors", {})
+	if typeof(raw_ec) == TYPE_DICTIONARY:
+		for composite_k in (raw_ec as Dictionary).keys():
+			var key_str: String = String(composite_k)
+			var parts: PackedStringArray = key_str.split(":", false, 1)
+			if parts.size() != 2:
+				continue
+			var cat: String = parts[0]
+			var item_id: String = parts[1]
+			if not _is_item_in_clean_lists(cat, item_id, clean_themes, clean_cues, clean_fx, clean_ball_skins):
+				continue
+			var cid: String = String((raw_ec as Dictionary)[composite_k])
+			var def_c: String = ThemeCatalog.get_default_color_id(cat, item_id)
+			var owned_list: Array = clean_unlocked_colors.get(key_str, []) as Array
+			if cid != "" and (cid == def_c or owned_list.has(cid)) and ThemeCatalog.is_valid_color(cat, item_id, cid):
+				clean_equipped_colors[key_str] = cid
 
 	return {
 		"version": 1,
@@ -94,9 +169,36 @@ static func sanitize_progression(raw: Dictionary) -> Dictionary:
 		"equipped_skills": clean_equipped,
 		"unlocked_themes": clean_themes,
 		"unlocked_cues": clean_cues,
+		"unlocked_fx": clean_fx,
+		"unlocked_ball_skins": clean_ball_skins,
 		"equipped_theme": eq_theme,
 		"equipped_cue": eq_cue,
+		"equipped_fx": eq_fx,
+		"equipped_ball_skin": eq_ball_skin,
+		"unlocked_colors": clean_unlocked_colors,
+		"equipped_colors": clean_equipped_colors,
 	}
+
+
+static func _is_item_in_clean_lists(
+	category: String,
+	item_id: String,
+	themes: Array[String],
+	cues: Array[String],
+	fx_list: Array[String],
+	skins: Array[String]
+) -> bool:
+	match category:
+		ThemeCatalog.CAT_THEME:
+			return themes.has(item_id)
+		ThemeCatalog.CAT_CUE:
+			return cues.has(item_id)
+		ThemeCatalog.CAT_FX:
+			return fx_list.has(item_id)
+		ThemeCatalog.CAT_BALL:
+			return skins.has(item_id)
+		_:
+			return false
 
 
 static func get_unlocked_skill_count(prog: Dictionary) -> int:
@@ -146,11 +248,38 @@ static func has_affordable_purchase(prog: Dictionary) -> bool:
 			var tc: int = ThemeCatalog.get_theme_cost(tid)
 			if tc > 0 and credits >= tc:
 				return true
+		elif _has_affordable_color(prog, ThemeCatalog.CAT_THEME, tid, credits):
+			return true
 	for cid in ThemeCatalog.CUE_IDS:
 		if not is_cue_unlocked(prog, cid):
 			var cc: int = ThemeCatalog.get_cue_cost(cid)
 			if cc > 0 and credits >= cc:
 				return true
+		elif _has_affordable_color(prog, ThemeCatalog.CAT_CUE, cid, credits):
+			return true
+	for fid in ThemeCatalog.FX_IDS:
+		if not is_fx_unlocked(prog, fid):
+			var fc: int = ThemeCatalog.get_fx_cost(fid)
+			if fc > 0 and credits >= fc:
+				return true
+		elif _has_affordable_color(prog, ThemeCatalog.CAT_FX, fid, credits):
+			return true
+	for bid in ThemeCatalog.BALL_SKIN_IDS:
+		if not is_ball_skin_unlocked(prog, bid):
+			var bc: int = ThemeCatalog.get_ball_skin_cost(bid)
+			if bc > 0 and credits >= bc:
+				return true
+		elif _has_affordable_color(prog, ThemeCatalog.CAT_BALL, bid, credits):
+			return true
+	return false
+
+
+static func _has_affordable_color(prog: Dictionary, category: String, item_id: String, credits: int) -> bool:
+	for c_entry in ThemeCatalog.get_item_colors(category, item_id):
+		var cid: String = String(c_entry["id"])
+		var c_cost: int = int(c_entry["cost"])
+		if c_cost > 0 and credits >= c_cost and not is_cosmetic_color_unlocked(prog, category, item_id, cid):
+			return true
 	return false
 
 
@@ -250,6 +379,213 @@ static func equip_cue(prog: Dictionary, cue_id: String) -> Dictionary:
 		return {"ok": false, "reason": "not_unlocked"}
 	prog["equipped_cue"] = cue_id
 	return {"ok": true, "equipped_cue": cue_id}
+
+
+static func is_fx_unlocked(prog: Dictionary, fx_id: String) -> bool:
+	if not ThemeCatalog.is_valid_fx(fx_id):
+		return false
+	if ThemeCatalog.get_fx_cost(fx_id) <= 0:
+		return true
+	var arr: Array = prog.get("unlocked_fx", []) as Array
+	return arr.has(fx_id)
+
+
+static func get_equipped_fx(prog: Dictionary) -> String:
+	var fid: String = String(prog.get("equipped_fx", ThemeCatalog.DEFAULT_FX_ID))
+	return fid if is_fx_unlocked(prog, fid) else ThemeCatalog.DEFAULT_FX_ID
+
+
+static func purchase_fx(prog: Dictionary, fx_id: String, auto_equip: bool = true) -> Dictionary:
+	if not ThemeCatalog.is_valid_fx(fx_id):
+		return {"ok": false, "reason": "invalid_fx"}
+	if is_fx_unlocked(prog, fx_id):
+		return {"ok": false, "reason": "already_unlocked"}
+	var cost: int = ThemeCatalog.get_fx_cost(fx_id)
+	var credits: int = int(prog.get("credits", 0))
+	if credits < cost:
+		return {"ok": false, "reason": "insufficient_credits", "cost": cost}
+	prog["credits"] = credits - cost
+	var unlocked: Array[String] = ThemeCatalog.get_free_fx_ids()
+	for item in (prog.get("unlocked_fx", []) as Array):
+		var s: String = String(item)
+		if ThemeCatalog.is_valid_fx(s) and not unlocked.has(s):
+			unlocked.append(s)
+	if not unlocked.has(fx_id):
+		unlocked.append(fx_id)
+	prog["unlocked_fx"] = unlocked
+	if auto_equip:
+		prog["equipped_fx"] = fx_id
+	return {
+		"ok": true,
+		"cost": cost,
+		"fx_id": fx_id,
+		"remaining_credits": int(prog["credits"]),
+	}
+
+
+static func equip_fx(prog: Dictionary, fx_id: String) -> Dictionary:
+	if not is_fx_unlocked(prog, fx_id):
+		return {"ok": false, "reason": "not_unlocked"}
+	prog["equipped_fx"] = fx_id
+	return {"ok": true, "equipped_fx": fx_id}
+
+
+static func is_ball_skin_unlocked(prog: Dictionary, skin_id: String) -> bool:
+	if not ThemeCatalog.is_valid_ball_skin(skin_id):
+		return false
+	if ThemeCatalog.get_ball_skin_cost(skin_id) <= 0:
+		return true
+	var arr: Array = prog.get("unlocked_ball_skins", []) as Array
+	return arr.has(skin_id)
+
+
+static func get_equipped_ball_skin(prog: Dictionary) -> String:
+	var bid: String = String(prog.get("equipped_ball_skin", ThemeCatalog.DEFAULT_BALL_SKIN_ID))
+	return bid if is_ball_skin_unlocked(prog, bid) else ThemeCatalog.DEFAULT_BALL_SKIN_ID
+
+
+static func purchase_ball_skin(prog: Dictionary, skin_id: String, auto_equip: bool = true) -> Dictionary:
+	if not ThemeCatalog.is_valid_ball_skin(skin_id):
+		return {"ok": false, "reason": "invalid_ball_skin"}
+	if is_ball_skin_unlocked(prog, skin_id):
+		return {"ok": false, "reason": "already_unlocked"}
+	var cost: int = ThemeCatalog.get_ball_skin_cost(skin_id)
+	var credits: int = int(prog.get("credits", 0))
+	if credits < cost:
+		return {"ok": false, "reason": "insufficient_credits", "cost": cost}
+	prog["credits"] = credits - cost
+	var unlocked: Array[String] = ThemeCatalog.get_free_ball_skin_ids()
+	for item in (prog.get("unlocked_ball_skins", []) as Array):
+		var s: String = String(item)
+		if ThemeCatalog.is_valid_ball_skin(s) and not unlocked.has(s):
+			unlocked.append(s)
+	if not unlocked.has(skin_id):
+		unlocked.append(skin_id)
+	prog["unlocked_ball_skins"] = unlocked
+	if auto_equip:
+		prog["equipped_ball_skin"] = skin_id
+	return {
+		"ok": true,
+		"cost": cost,
+		"skin_id": skin_id,
+		"remaining_credits": int(prog["credits"]),
+	}
+
+
+static func equip_ball_skin(prog: Dictionary, skin_id: String) -> Dictionary:
+	if not is_ball_skin_unlocked(prog, skin_id):
+		return {"ok": false, "reason": "not_unlocked"}
+	prog["equipped_ball_skin"] = skin_id
+	return {"ok": true, "equipped_ball_skin": skin_id}
+
+
+static func is_cosmetic_item_unlocked(prog: Dictionary, category: String, item_id: String) -> bool:
+	match category:
+		ThemeCatalog.CAT_THEME:
+			return is_theme_unlocked(prog, item_id)
+		ThemeCatalog.CAT_CUE:
+			return is_cue_unlocked(prog, item_id)
+		ThemeCatalog.CAT_FX:
+			return is_fx_unlocked(prog, item_id)
+		ThemeCatalog.CAT_BALL:
+			return is_ball_skin_unlocked(prog, item_id)
+		_:
+			return false
+
+
+static func is_cosmetic_color_unlocked(prog: Dictionary, category: String, item_id: String, color_id: String) -> bool:
+	if not is_cosmetic_item_unlocked(prog, category, item_id):
+		return false
+	if not ThemeCatalog.is_valid_color(category, item_id, color_id):
+		return false
+	if color_id == ThemeCatalog.get_default_color_id(category, item_id) or ThemeCatalog.get_color_cost(category, item_id, color_id) <= 0:
+		return true
+	var umap: Dictionary = prog.get("unlocked_colors", {}) as Dictionary
+	var key: String = ThemeCatalog.make_color_key(category, item_id)
+	var arr: Array = umap.get(key, []) as Array
+	return arr.has(color_id)
+
+
+static func get_unlocked_cosmetic_colors(prog: Dictionary, category: String, item_id: String) -> Array[String]:
+	var out: Array[String] = []
+	if not is_cosmetic_item_unlocked(prog, category, item_id):
+		return out
+	for entry in ThemeCatalog.get_item_colors(category, item_id):
+		var cid: String = String(entry["id"])
+		if is_cosmetic_color_unlocked(prog, category, item_id, cid):
+			out.append(cid)
+	return out
+
+
+static func get_equipped_cosmetic_color(prog: Dictionary, category: String, item_id: String) -> String:
+	var def_c: String = ThemeCatalog.get_default_color_id(category, item_id)
+	if def_c == "":
+		return ""
+	var emap: Dictionary = prog.get("equipped_colors", {}) as Dictionary
+	var key: String = ThemeCatalog.make_color_key(category, item_id)
+	var chosen: String = String(emap.get(key, def_c))
+	return chosen if is_cosmetic_color_unlocked(prog, category, item_id, chosen) else def_c
+
+
+static func purchase_cosmetic_color(
+	prog: Dictionary,
+	category: String,
+	item_id: String,
+	color_id: String,
+	auto_equip: bool = true
+) -> Dictionary:
+	if not ThemeCatalog.is_valid_item(category, item_id):
+		return {"ok": false, "reason": "invalid_item"}
+	if not is_cosmetic_item_unlocked(prog, category, item_id):
+		return {"ok": false, "reason": "item_locked"}
+	if not ThemeCatalog.is_valid_color(category, item_id, color_id):
+		return {"ok": false, "reason": "invalid_color"}
+	if is_cosmetic_color_unlocked(prog, category, item_id, color_id):
+		return {"ok": false, "reason": "already_unlocked"}
+
+	var cost: int = ThemeCatalog.get_color_cost(category, item_id, color_id)
+	var credits: int = int(prog.get("credits", 0))
+	if cost < 0 or credits < cost:
+		return {"ok": false, "reason": "insufficient_credits", "cost": cost}
+
+	prog["credits"] = credits - cost
+	var umap: Dictionary = (prog.get("unlocked_colors", {}) as Dictionary).duplicate(true)
+	var key: String = ThemeCatalog.make_color_key(category, item_id)
+	var list: Array[String] = []
+	var def_c: String = ThemeCatalog.get_default_color_id(category, item_id)
+	if def_c != "":
+		list.append(def_c)
+	for existing in (umap.get(key, []) as Array):
+		var s: String = String(existing)
+		if ThemeCatalog.is_valid_color(category, item_id, s) and not list.has(s):
+			list.append(s)
+	if not list.has(color_id):
+		list.append(color_id)
+	umap[key] = list
+	prog["unlocked_colors"] = umap
+
+	if auto_equip:
+		var emap: Dictionary = (prog.get("equipped_colors", {}) as Dictionary).duplicate(true)
+		emap[key] = color_id
+		prog["equipped_colors"] = emap
+
+	return {
+		"ok": true,
+		"cost": cost,
+		"category": category,
+		"item_id": item_id,
+		"color_id": color_id,
+		"remaining_credits": int(prog["credits"]),
+	}
+
+
+static func equip_cosmetic_color(prog: Dictionary, category: String, item_id: String, color_id: String) -> Dictionary:
+	if not is_cosmetic_color_unlocked(prog, category, item_id, color_id):
+		return {"ok": false, "reason": "not_unlocked"}
+	var emap: Dictionary = (prog.get("equipped_colors", {}) as Dictionary).duplicate(true)
+	emap[ThemeCatalog.make_color_key(category, item_id)] = color_id
+	prog["equipped_colors"] = emap
+	return {"ok": true, "category": category, "item_id": item_id, "color_id": color_id}
 
 
 static func purchase_skill(prog: Dictionary, skill_id: String, auto_equip: bool = false) -> Dictionary:

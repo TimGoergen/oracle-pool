@@ -1,4 +1,4 @@
-# Oracle Pool — Upcoming Milestone Plans (Milestones 6–11)
+# Oracle Pool — Upcoming Milestone Plans (Milestones 6–12)
 
 > **MANDATORY GATE — PLANNING REQUIRED BEFORE IMPLEMENTATION**
 >
@@ -168,3 +168,20 @@ Unify the in-game visual presentation with the neon cosmic identity of `Neon Ora
 - Visual screenshot verification of every table theme, cue style, and HUD ball tray at 16:9 and 20:9 portrait resolutions.
 - Unit tests for theme/cosmetic persistence, HUD safe-area compliance with the ball tray, and callout trigger logic.
 - Full `tools/run_gates.ps1` pass.
+
+---
+
+## Milestone 12: Modular Style Shop, Animated Tables, Elemental FX & Per-Item Color Unlocks
+
+**Status:** `[x] Implemented on feature/milestone-12-animated-cosmetics`  
+**Full-Scale Blueprint:** [`docs/MILESTONE_12_ANIMATED_COSMETICS.md`](MILESTONE_12_ANIMATED_COSMETICS.md)
+
+### Objective
+Expand the `STYLE` Shop into a modular 4-tab customization suite (`TABLES | CUES | FX | BALLS`) with semi-animated tables (moving lights, cloth patterns, and ball-travel lines), decoupled elemental ball-contact VFX that transfer from cue ball to object balls on collision, CR-gated Solo ball skins preserving all 6 original procedural styles + 2 new styles, and per-item subsequent color unlocks across every category.
+
+### Implemented Scope
+- **4 Semi-Animated Table Themes & 45 OLED-Validated Palettes (`ThemeCatalog.gd`, `Table.gd`, `TableVFX.gd`):** Added *Neon Pulse Grid* (`800 CR`), *Synth Velocity* (`950 CR`, ball trails), *Aurora Cosmos* (`1,100 CR`, drifting stars + aurora cloth + trails), and *Imperial Chrono* (`1,250 CR`, rotating compass filigree + rail glints), with 5 color variants per table (1 starter free + 4 unlockable `100–150 CR`).
+- **2 New Cue Sticks & 6 Color Trims per Cue (`ThemeCatalog.gd`, `CueStick.gd`):** Added *Stormbreaker Alloy* (`600 CR`) and *Obsidian Viper* (`750 CR`), plus 6 selectable color trims per cue.
+- **Decoupled Elemental Ball Contact FX (`ThemeCatalog.gd`, `TableVFX.gd`, `Table.gd`):** *Electric Arcs*, *Kinetic Sparks*, *Billowing Smoke*, *Blazing Flames*, and *Arcane Vapor* igniting the cue ball on strike and transferring onto every contacted object ball during the shot — each with 6 unlockable colors (*Teal*, *Blue*, *Green*, *Red*, *Amber*, *Violet*).
+- **CR-Gated Solo Ball Skins (`BallStyleCatalog.gd`, `Ball.gd`, `ProgressionManager.gd`):** Moved all 6 original procedural styles plus 2 new styles (*Neon Plasma Bands*, *Solar Starburst*) into `STYLE -> BALLS` for Solo mode only (8-Ball & 9-Ball stay classic), paired with free *Classic Regulation*, free *Random Unlocked Mix*, and 5 color palettes per skin.
+- **Modular Style Shop UI (`SkillShopPanel.gd`):** Added `[ TABLES | CUES | FX | BALLS ]` sub-tabs, live-animated previews, touch scrolling, and per-item circular color swatch unlock rows with preview-on-first-tap inline 2-tap confirm.

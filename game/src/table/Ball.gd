@@ -379,5 +379,52 @@ static func _sample_custom_style_pixel(
 					col = accent_color.lerp(base_color, 0.18)
 			return col
 
+		BallStyleCatalog.STYLE_NEON_CIRCUIT:
+			# Deep obsidian shell inlaid with glowing tri-axis plasma bands and polar circuit nodes
+			var shell := Color(0.08, 0.10, 0.14)
+			var neon_col: Color = base_color.lightened(0.26)
+			var hot_core: Color = neon_col.lerp(Color(0.96, 1.0, 1.0), 0.62)
+			var min_plane: float = minf(absf(dir.x), minf(absf(dir.y), absf(dir.z)))
+			var max_axis: float = maxf(absf(dir.x), maxf(absf(dir.y), absf(dir.z)))
+			if max_axis > 0.945:
+				return hot_core if max_axis > 0.975 else neon_col
+			if min_plane < 0.038:
+				return hot_core
+			if min_plane < 0.088:
+				return neon_col
+			if min_plane < 0.13:
+				return shell.lerp(neon_col, 0.32)
+			# Subtle octagonal circuit traces on faces
+			var oct_ring: float = absf(absf(dir.x) + absf(dir.y) + absf(dir.z) - 1.56)
+			if oct_ring < 0.045:
+				return shell.lerp(neon_col, 0.55)
+			return shell
+
+		BallStyleCatalog.STYLE_SOLAR_NOVA:
+			# Glossy deep jewel sphere with seam-free 3D starburst flares radiating from 6 poles
+			var deep: Color = base_color.darkened(0.32)
+			var flare_mid: Color = base_color.lightened(0.32)
+			var flare_hot: Color = base_color.lerp(Color(1.0, 0.97, 0.84), 0.72)
+			var ax: float = absf(dir.x)
+			var ay: float = absf(dir.y)
+			var az: float = absf(dir.z)
+			var max_axis: float = maxf(ax, maxf(ay, az))
+			var ang: float = 0.0
+			if ax >= ay and ax >= az:
+				ang = atan2(dir.y, dir.z)
+			elif ay >= ax and ay >= az:
+				ang = atan2(dir.z, dir.x)
+			else:
+				ang = atan2(dir.y, dir.x)
+			var ray_wave: float = 0.5 + 0.5 * cos(ang * 8.0)
+			var ray_reach: float = lerpf(0.68, 0.88, ray_wave * ray_wave)
+			if max_axis > 0.925:
+				return flare_hot
+			if max_axis > ray_reach:
+				var u: float = clampf((max_axis - ray_reach) / maxf(0.01, 0.925 - ray_reach), 0.0, 1.0)
+				return flare_mid.lerp(flare_hot, u * 0.75)
+			var halo: float = clampf((max_axis - 0.52) / 0.36, 0.0, 1.0)
+			return deep.lerp(base_color, halo * 0.85)
+
 		_:
 			return base_color

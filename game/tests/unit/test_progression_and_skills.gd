@@ -594,7 +594,9 @@ func _test_solo_ball_color_and_style_variety(failures: Array[String]) -> void:
 	if seen_k.size() < 4 or seen_styles.size() < 5:
 		failures.append("BallStyleCatalog variety: expected >=4 color counts & >=5 styles, got k=%s styles=%s." % [str(seen_k.keys()), str(seen_styles.keys())])
 
-	# 3. Verify Ball procedural texture generation for all 6 custom styles
+	# 3. Verify Ball procedural texture generation for all 8 custom styles (6 original + neon_circuit & solar_nova)
+	if BallStyleCatalog.CUSTOM_STYLES.size() != 8:
+		failures.append("BallStyleCatalog: expected 8 custom ball styles, got %d." % BallStyleCatalog.CUSTOM_STYLES.size())
 	for st_name in BallStyleCatalog.CUSTOM_STYLES:
 		var tex: ImageTexture = Ball._get_or_create_ball_texture(1, {
 			"style": st_name,
@@ -604,6 +606,39 @@ func _test_solo_ball_color_and_style_variety(failures: Array[String]) -> void:
 		})
 		if tex == null or tex.get_width() != 128 or tex.get_height() != 64:
 			failures.append("Ball texture (%s): expected 128x64 ImageTexture." % st_name)
+
+	# 3b. Verify CR-gated Solo ball skin generation & Random Unlocked Mix ownership isolation
+	var fresh_prog: Dictionary = ProgressionManager.default_progression()
+	var std_res: Dictionary = BallStyleCatalog.generate_solo_theme_for_progression(fresh_prog, sample_balls, bounds, true)
+	if not bool(std_res.get("is_standard", false)):
+		failures.append("BallStyleCatalog CR gating: new player must start with standard classic balls in Solo.")
+	ProgressionManager.equip_ball_skin(fresh_prog, "random_unlocked")
+	var empty_rand: Dictionary = BallStyleCatalog.generate_solo_theme_for_progression(fresh_prog, sample_balls, bounds, true)
+	if not bool(empty_rand.get("is_standard", false)):
+		failures.append("BallStyleCatalog CR gating: random_unlocked with 0 paid skins must stay classic regulation.")
+
+	fresh_prog["credits"] = 2000
+	ProgressionManager.purchase_ball_skin(fresh_prog, "marbled_swirl", false)
+	ProgressionManager.purchase_ball_skin(fresh_prog, "solar_nova", true)
+	ProgressionManager.purchase_cosmetic_color(fresh_prog, ThemeCatalog.CAT_BALL, "solar_nova", "royal_fire", true)
+	var nova_fire: Dictionary = BallStyleCatalog.generate_solo_theme_for_progression(fresh_prog, sample_balls, bounds, true)
+	var allowed_fire: Array[String] = ThemeCatalog.get_ball_palette_swatch_ids("royal_fire")
+	if bool(nova_fire.get("is_standard", true)):
+		failures.append("BallStyleCatalog CR gating: equipped solar_nova should generate custom theme.")
+	else:
+		var nb: Dictionary = nova_fire.get("balls", {}) as Dictionary
+		for bk in nb.keys():
+			var sp: Dictionary = nb[bk] as Dictionary
+			if String(sp["style"]) != BallStyleCatalog.STYLE_SOLAR_NOVA or not allowed_fire.has(String(sp["color_id"])):
+				failures.append("BallStyleCatalog palette filter: unexpected style/color %s for solar_nova+royal_fire." % str(sp))
+
+	ProgressionManager.equip_ball_skin(fresh_prog, "random_unlocked")
+	for _r in range(30):
+		var rt: Dictionary = BallStyleCatalog.generate_solo_theme_for_progression(fresh_prog, sample_balls, bounds, true)
+		if not bool(rt.get("is_standard", false)):
+			var rskin: String = String(rt.get("skin_id", ""))
+			if rskin != "marbled_swirl" and rskin != "solar_nova":
+				failures.append("BallStyleCatalog random_unlocked leaked unowned skin '%s'." % rskin)
 
 	# 4. Verify Table integration: 8-Ball/9-Ball stay standard; Solo persists visuals on Save/Continue & RETRY RACK
 	var table = TableScene.instantiate()

@@ -27,3 +27,4 @@ Exit code `0` indicates all headless unit tests and the project boot check passe
 - [ ] **Milestone 9:** Competitive Rules Polish & Daily Challenge *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
 - [ ] **Milestone 10:** Player Stats, Achievements & Deterministic Shot Replay / Rewind *(Planning required before implementation — see [docs/MILESTONE_PLANS.md](docs/MILESTONE_PLANS.md))*
 - [x] **Milestone 11:** Visual Theme, Juice & Table Customization *(see [docs/MILESTONE_11_VISUAL_THEME_AND_JUICE.md](docs/MILESTONE_11_VISUAL_THEME_AND_JUICE.md))*
+- [x] **Milestone 12:** Modular Style Shop, Animated Tables, Elemental FX & Per-Item Color Unlocks *(see [docs/MILESTONE_12_ANIMATED_COSMETICS.md](docs/MILESTONE_12_ANIMATED_COSMETICS.md))*

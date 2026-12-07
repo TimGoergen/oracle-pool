@@ -18,6 +18,8 @@ const STYLE_RINGS: String = "rings"
 const STYLE_SWIRL: String = "swirl"
 const STYLE_SPLIT: String = "split"
 const STYLE_DOTS: String = "dots"
+const STYLE_NEON_CIRCUIT: String = "neon_circuit"
+const STYLE_SOLAR_NOVA: String = "solar_nova"
 
 const CUSTOM_STYLES: Array[String] = [
 	STYLE_SOLID,
@@ -26,6 +28,8 @@ const CUSTOM_STYLES: Array[String] = [
 	STYLE_SWIRL,
 	STYLE_SPLIT,
 	STYLE_DOTS,
+	STYLE_NEON_CIRCUIT,
+	STYLE_SOLAR_NOVA,
 ]
 
 # High-contrast jewel/billiard swatches curated to pop clearly against the emerald-teal felt
@@ -71,7 +75,8 @@ static func generate_solo_theme(
 	exclude_signature: String = "",
 	forced_standard: int = -1, # -1 = random, 0 = force custom, 1 = force standard
 	forced_color_count: int = 0, # 0 = random valid K >= 1
-	forced_style: String = "" # "" = random single or mixed style
+	forced_style: String = "", # "" = random single or mixed style
+	allowed_swatch_ids: Array[String] = [] # empty = all curated SWATCHES
 ) -> Dictionary:
 	var obj_balls: Array[BallState] = []
 	for b in balls:
@@ -94,7 +99,9 @@ static func generate_solo_theme(
 	if use_standard:
 		return {"is_standard": true, "signature": "standard", "color_count": 0, "balls": {}}
 
-	var max_k: int = mini(5, int(n / 2))
+	var swatch_pool: Array[Dictionary] = _get_filtered_swatches(allowed_swatch_ids)
+	var max_k: int = mini(mini(5, swatch_pool.size()), int(n / 2))
+	max_k = maxi(1, max_k)
 	var k: int = 1
 	if forced_color_count >= 1:
 		k = clampi(forced_color_count, 1, max_k)
@@ -102,7 +109,7 @@ static func generate_solo_theme(
 		k = _pick_color_count(max_k)
 
 	# Pick K distinct swatches (avoiding identical signature back-to-back when possible)
-	var picked_swatches: Array[Dictionary] = _pick_distinct_swatches(k)
+	var picked_swatches: Array[Dictionary] = _pick_distinct_swatches(k, swatch_pool)
 	var style_per_color: Array[String] = _pick_styles_for_colors(k, forced_style)
 
 	var sig_parts: PackedStringArray = PackedStringArray()
@@ -112,7 +119,7 @@ static func generate_solo_theme(
 
 	# Re-roll once if we accidentally matched the exact previous signature
 	if signature == exclude_signature and forced_style == "" and forced_color_count == 0:
-		picked_swatches = _pick_distinct_swatches(k)
+		picked_swatches = _pick_distinct_swatches(k, swatch_pool)
 		style_per_color = _pick_styles_for_colors(k, "")
 		sig_parts.clear()
 		for idx in range(k):
@@ -162,8 +169,107 @@ static func _pick_color_count(max_k: int) -> int:
 	return max_k
 
 
-static func _pick_distinct_swatches(k: int) -> Array[Dictionary]:
-	var pool: Array[Dictionary] = SWATCHES.duplicate()
+## Generates a Solo ball visual theme strictly honoring the player's CR-unlocked
+## Ball Skins and per-skin color palettes (used in Solo mode; 8-Ball/9-Ball stay classic).
+static func generate_solo_theme_for_progression(
+	prog: Dictionary,
+	balls: Array[BallState],
+	bounds: Rect2,
+	is_symmetrical: bool,
+	exclude_signature: String = ""
+) -> Dictionary:
+	var equipped_skin: String = ProgressionManager.get_equipped_ball_skin(prog)
+	if equipped_skin == "standard_classic":
+		return {
+			"is_standard": true,
+			"signature": "standard",
+			"color_count": 0,
+			"balls": {},
+			"skin_id": "standard_classic",
+			"palette_id": "",
+		}
+
+	var chosen_skin: String = equipped_skin
+	var chosen_palette: String = ""
+
+	if equipped_skin == "random_unlocked":
+		var owned_custom_skins: Array[String] = []
+		for sid in ThemeCatalog.BALL_SKIN_IDS:
+			if sid == "standard_classic" or sid == "random_unlocked":
+				continue
+			if ProgressionManager.is_ball_skin_unlocked(prog, sid):
+				owned_custom_skins.append(sid)
+
+		if owned_custom_skins.is_empty():
+			return {
+				"is_standard": true,
+				"signature": "standard",
+				"color_count": 0,
+				"balls": {},
+				"skin_id": "standard_classic",
+				"palette_id": "",
+			}
+
+		# 20% chance of classic regulation inside Random Unlocked Mix (never back-to-back)
+		if exclude_signature != "standard" and randf() < 0.20:
+			return {
+				"is_standard": true,
+				"signature": "standard",
+				"color_count": 0,
+				"balls": {},
+				"skin_id": "standard_classic",
+				"palette_id": "",
+			}
+
+		chosen_skin = owned_custom_skins[randi() % owned_custom_skins.size()]
+		var owned_pals: Array[String] = ProgressionManager.get_unlocked_cosmetic_colors(prog, ThemeCatalog.CAT_BALL, chosen_skin)
+		if not owned_pals.is_empty():
+			chosen_palette = owned_pals[randi() % owned_pals.size()]
+		else:
+			chosen_palette = ThemeCatalog.get_default_color_id(ThemeCatalog.CAT_BALL, chosen_skin)
+	else:
+		chosen_palette = ProgressionManager.get_equipped_cosmetic_color(prog, ThemeCatalog.CAT_BALL, chosen_skin)
+
+	var skin_def: Dictionary = ThemeCatalog.get_ball_skin(chosen_skin)
+	var style_name: String = String(skin_def.get("ball_style", STYLE_SOLID))
+	if not is_valid_custom_style(style_name):
+		return {
+			"is_standard": true,
+			"signature": "standard",
+			"color_count": 0,
+			"balls": {},
+			"skin_id": "standard_classic",
+			"palette_id": "",
+		}
+
+	var swatch_ids: Array[String] = ThemeCatalog.get_ball_palette_swatch_ids(chosen_palette)
+	var result: Dictionary = generate_solo_theme(
+		balls,
+		bounds,
+		is_symmetrical,
+		exclude_signature,
+		0,
+		0,
+		style_name,
+		swatch_ids
+	)
+	result["skin_id"] = chosen_skin
+	result["palette_id"] = chosen_palette
+	return result
+
+
+static func _get_filtered_swatches(allowed_ids: Array[String]) -> Array[Dictionary]:
+	if allowed_ids.is_empty():
+		return SWATCHES.duplicate()
+	var filtered: Array[Dictionary] = []
+	for sw in SWATCHES:
+		if allowed_ids.has(String(sw["id"])):
+			filtered.append(sw)
+	return filtered if not filtered.is_empty() else SWATCHES.duplicate()
+
+
+static func _pick_distinct_swatches(k: int, source_pool: Array[Dictionary] = []) -> Array[Dictionary]:
+	var pool: Array[Dictionary] = source_pool.duplicate() if not source_pool.is_empty() else SWATCHES.duplicate()
 	pool.shuffle()
 	var result: Array[Dictionary] = []
 	var used_hues: Dictionary = {}
@@ -333,4 +439,6 @@ static func sanitize_theme(raw: Variant) -> Dictionary:
 		"signature": String(d.get("signature", "")),
 		"color_count": maxi(1, int(d.get("color_count", 1))),
 		"balls": clean_balls,
+		"skin_id": String(d.get("skin_id", "")),
+		"palette_id": String(d.get("palette_id", "")),
 	}

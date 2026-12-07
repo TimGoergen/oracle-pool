@@ -69,7 +69,13 @@ var ai_difficulty: int = BilliardAI.Difficulty.INTERMEDIATE
 var current_solo_layout_id: String = ""
 var current_solo_ball_visuals: Dictionary = {}
 var active_theme_id: String = ThemeCatalog.DEFAULT_THEME_ID
+var active_theme_color_id: String = ""
 var active_cue_id: String = ThemeCatalog.DEFAULT_CUE_ID
+var active_cue_color_id: String = ""
+var active_fx_id: String = ThemeCatalog.DEFAULT_FX_ID
+var active_fx_color_id: String = ""
+var _theme_anim_time: float = 0.0
+var _applied_solo_skin_key: String = ""
 var ruleset: BaseRuleset = SoloClearRules.new()
 var is_ball_in_hand: bool = false
 var _bih_position_valid: bool = true
@@ -168,12 +174,16 @@ func start_mode(mode: int, forced_solo_layout_id: String = "", preserve_ball_vis
 			var solo_balls: Array[BallState] = SoloLayoutCatalog.build_ball_states(lid, table_bounds)
 			if not preserve_ball_visuals or current_solo_ball_visuals.is_empty():
 				var prev_sig: String = String(current_solo_ball_visuals.get("signature", ""))
-				current_solo_ball_visuals = BallStyleCatalog.generate_solo_theme(
+				current_solo_ball_visuals = BallStyleCatalog.generate_solo_theme_for_progression(
+					progression,
 					solo_balls,
 					table_bounds,
 					SoloLayoutCatalog.is_symmetrical_setup(lid),
 					prev_sig
 				)
+			var eq_skin: String = ProgressionManager.get_equipped_ball_skin(progression)
+			var eq_skin_col: String = ProgressionManager.get_equipped_cosmetic_color(progression, ThemeCatalog.CAT_BALL, eq_skin)
+			_applied_solo_skin_key = "%s:%s" % [eq_skin, eq_skin_col]
 			var sr := SoloClearRules.new()
 			sr.setup_layout(
 				lid,
@@ -210,18 +220,46 @@ func start_mode(mode: int, forced_solo_layout_id: String = "", preserve_ball_vis
 
 
 func apply_equipped_cosmetics() -> void:
-	set_theme_and_cue(
-		ProgressionManager.get_equipped_theme(progression),
-		ProgressionManager.get_equipped_cue(progression)
-	)
+	var eq_theme: String = ProgressionManager.get_equipped_theme(progression)
+	var eq_theme_col: String = ProgressionManager.get_equipped_cosmetic_color(progression, ThemeCatalog.CAT_THEME, eq_theme)
+	var eq_cue: String = ProgressionManager.get_equipped_cue(progression)
+	var eq_cue_col: String = ProgressionManager.get_equipped_cosmetic_color(progression, ThemeCatalog.CAT_CUE, eq_cue)
+	var eq_fx: String = ProgressionManager.get_equipped_fx(progression)
+	var eq_fx_col: String = ProgressionManager.get_equipped_cosmetic_color(progression, ThemeCatalog.CAT_FX, eq_fx)
+	active_fx_id = eq_fx
+	active_fx_color_id = eq_fx_col
+	set_theme_and_cue(eq_theme, eq_cue, eq_theme_col, eq_cue_col)
+
+	var eq_skin: String = ProgressionManager.get_equipped_ball_skin(progression)
+	var eq_skin_col: String = ProgressionManager.get_equipped_cosmetic_color(progression, ThemeCatalog.CAT_BALL, eq_skin)
+	var skin_key: String = "%s:%s" % [eq_skin, eq_skin_col]
+	if game_mode == GameMode.SOLO_CLEAR and not balls.is_empty() and skin_key != _applied_solo_skin_key:
+		_applied_solo_skin_key = skin_key
+		var live_theme: Dictionary = BallStyleCatalog.generate_solo_theme_for_progression(
+			progression,
+			balls,
+			table_bounds,
+			SoloLayoutCatalog.is_symmetrical_setup(current_solo_layout_id),
+			""
+		)
+		apply_solo_ball_visuals(live_theme)
+	else:
+		_applied_solo_skin_key = skin_key
 
 
-func set_theme_and_cue(theme_id: String, cue_id: String) -> void:
+func set_theme_and_cue(
+	theme_id: String,
+	cue_id: String,
+	theme_color_id: String = "",
+	cue_color_id: String = ""
+) -> void:
 	active_theme_id = theme_id if ThemeCatalog.is_valid_theme(theme_id) else ThemeCatalog.DEFAULT_THEME_ID
+	active_theme_color_id = theme_color_id
 	active_cue_id = cue_id if ThemeCatalog.is_valid_cue(cue_id) else ThemeCatalog.DEFAULT_CUE_ID
-	var th: Dictionary = ThemeCatalog.get_theme(active_theme_id)
+	active_cue_color_id = cue_color_id
+	var th: Dictionary = ThemeCatalog.get_resolved_theme(active_theme_id, active_theme_color_id)
 	if _cue_stick != null:
-		_cue_stick.apply_cue_style(active_cue_id)
+		_cue_stick.apply_cue_style(active_cue_id, active_cue_color_id)
 	if _trajectory_ribbon != null:
 		_trajectory_ribbon.apply_theme_colors(th["cue_line"], th["object_line"])
 	queue_redraw()
@@ -741,9 +779,28 @@ func execute_strike(power_mps: float) -> void:
 		_cue_stick.play_strike_thrust(maxf(_cue_stick.pull_ratio, power_mps / 11.5))
 	if _table_vfx != null:
 		var strike_dir: Vector2 = Vector2.from_angle(aim_angle)
-		var contact_px: Vector2 = meters_to_local(cue.position) - strike_dir * (get_ball_radius_px() * 0.92)
-		var chalk_col: Color = _cue_stick.get_chalk_color() if _cue_stick != null else ThemeCatalog.get_cue(active_cue_id)["tip"]
+		var cue_px: Vector2 = meters_to_local(cue.position)
+		var r_px: float = get_ball_radius_px()
+		var contact_px: Vector2 = cue_px - strike_dir * (r_px * 0.92)
+		var chalk_col: Color = (
+			_cue_stick.get_chalk_color()
+			if _cue_stick != null
+			else ThemeCatalog.get_resolved_cue(active_cue_id, active_cue_color_id)["tip"]
+		)
 		_table_vfx.spawn_chalk_puff(contact_px, strike_dir, chalk_col, clampf(power_mps / 10.5, 0.15, 1.0))
+		if active_fx_id != ThemeCatalog.DEFAULT_FX_ID:
+			var fx_res: Dictionary = ThemeCatalog.get_resolved_fx(active_fx_id, active_fx_color_id)
+			var vfx_type: String = String(fx_res.get("vfx_type", ""))
+			if vfx_type != "":
+				_table_vfx.charge_ball(
+					0,
+					cue_px,
+					r_px,
+					vfx_type,
+					fx_res["primary"],
+					fx_res["secondary"],
+					clampf(0.75 + power_mps * 0.04, 0.80, 1.0)
+				)
 	if sound_fx != null:
 		sound_fx.play_cue_strike(power_mps)
 	shot_started.emit(strike_vec, spin_offset)
@@ -801,6 +858,16 @@ func _is_modal_blocking_game() -> bool:
 	return _hud != null and _hud.is_any_modal_open()
 
 
+func _process(delta: float) -> void:
+	if _is_modal_blocking_game():
+		return
+	var is_anim: bool = ThemeCatalog.is_theme_animated(active_theme_id)
+	var has_trails: bool = _table_vfx != null and _table_vfx.has_active_trails()
+	if is_anim or has_trails:
+		_theme_anim_time += delta
+		queue_redraw()
+
+
 func _physics_process(delta: float) -> void:
 	if _is_modal_blocking_game():
 		return
@@ -825,14 +892,17 @@ func _physics_process(delta: float) -> void:
 		obstacles
 	)
 
-	var active_theme: Dictionary = ThemeCatalog.get_theme(active_theme_id)
+	var active_theme: Dictionary = ThemeCatalog.get_resolved_theme(active_theme_id, active_theme_color_id)
+	var r_px: float = get_ball_radius_px()
 	for col in _step_events.ball_collisions:
 		var a: int = col["a"]
 		var b: int = col["b"]
 		if _shot_first_contact_id == -1 and (a == 0 or b == 0):
 			_shot_first_contact_id = b if a == 0 else a
 		if _table_vfx != null:
-			_table_vfx.spawn_impact_sparks(meters_to_local(col["pos"]), float(col["speed"]), active_theme["accent"])
+			var col_px: Vector2 = meters_to_local(col["pos"])
+			_table_vfx.spawn_impact_sparks(col_px, float(col["speed"]), active_theme["accent"])
+			_table_vfx.transfer_ball_fx(a, b, col_px, r_px, float(col["speed"]))
 		if sound_fx != null:
 			sound_fx.play_ball_collision(col["speed"])
 		ball_hit.emit(a, b, col["speed"])
@@ -878,8 +948,37 @@ func _physics_process(delta: float) -> void:
 
 	_sync_all_ball_nodes()
 
+	if _table_vfx != null:
+		var record_trails: bool = ThemeCatalog.does_theme_have_trails(active_theme_id)
+		var trail_style: String = String(active_theme.get("anim_type", ""))
+		var trail_primary: Color = active_theme["accent"]
+		var trail_secondary: Color = active_theme.get("trail_secondary", trail_primary)
+		for b_state in balls:
+			var b_px: Vector2 = meters_to_local(b_state.position)
+			var spd: float = b_state.velocity.length()
+			_table_vfx.update_charged_ball(
+				b_state.id,
+				b_px,
+				spd,
+				b_state.velocity,
+				r_px,
+				b_state.is_pocketed or not b_state.is_active
+			)
+			if record_trails and b_state.is_active and not b_state.is_pocketed:
+				_table_vfx.record_ball_trail(
+					b_state.id,
+					b_px,
+					spd,
+					trail_primary,
+					trail_secondary,
+					trail_style,
+					r_px
+				)
+
 	if BilliardsPhysics.are_all_balls_asleep(balls):
 		is_simulating = false
+		if _table_vfx != null:
+			_table_vfx.begin_settle_ball_fx()
 		var summary := {
 			"first_contact_id": _shot_first_contact_id,
 			"rail_after_contact": _shot_rail_hit_after_contact,
@@ -1121,14 +1220,15 @@ func _draw() -> void:
 	var cushion_rect := felt_rect.grow(cushion_depth_px)
 	var outer_rect := felt_rect.grow(rail_frame_width_px)
 	var outer_corner_r: float = rail_frame_width_px * 0.68
-	var th: Dictionary = ThemeCatalog.get_theme(active_theme_id)
+	var th: Dictionary = ThemeCatalog.get_resolved_theme(active_theme_id, active_theme_color_id)
+	var anim_type: String = String(th.get("anim_type", ""))
 
 	# 0. Full-viewport themed studio / deep-space backdrop behind the table
 	var vp_rect: Rect2 = get_viewport_rect()
 	if vp_rect.size.x > 0.0 and vp_rect.size.y > 0.0:
 		draw_rect(vp_rect, th["backdrop"], true)
 		if bool(th["starfield"]):
-			_draw_theme_starfield(vp_rect, outer_rect, th["star_color"])
+			_draw_theme_starfield(vp_rect, outer_rect, th["star_color"], anim_type == "aurora_drift")
 
 	var fx0: float = felt_rect.position.x
 	var fx1: float = felt_rect.end.x
@@ -1176,6 +1276,10 @@ func _draw() -> void:
 		cushion_rect,
 		Rect2(1.0, 1.0, float(_LAMP_VIGNETTE_W - 2), float(_LAMP_VIGNETTE_H - 2))
 	)
+	if anim_type != "":
+		_draw_animated_felt_overlay(felt_rect, th, anim_type)
+	if _table_vfx != null and _table_vfx.has_active_trails():
+		_table_vfx.draw_trails_on(self)
 
 	# 4. Uniform pure-circle recessed pocket wells meeting cushion backs (back_a/back_b) seamlessly,
 	#    with a curved leather liner wrapping the back arc inside the rail frame.
@@ -1259,6 +1363,9 @@ func _draw() -> void:
 	# 6. Rail sight diamonds inlaid along the rails
 	var rail_mid_offset: float = (cushion_depth_px + rail_frame_width_px) * 0.5
 	var diamond_col: Color = th["diamond"]
+	if anim_type == "pulse_circuit" or anim_type == "aurora_drift":
+		var dp: float = 0.72 + 0.28 * sin(_theme_anim_time * 3.0)
+		diamond_col = Color(diamond_col.r, diamond_col.g, diamond_col.b, clampf(diamond_col.a * dp, 0.4, 1.0))
 	for frac in [0.25, 0.5, 0.75]:
 		var dx: float = lerpf(fx0, fx1, frac)
 		draw_circle(Vector2(dx, fy0 - rail_mid_offset), 3.2, diamond_col)
@@ -1267,6 +1374,9 @@ func _draw() -> void:
 		var dy: float = lerpf(fy0, fy1, frac)
 		draw_circle(Vector2(fx0 - rail_mid_offset, dy), 3.2, diamond_col)
 		draw_circle(Vector2(fx1 + rail_mid_offset, dy), 3.2, diamond_col)
+
+	if anim_type != "":
+		_draw_animated_rail_overlay(outer_rect, felt_rect, rail_mid_offset, th, anim_type)
 
 	# 7. Head string (baulk line) & foot/head spots
 	var head_y: float = _felt_origin_px.y + felt_rect.size.y * 0.75
@@ -1688,17 +1798,209 @@ func _draw_rounded_rect_outline(rect: Rect2, radius: float, color: Color, width:
 	draw_polyline(pts, color, width, true)
 
 
-func _draw_theme_starfield(vp_rect: Rect2, table_outer_rect: Rect2, star_tint: Color) -> void:
+func _draw_theme_starfield(
+	vp_rect: Rect2,
+	table_outer_rect: Rect2,
+	star_tint: Color,
+	drifting: bool = false
+) -> void:
 	var expanded_table: Rect2 = table_outer_rect.grow(10.0)
-	var count: int = 76
+	var count: int = 84 if drifting else 76
 	for i in range(count):
-		var sx: float = vp_rect.position.x + _felt_hash01(i, 17, 918273) * vp_rect.size.x
-		var sy: float = vp_rect.position.y + _felt_hash01(i, 53, 372819) * vp_rect.size.y
-		var pt := Vector2(sx, sy)
+		var bx: float = _felt_hash01(i, 17, 918273)
+		var by: float = _felt_hash01(i, 53, 372819)
+		var bright: float = _felt_hash01(i, 97, 551199)
+		if drifting:
+			var speed_f: float = lerpf(0.008, 0.022, bright)
+			by = fposmod(by + _theme_anim_time * speed_f, 1.0)
+			bx = fposmod(bx + sin(_theme_anim_time * 0.25 + float(i)) * 0.004, 1.0)
+		var pt := Vector2(vp_rect.position.x + bx * vp_rect.size.x, vp_rect.position.y + by * vp_rect.size.y)
 		if expanded_table.has_point(pt):
 			continue
-		var bright: float = _felt_hash01(i, 97, 551199)
-		var r: float = lerpf(0.9, 2.2, bright * bright)
-		var a: float = star_tint.a * lerpf(0.28, 1.0, bright)
-		var col := Color(star_tint.r, star_tint.g, star_tint.b, a)
-		draw_circle(pt, r, col)
+		var r: float = lerpf(0.9, 2.4, bright * bright)
+		var twinkle: float = (0.55 + 0.45 * sin(_theme_anim_time * lerpf(1.6, 3.6, bright) + float(i) * 1.7)) if drifting else 1.0
+		var a: float = star_tint.a * lerpf(0.28, 1.0, bright) * twinkle
+		draw_circle(pt, r, Color(star_tint.r, star_tint.g, star_tint.b, a))
+
+
+func _draw_animated_felt_overlay(felt_rect: Rect2, th: Dictionary, anim_type: String) -> void:
+	var accent: Color = th["accent"]
+	var sec: Color = th.get("trail_secondary", accent)
+	var fc: Vector2 = felt_rect.get_center()
+	var pulse: float = 0.5 + 0.5 * sin(_theme_anim_time * 2.1)
+
+	match anim_type:
+		"pulse_circuit":
+			var grid_a: float = lerpf(0.08, 0.19, pulse)
+			var line_col := Color(accent.r, accent.g, accent.b, grid_a)
+			var soft_col := Color(accent.r, accent.g, accent.b, grid_a * 0.55)
+			# Subtle central circuit diamond & twin upper/lower diamonds
+			var dx: float = felt_rect.size.x * 0.36
+			var dy: float = felt_rect.size.y * 0.16
+			for y_frac in [0.25, 0.50, 0.75]:
+				var cy: float = lerpf(felt_rect.position.y, felt_rect.end.y, y_frac)
+				var scale_m: float = 1.0 if absf(y_frac - 0.50) < 0.05 else 0.72
+				var pts := PackedVector2Array([
+					Vector2(fc.x, cy - dy * scale_m),
+					Vector2(fc.x + dx * scale_m, cy),
+					Vector2(fc.x, cy + dy * scale_m),
+					Vector2(fc.x - dx * scale_m, cy),
+					Vector2(fc.x, cy - dy * scale_m),
+				])
+				draw_polyline(pts, line_col, 2.2, true)
+			# Vertical spine trace & glowing breathing node pulses
+			draw_line(
+				Vector2(fc.x, felt_rect.position.y + 30.0),
+				Vector2(fc.x, felt_rect.end.y - 30.0),
+				soft_col,
+				1.8,
+				true
+			)
+			var wave_y: float = lerpf(felt_rect.position.y + 24.0, felt_rect.end.y - 24.0, fposmod(_theme_anim_time * 0.22, 1.0))
+			draw_line(
+				Vector2(felt_rect.position.x + 12.0, wave_y),
+				Vector2(felt_rect.end.x - 12.0, wave_y),
+				Color(accent.r, accent.g, accent.b, 0.16),
+				3.0,
+				true
+			)
+			draw_circle(fc, lerpf(6.0, 12.0, pulse), Color(accent.r, accent.g, accent.b, 0.22))
+
+		"velocity_trails":
+			# Sleek synthwave grid lines subtly inlaid into the felt
+			var grid_col := Color(accent.r, accent.g, accent.b, lerpf(0.06, 0.13, pulse))
+			for gx in range(1, 4):
+				var x: float = lerpf(felt_rect.position.x, felt_rect.end.x, float(gx) / 4.0)
+				draw_line(Vector2(x, felt_rect.position.y + 8.0), Vector2(x, felt_rect.end.y - 8.0), grid_col, 1.5, true)
+			var scroll_y: float = fposmod(_theme_anim_time * 0.12, 1.0)
+			for gy in range(8):
+				var u: float = fposmod((float(gy) / 8.0) + scroll_y, 1.0)
+				var y: float = lerpf(felt_rect.position.y + 10.0, felt_rect.end.y - 10.0, u)
+				var edge_fade: float = sin(u * PI)
+				draw_line(
+					Vector2(felt_rect.position.x + 10.0, y),
+					Vector2(felt_rect.end.x - 10.0, y),
+					Color(accent.r, accent.g, accent.b, 0.12 * edge_fade),
+					1.6,
+					true
+				)
+
+		"aurora_drift":
+			# Dual smooth undulating translucent aurora curtains sweeping softly across the cloth
+			for ribbon in range(2):
+				var col: Color = accent if ribbon == 0 else sec
+				var pts := PackedVector2Array()
+				var phase: float = _theme_anim_time * (0.95 if ribbon == 0 else -0.72) + float(ribbon) * 2.1
+				for i in range(41):
+					var u: float = float(i) / 40.0
+					var y: float = lerpf(felt_rect.position.y + 18.0, felt_rect.end.y - 18.0, u)
+					var env: float = sin(u * PI)
+					var x_off: float = sin(u * PI * 2.2 + phase) * felt_rect.size.x * 0.24 * lerpf(0.55, 1.0, env)
+					pts.append(Vector2(fc.x + x_off, y))
+				draw_polyline(pts, Color(col.r, col.g, col.b, 0.08), 54.0, true)
+				draw_polyline(pts, Color(col.r, col.g, col.b, 0.13), 24.0, true)
+				draw_polyline(pts, Color(col.r, col.g, col.b, 0.16), 7.0, true)
+
+		"solar_filigree":
+			# Slowly rotating celestial compass rose & nested filigree medallions in center cloth
+			var rr: float = felt_rect.size.x * 0.34
+			var fil_a: float = lerpf(0.11, 0.22, pulse)
+			var fil_col := Color(accent.r, accent.g, accent.b, fil_a)
+			var soft_col := Color(accent.r, accent.g, accent.b, fil_a * 0.65)
+			draw_arc(fc, rr, 0.0, TAU, 48, fil_col, 2.2, true)
+			draw_arc(fc, rr * 0.72, 0.0, TAU, 40, soft_col, 1.6, true)
+			draw_arc(fc, rr * 0.24, 0.0, TAU, 28, fil_col, 1.8, true)
+			var rot: float = _theme_anim_time * 0.24
+			for sp in range(12):
+				var ang: float = rot + float(sp) * (TAU / 12.0)
+				var is_major: bool = (sp % 3) == 0
+				var inner_r: float = rr * (0.24 if is_major else 0.72)
+				var outer_r: float = rr * (1.12 if is_major else 0.96)
+				draw_line(
+					fc + Vector2(cos(ang), sin(ang)) * inner_r,
+					fc + Vector2(cos(ang), sin(ang)) * outer_r,
+					fil_col if is_major else soft_col,
+					2.2 if is_major else 1.4,
+					true
+				)
+			# Subtle counter-rotating diamond ring
+			var c_rot: float = -_theme_anim_time * 0.18
+			var oct := PackedVector2Array()
+			for k in range(9):
+				var a: float = c_rot + float(k) * (TAU / 8.0)
+				oct.append(fc + Vector2(cos(a), sin(a)) * (rr * 0.86))
+			draw_polyline(oct, soft_col, 1.5, true)
+
+
+func _draw_animated_rail_overlay(
+	outer_rect: Rect2,
+	felt_rect: Rect2,
+	rail_mid_offset: float,
+	th: Dictionary,
+	anim_type: String
+) -> void:
+	var accent: Color = th["accent"]
+	var sec: Color = th.get("trail_secondary", accent)
+	var track_rect: Rect2 = felt_rect.grow(rail_mid_offset)
+	var pulse: float = 0.5 + 0.5 * sin(_theme_anim_time * 2.8)
+
+	match anim_type:
+		"pulse_circuit":
+			# Twin chasing neon light comets gliding around the rail perimeter
+			var base_u: float = fposmod(_theme_anim_time * 0.14, 1.0)
+			for comet in range(2):
+				var head_u: float = fposmod(base_u + float(comet) * 0.5, 1.0)
+				var pts := PackedVector2Array()
+				for s in range(10):
+					var sample_u: float = fposmod(head_u - float(s) * 0.011, 1.0)
+					pts.append(_sample_rail_perimeter(track_rect, sample_u))
+				draw_polyline(pts, Color(accent.r, accent.g, accent.b, 0.32), 10.0, true)
+				draw_polyline(pts, Color(accent.r, accent.g, accent.b, 0.85), 3.6, true)
+				var head_p: Vector2 = pts[0]
+				draw_circle(head_p, 8.5, Color(accent.r, accent.g, accent.b, 0.36))
+				draw_circle(head_p, 4.0, Color(0.96, 1.0, 1.0, 0.96))
+
+		"velocity_trails":
+			# Pulsing neon halos hugging every pocket rim
+			var pk_r: float = POCKET_WELL_RADIUS_M * pixels_per_meter
+			for i in range(pockets.size()):
+				var c_px: Vector2 = meters_to_local(_get_visual_pocket_center_m(i))
+				var ring_col: Color = accent if (i % 2 == 0) else sec
+				draw_arc(
+					c_px,
+					pk_r + lerpf(3.0, 7.0, pulse),
+					0.0,
+					TAU,
+					28,
+					Color(ring_col.r, ring_col.g, ring_col.b, lerpf(0.28, 0.68, pulse)),
+					3.0,
+					true
+				)
+
+		"aurora_drift":
+			var rim_a: float = lerpf(0.24, 0.58, pulse)
+			_draw_rounded_rect_outline(outer_rect.grow(-4.0), maxf(4.0, rail_frame_width_px * 0.68 - 4.0), Color(accent.r, accent.g, accent.b, rim_a), 3.0)
+
+		"solar_filigree":
+			# Two gliding golden metallic glints sweeping along the outer trim
+			var g_u: float = fposmod(_theme_anim_time * 0.09, 1.0)
+			for k in range(2):
+				var u: float = fposmod(g_u + float(k) * 0.5, 1.0)
+				var gp: Vector2 = _sample_rail_perimeter(track_rect, u)
+				draw_circle(gp, 11.0, Color(accent.r, accent.g, accent.b, 0.22))
+				draw_circle(gp, 4.5, Color(1.0, 0.97, 0.84, 0.88))
+
+
+static func _sample_rail_perimeter(r: Rect2, u: float) -> Vector2:
+	var perim: float = (r.size.x + r.size.y) * 2.0
+	var d: float = fposmod(u, 1.0) * perim
+	if d < r.size.x:
+		return Vector2(r.position.x + d, r.position.y)
+	d -= r.size.x
+	if d < r.size.y:
+		return Vector2(r.end.x, r.position.y + d)
+	d -= r.size.y
+	if d < r.size.x:
+		return Vector2(r.end.x - d, r.end.y)
+	d -= r.size.x
+	return Vector2(r.position.x, r.end.y - d)
